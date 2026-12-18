@@ -72,6 +72,7 @@ case "${method}:${path}" in
   GET:*/issues/*/labels) cat "${state}"; exit 0;;
   POST:*/issues/*/labels)
     if [[ "${path}" == */issues/5/labels && "${MOCK_PR_ADD_FAIL:-0}" == 1 ]]; then exit 1; fi
+    [[ -n "${MOCK_EVENTS:-}" ]] && printf 'labels %s\n' "${path}" >> "${MOCK_EVENTS}"
     if [[ -n "${MOCK_LABEL_ADD_LOG:-}" ]]; then
       printf 'CALL\n' >> "${MOCK_LABEL_ADD_LOG}"
       for l in "${adds[@]}"; do printf '%s\n' "${l}" >> "${MOCK_LABEL_ADD_LOG}"; done
@@ -94,21 +95,24 @@ chmod +x "${BIN}/gh"
 
 # ---- Mock fullsend -------------------------------------------------------
 # The sticky-comment primitive. MOCK_COMMENT_FAIL=1 simulates a post failure so
-# the required-comment hard-fail path can be exercised.
+# the required-comment hard-fail path can be exercised; MOCK_COMMENT_FAIL_MARKER
+# fails only the post that uses that marker. MOCK_EVENTS records comment posts
+# and label adds in order.
 cat > "${BIN}/fullsend" <<'MOCK'
 #!/usr/bin/env bash
 set -uo pipefail
 if [[ "${1:-}" == "issues" && "${2:-}" == "post-comment" ]]; then
   shift 2
-  marker=""
+  marker=""; number=""
   while [[ $# -gt 0 ]]; do
-    case "$1" in --marker) marker="$2"; shift 2;; *) shift;; esac
+    case "$1" in --marker) marker="$2"; shift 2;; --number) number="$2"; shift 2;; *) shift;; esac
   done
   body="$(cat)"
-  if [[ "${MOCK_COMMENT_FAIL:-0}" == 1 ]]; then
+  if [[ "${MOCK_COMMENT_FAIL:-0}" == 1 || ( -n "${MOCK_COMMENT_FAIL_MARKER:-}" && "${marker}" == "${MOCK_COMMENT_FAIL_MARKER}" ) ]]; then
     echo "mock fullsend: post-comment failed" >&2
     exit 1
   fi
+  [[ -n "${MOCK_EVENTS:-}" ]] && printf 'comment %s %s\n' "${number}" "${marker}" >> "${MOCK_EVENTS}"
   printf 'comment\n' >> "${MOCK_COMMENTS:-/dev/null}"
   [[ -n "${MOCK_MARKERS:-}" ]] && printf '%s\n' "${marker}" >> "${MOCK_MARKERS}"
   [[ -n "${MOCK_BODY:-}" ]] && printf '%s\n--END--\n' "${body}" >> "${MOCK_BODY}"
@@ -282,7 +286,7 @@ fi
 # ---- Human UI review gate -----------------------------------------------
 S="${WORK}/human-required.labels"
 _seed "${S}" agent/review-spec-approved agent/allowed "${REPO_SCOPE}"
-HUMAN_REQUIRED='{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2 UI change requires design review"}'
+HUMAN_REQUIRED='{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2 UI change requires design review","human_review_checklist":{"app":[{"path":"Gateways > a gateway > User access","verify":"The Grant access button opens the dialog with focus on Username"}],"storybook":[{"story_path":"Production > Gateways > User access","story_name":"Empty","verify":"The empty state names the gateway and offers Grant access"}]}}'
 _run code-implementation "${HUMAN_REQUIRED}" \
   MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
   MOCK_BODY="${WORK}/human-required.body" \
@@ -320,6 +324,156 @@ if [[ "${rc}" != 0 ]] && [[ "${before}" == "${after}" ]] \
   _ok "a failed human-review instruction blocks the transition"
 else
   _no "a failed human-review instruction blocks the transition" "rc=${rc} $(cat "${WORK}/human-comment-fail.out")"
+fi
+
+# ---- Human UI review checklist (SDLC-HOOK-16) -----------------------------
+CHECKLIST_MARKER='<!-- fullsend:human-review-checklist -->'
+
+S="${WORK}/checklist.labels"
+_seed "${S}" agent/review-spec-approved agent/allowed "${REPO_SCOPE}"
+_run code-implementation "${HUMAN_REQUIRED}" \
+  MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+  MOCK_BODY="${WORK}/checklist.body" MOCK_EVENTS="${WORK}/checklist.events" \
+  > "${WORK}/checklist.out" 2>&1
+rc=$?
+checklist_line="$(grep -n "^comment 5 ${CHECKLIST_MARKER}$" "${WORK}/checklist.events" | cut -d: -f1)"
+first_label_line="$(grep -n '^labels ' "${WORK}/checklist.events" | head -1 | cut -d: -f1)"
+if [[ "${rc}" == 0 ]] && [[ "$(grep -c "^comment [0-9]* ${CHECKLIST_MARKER}$" "${WORK}/checklist.events")" == 1 ]] \
+   && [[ -n "${checklist_line}" && -n "${first_label_line}" && "${checklist_line}" -lt "${first_label_line}" ]] \
+   && _has_label "${S}.pr" agent/human-review-required; then
+  _ok "the human UI review checklist is posted once, to the PR, before any label is added"
+else
+  _no "the human UI review checklist is posted once, to the PR, before any label is added" "rc=${rc} $(cat "${WORK}/checklist.events" "${WORK}/checklist.out")"
+fi
+# The backticks below are literal markdown in the expected comment.
+# shellcheck disable=SC2016
+if grep -qxF '## Human UI review checklist' "${WORK}/checklist.body" \
+   && grep -qxF '### In the running app' "${WORK}/checklist.body" \
+   && grep -qxF '### In the production Storybook' "${WORK}/checklist.body" \
+   && grep -qF '`cd components/api-server && make run-no-auth`' "${WORK}/checklist.body" \
+   && grep -qF '`cd components/web-console && pnpm run storybook`' "${WORK}/checklist.body" \
+   && grep -qxF '   - [ ] **Gateways > a gateway > User access**: The Grant access button opens the dialog with focus on Username' "${WORK}/checklist.body" \
+   && grep -qxF '   - [ ] **Production > Gateways > User access > Empty**: The empty state names the gateway and offers Grant access' "${WORK}/checklist.body" \
+   && grep -qF -- '- [ ] Remove `agent/human-review-required` from this pull request and the linked work item' "${WORK}/checklist.body"; then
+  _ok "the checklist renders checkboxes, start commands, real paths, and the label-removal item"
+else
+  _no "the checklist renders checkboxes, start commands, real paths, and the label-removal item" "$(cat "${WORK}/checklist.body")"
+fi
+
+# A rerun of the same result updates the same sticky comment (one marker, never
+# a second distinct checklist marker).
+_run code-implementation "${HUMAN_REQUIRED}" \
+  MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+  MOCK_MARKERS="${WORK}/checklist-rerun.markers" \
+  > "${WORK}/checklist-rerun.out" 2>&1
+rc1=$?
+_run code-implementation "${HUMAN_REQUIRED}" \
+  MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+  MOCK_MARKERS="${WORK}/checklist-rerun.markers" \
+  >> "${WORK}/checklist-rerun.out" 2>&1
+rc2=$?
+if [[ "${rc1}" == 0 && "${rc2}" == 0 ]] \
+   && [[ "$(grep -cxF "${CHECKLIST_MARKER}" "${WORK}/checklist-rerun.markers")" == 2 ]] \
+   && [[ "$(sort -u "${WORK}/checklist-rerun.markers" | grep -c 'human-review-checklist')" == 1 ]]; then
+  _ok "a rerun reposts the checklist through the same sticky marker"
+else
+  _no "a rerun reposts the checklist through the same sticky marker" "rc=${rc1}/${rc2} $(cat "${WORK}/checklist-rerun.markers" "${WORK}/checklist-rerun.out")"
+fi
+
+# A failed checklist post blocks the transition and leaves labels unchanged.
+S="${WORK}/checklist-fail.labels"
+_seed "${S}" agent/review-spec-approved agent/allowed "${REPO_SCOPE}"
+: > "${S}.pr"
+before="$(sort "${S}")"
+_run code-implementation "${HUMAN_REQUIRED}" \
+  MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+  MOCK_COMMENT_FAIL_MARKER="${CHECKLIST_MARKER}" \
+  > "${WORK}/checklist-fail.out" 2>&1
+rc=$?
+if [[ "${rc}" != 0 ]] && [[ "${before}" == "$(sort "${S}")" ]] \
+   && ! _has_label "${S}.pr" agent/human-review-required \
+   && grep -q "FAILED to post the human UI review checklist" "${WORK}/checklist-fail.out"; then
+  _ok "a failed checklist post blocks the human-review transition"
+else
+  _no "a failed checklist post blocks the human-review transition" "rc=${rc} $(cat "${WORK}/checklist-fail.out")"
+fi
+# The retry, once posting works, completes the transition.
+_run code-implementation "${HUMAN_REQUIRED}" \
+  MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+  > "${WORK}/checklist-retry.out" 2>&1
+rc=$?
+if [[ "${rc}" == 0 ]] && _has_label "${S}" agent/human-review-required \
+   && _has_label "${S}.pr" agent/human-review-required; then
+  _ok "a retry after a failed checklist post completes the transition"
+else
+  _no "a retry after a failed checklist post completes the transition" "rc=${rc} $(cat "${WORK}/checklist-retry.out")"
+fi
+
+# An invalid or missing checklist blocks the transition before any write.
+_checklist_case() {
+  local desc="$1" result="$2" s="${WORK}/checklist-invalid.${RANDOM}.labels"
+  _seed "${s}" agent/review-spec-approved agent/allowed "${REPO_SCOPE}"
+  local before; before="$(sort "${s}")"
+  : > "${WORK}/checklist-invalid.events"
+  _run code-implementation "${result}" \
+    MOCK_STATE="${s}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+    MOCK_EVENTS="${WORK}/checklist-invalid.events" \
+    > "${WORK}/checklist-invalid.out" 2>&1
+  local rc=$?
+  if [[ "${rc}" != 0 ]] && [[ "${before}" == "$(sort "${s}")" ]] \
+     && [[ ! -s "${WORK}/checklist-invalid.events" ]] \
+     && grep -q "invalid human_review_checklist" "${WORK}/checklist-invalid.out"; then
+    _ok "${desc}"
+  else
+    _no "${desc}" "rc=${rc} $(cat "${WORK}/checklist-invalid.out")"
+  fi
+}
+_HR_BASE='"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2"'
+_checklist_case "a missing checklist blocks the human-review transition" "{${_HR_BASE}}"
+_checklist_case "an empty checklist blocks the human-review transition" "{${_HR_BASE},\"human_review_checklist\":{}}"
+_checklist_case "a placeholder in the checklist blocks the transition" \
+  "{${_HR_BASE},\"human_review_checklist\":{\"app\":[{\"path\":\"<page>\",\"verify\":\"The table shows the Region column\"}]}}"
+_checklist_case "a generic checklist item blocks the transition" \
+  "{${_HR_BASE},\"human_review_checklist\":{\"app\":[{\"path\":\"Gateways\",\"verify\":\"Review the UI.\"}]}}"
+_checklist_case "a story item without a story name blocks the transition" \
+  "{${_HR_BASE},\"human_review_checklist\":{\"storybook\":[{\"story_path\":\"Production > Gateways\",\"verify\":\"The table shows the Region column\"}]}}"
+
+# No human review: no checklist is posted, even if the result carries one.
+for hr in '"human_review_required":false,' ''; do
+  case "${hr}" in "") hr_desc=absent ;; *) hr_desc=false ;; esac
+  S="${WORK}/checklist-none.labels"
+  _seed "${S}" agent/review-spec-approved agent/allowed "${REPO_SCOPE}"
+  : > "${WORK}/checklist-none.markers"
+  _run code-implementation \
+    "{\"schema_version\":\"1\",\"phase\":\"code-implementation\",\"outcome\":\"completed\",\"rationale\":\"done\",\"pr_number\":5,\"head_sha\":\"abc1234\",${hr}\"comment\":\"record\",\"human_review_checklist\":{\"app\":[{\"path\":\"Gateways\",\"verify\":\"The table shows the Region column\"}]}}" \
+    MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+    MOCK_MARKERS="${WORK}/checklist-none.markers" \
+    > "${WORK}/checklist-none.out" 2>&1
+  rc=$?
+  if [[ "${rc}" == 0 ]] && ! grep -qF 'human-review-checklist' "${WORK}/checklist-none.markers" \
+     && _has_label "${S}" agent/reviewable-code; then
+    _ok "no checklist is posted when human_review_required is ${hr_desc}"
+  else
+    _no "no checklist is posted when human_review_required is ${hr_desc}" "rc=${rc} $(cat "${WORK}/checklist-none.out")"
+  fi
+done
+
+# Dry run prints the checklist and posts nothing.
+S="${WORK}/checklist-dry.labels"
+_seed "${S}" agent/review-spec-approved agent/allowed "${REPO_SCOPE}"
+before="$(sort "${S}")"
+: > "${WORK}/checklist-dry.events"
+_run code-implementation "${HUMAN_REQUIRED}" \
+  MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+  DRY_RUN=true MOCK_EVENTS="${WORK}/checklist-dry.events" \
+  > "${WORK}/checklist-dry.out" 2>&1
+rc=$?
+if [[ "${rc}" == 0 ]] && [[ "${before}" == "$(sort "${S}")" ]] && [[ ! -s "${WORK}/checklist-dry.events" ]] \
+   && grep -qxF '## Human UI review checklist' "${WORK}/checklist-dry.out" \
+   && grep -qF '**Gateways > a gateway > User access**' "${WORK}/checklist-dry.out"; then
+  _ok "dry run prints the checklist instead of posting it"
+else
+  _no "dry run prints the checklist instead of posting it" "rc=${rc} $(cat "${WORK}/checklist-dry.out")"
 fi
 
 S="${WORK}/human-unapproved.labels"
