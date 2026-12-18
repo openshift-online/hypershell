@@ -295,9 +295,9 @@ export const ValidationFailure: Story = {
     await canvas.findByRole("radiogroup", { name: networkQuestion });
     // The default placement fills the choices, so only the name is missing.
     await waitFor(async () => {
-      await expect(
-        canvas.getAllByText("This field is required."),
-      ).toHaveLength(1);
+      await expect(canvas.getAllByText("This field is required.")).toHaveLength(
+        1,
+      );
     });
     await expect(canvas.getByText("This field is required.")).toBeVisible();
     await expect(

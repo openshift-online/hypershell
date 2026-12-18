@@ -35,12 +35,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useMemo, type ReactNode } from "react";
-import {
-  Controller,
-  useForm,
-  useWatch,
-  type Control,
-} from "react-hook-form";
+import { Controller, useForm, useWatch, type Control } from "react-hook-form";
 import { FormattedMessage, useIntl } from "react-intl";
 import { SlidersHIcon, StarIcon } from "@patternfly/react-icons";
 import { z } from "zod";

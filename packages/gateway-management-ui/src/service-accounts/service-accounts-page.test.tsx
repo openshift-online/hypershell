@@ -861,7 +861,9 @@ describe("ServiceAccountsPage", () => {
         "You don't have permission to create a gateway service account for this gateway.",
       ),
     ).toBeTruthy();
-    expect(dialog.textContent).not.toContain("Review the values and try again.");
+    expect(dialog.textContent).not.toContain(
+      "Review the values and try again.",
+    );
     expect(submit.disabled).toBe(true);
     expect(within(dialog).getByDisplayValue("release-bot")).toBeTruthy();
     expect(mocks.create).toHaveBeenCalledOnce();
