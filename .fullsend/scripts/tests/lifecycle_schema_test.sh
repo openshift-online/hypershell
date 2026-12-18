@@ -64,7 +64,7 @@ _expect pass code-review-result.schema.json "valid code-review result" \
 _expect pass code-implementation-result.schema.json "valid code-implementation result" \
   '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234"}'
 _expect pass code-implementation-result.schema.json "valid human-review code-implementation result" \
-  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2 UI change"}'
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2 UI change","human_review_checklist":{"app":[{"path":"Gateways > a gateway > User access","verify":"The Grant access button opens the dialog"}],"storybook":[{"story_path":"Production > Gateways > User access","story_name":"Empty","verify":"The empty state offers Grant access"}]}}'
 _expect pass spec-implementation-result.schema.json "valid spec-implementation result" \
   '{"schema_version":"1","phase":"spec-implementation","outcome":"completed","rationale":"spec pushed","pr_number":5,"head_sha":"abc1234"}'
 
@@ -98,6 +98,26 @@ _expect pass code-implementation-result.schema.json "blocked code-impl needs no 
   '{"schema_version":"1","phase":"code-implementation","outcome":"blocked","rationale":"no PR"}'
 _expect fail code-implementation-result.schema.json "human-review code-impl requires a reason" \
   '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true}'
+_expect fail code-implementation-result.schema.json "human-review code-impl requires a checklist" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2"}'
+_expect pass code-implementation-result.schema.json "human-review checklist may have only Storybook items" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{"storybook":[{"story_path":"Production > Gateways","story_name":"Default","verify":"The Region column shows Not applicable"}]}}'
+_expect fail code-implementation-result.schema.json "human-review checklist must not be empty" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{}}'
+_expect fail code-implementation-result.schema.json "human-review checklist sections must not be empty" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{"app":[]}}'
+_expect fail code-implementation-result.schema.json "human-review checklist rejects placeholders" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{"app":[{"path":"<page>","verify":"The Region column shows Not applicable"}]}}'
+_expect fail code-implementation-result.schema.json "human-review checklist rejects generic items" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{"app":[{"path":"Gateways","verify":"Review the UI."}]}}'
+_expect fail code-implementation-result.schema.json "human-review checklist rejects unresolved markers" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{"app":[{"path":"Gateways","verify":"TODO describe what to check"}]}}'
+_expect fail code-implementation-result.schema.json "human-review checklist items are single lines" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{"app":[{"path":"Gateways","verify":"The Region column\nshows Not applicable"}]}}'
+_expect fail code-implementation-result.schema.json "human-review checklist story items need a story name" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{"storybook":[{"story_path":"Production > Gateways","verify":"The Region column shows Not applicable"}]}}'
+_expect fail code-implementation-result.schema.json "human-review checklist rejects unknown sections" \
+  '{"schema_version":"1","phase":"code-implementation","outcome":"completed","rationale":"done","pr_number":5,"head_sha":"abc1234","human_review_required":true,"human_review_reason":"Tier 2","human_review_checklist":{"web":[{"path":"Gateways","verify":"The Region column shows Not applicable"}]}}'
 
 # Malformed JSON is rejected (SDLC-HOOK-06.01).
 _expect fail triage-result.schema.json "malformed JSON is rejected" \

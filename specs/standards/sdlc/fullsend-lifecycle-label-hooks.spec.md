@@ -114,10 +114,12 @@ code phase runs. It removes any stale `agent/review-code-approved` so a new
 revision of the code is reviewable again.
 
 When a code-implementation result sets `human_review_required` to true, it SHALL
-provide `human_review_reason`. The trusted transition SHALL post the same
-visible instruction to both the execution record and linked PR, explaining that
-a human must verify the UI changes and, after doing so, manually remove
-`agent/human-review-required` from both places. Automated code review SHALL
+provide `human_review_reason` and `human_review_checklist`. The trusted
+transition SHALL post the same visible instruction to both the execution record
+and linked PR, explaining that a human must verify the UI changes and, after
+doing so, manually remove `agent/human-review-required` from both places. It
+SHALL also post a dedicated `Human UI review checklist` comment on the linked PR
+(SDLC-HOOK-16). Automated code review SHALL
 continue in parallel. An approved
 code-review verdict MAY apply the linked PR queue-approval label, but Mergify
 SHALL NOT merge the PR while its human-review gate remains.
@@ -642,6 +644,30 @@ and post the same visible instruction to both the execution record and linked
 PR telling the human to verify the UI changes and manually remove the gate
 label from both places.
 
+When `human_review_required` is true, the result SHALL also carry a structured
+`human_review_checklist` with running-app items (a real navigation path and what
+to verify) and Storybook items (a real story title path, story name, and what
+to verify), at least one item in total. Each item SHALL state a concrete,
+observable review action on a single line. A placeholder such as `<page>`, an
+unresolved `TBD`, `TODO`, or `FIXME`, or a generic action such as "Review the
+UI" SHALL fail validation. The trusted post-script SHALL validate the checklist
+itself, independently of the JSON Schema, before any comment or label write; an
+invalid or missing checklist SHALL fail the run with no mutation.
+
+The trusted post-script SHALL render the checklist as a dedicated PR comment
+titled `Human UI review checklist`, separate from the implementation record. It
+SHALL supply the heading, the start commands for the running app and Storybook,
+GitHub checkboxes, and a final item telling the human to remove
+`agent/human-review-required` from both the pull request and the linked work
+item; the agent supplies only the review items. The comment SHALL carry its own
+sticky marker so a rerun or reapplied result updates it instead of adding
+another. It SHALL be posted after the implementation record and before
+`agent/human-review-required` is added anywhere. When the post fails, the run
+SHALL fail with no label change so a rerun can retry. In dry-run mode the
+post-script SHALL print the rendered checklist instead of posting it. When
+`human_review_required` is false or absent, no checklist SHALL be posted, even
+if the result carries one.
+
 When human review is requested, the trusted transition SHALL install
 `agent/reviewable-code` and `agent/human-review-required` together in the same
 GitHub label-add request on the execution record, then add
@@ -677,6 +703,44 @@ it from both the execution record and PR.
 - AND its linked PR has `agent/review-code-approved` and `agent/human-review-required`
 - WHEN a human verifies the UI and manually removes `agent/human-review-required` from both places
 - THEN the reviewed PR becomes eligible for the Mergify queue without another code review
+
+#### Scenario: SDLC-HOOK-16.03 -- Required human review posts a dedicated checklist first
+
+- GIVEN a completed code-implementation result with `human_review_required` true and a valid `human_review_checklist`
+- WHEN the trusted transition runs
+- THEN the linked PR has one `Human UI review checklist` comment with its own sticky marker
+- AND the comment lists each running-app and Storybook item as a GitHub checkbox under the start commands for that surface
+- AND the comment ends with the instruction to remove `agent/human-review-required` from the pull request and the linked work item
+- AND the comment was posted before `agent/human-review-required` was added to the execution record or PR
+
+#### Scenario: SDLC-HOOK-16.04 -- An invalid checklist blocks the transition
+
+- GIVEN a completed code-implementation result with `human_review_required` true
+- AND its `human_review_checklist` is missing, empty, or contains a placeholder or a generic action
+- WHEN the trusted transition runs
+- THEN it fails before posting any comment or changing any label
+
+#### Scenario: SDLC-HOOK-16.05 -- A failed checklist post is safe to retry
+
+- GIVEN a completed code-implementation result that requests human review
+- WHEN posting the checklist comment fails
+- THEN the run fails and no label changes on the execution record or PR
+- WHEN the same result is reapplied and the post succeeds
+- THEN the existing checklist comment is updated rather than duplicated
+- AND the human-review transition completes
+
+#### Scenario: SDLC-HOOK-16.06 -- No checklist without human review
+
+- GIVEN a completed code-implementation result with `human_review_required` false or absent
+- WHEN the trusted transition runs
+- THEN no checklist comment is posted
+
+#### Scenario: SDLC-HOOK-16.07 -- Dry run prints the checklist
+
+- GIVEN a completed code-implementation result that requests human review
+- WHEN the trusted transition runs in dry-run mode
+- THEN it prints the rendered checklist
+- AND it posts no comment and changes no label
 
 ### Requirement: SDLC-HOOK-13 -- Automated Tests and Documentation
 
