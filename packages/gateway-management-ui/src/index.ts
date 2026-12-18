@@ -273,9 +273,7 @@ export {
   buildGatewayAddCommand,
   buildGatewaySelectCommand,
   buildOpenShellInstallCommand,
-  buildSandboxDriverConfigJson,
   isGatewayReadyToConnect,
-  sandboxResourceDefaults,
   shellArgument,
 } from "./gateways/gateway-connections";
 export {
