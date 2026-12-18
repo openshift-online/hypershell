@@ -34,8 +34,12 @@ export function WorkspaceList({
     <ul className={styles.workspaceList}>
       {pendingWorkspace ? (
         <li key={pendingWorkspace.name}>
-          {pendingWorkspace.name}{" "}
-          <Spinner aria-label={pendingWorkspace.spinnerLabel} isInline />
+          {pendingWorkspace.name}
+          <Spinner
+            aria-label={pendingWorkspace.spinnerLabel}
+            className={styles.pendingSpinner}
+            isInline
+          />
         </li>
       ) : null}
       {others

@@ -3,3 +3,7 @@
   margin: 0;
   padding: 0;
 }
+
+.pendingSpinner {
+  margin-inline-start: var(--pf-t--global--spacer--xs);
+}

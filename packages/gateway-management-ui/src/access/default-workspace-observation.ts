@@ -119,8 +119,9 @@ export function holdDefaultWorkspaceRow(
 /**
  * Releases a dialog's subject when the dialog closes. The state that the
  * dialog last showed becomes the observed state of the row, so an outcome the
- * dialog showed shows no toast, and a membership the dialog still showed as
- * `pending` shows the toast for the state of the row in the last read.
+ * dialog showed shows no toast. When the dialog still showed `pending`, the
+ * tab's own reads decide: an outcome that the tab read while the dialog was
+ * open shows its toast now, and a later one shows its toast when it is read.
  */
 export function releaseDefaultWorkspaceRow(
   observation: DefaultWorkspaceObservation,
@@ -130,18 +131,18 @@ export function releaseDefaultWorkspaceRow(
   if (!handoff) {
     return released;
   }
-  const row = observation.lastRows.find(({ key }) => key === handoff.key);
   const observed = new Map(observation.observed);
-  if (!row) {
-    // The last read did not return the row, for example because the read
-    // after the grant is still in flight. The next read that returns it
-    // compares with the dialog's state; a read without it forgets it.
-    observed.set(handoff.key, handoff.state?.status);
-    return { ...released, observed };
+  observed.set(handoff.key, handoff.state?.status);
+  const next = { ...released, observed };
+  // A row that the last read did not return, for example because the read
+  // after the grant is still in flight, is compared with the dialog's state
+  // by the next read that returns it; a read without it forgets it.
+  const row = observation.lastRows.find(({ key }) => key === handoff.key);
+  if (!row || handoff.state?.status !== "pending") {
+    return next;
   }
   observed.set(row.key, row.state?.status);
-  const state = outcomeState(handoff.state?.status, row.state);
-  const next = { ...released, observed };
+  const state = outcomeState("pending", row.state);
   return state ? addOutcome(next, row.name, state) : next;
 }
 
