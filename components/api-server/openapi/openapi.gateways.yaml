@@ -563,6 +563,11 @@ components:
               type: string
               readOnly: true
               description: Container image for the supervisor sidecar; platform-managed, control-plane-only (PLAT-DATA-23)
+            additional_ca_bundle:
+              type: string
+              nullable: true
+              description: User-supplied PEM bundle of additional destination CA certificates for sandbox egress to private-PKI destinations; empty means default trust roots. User-writable on create and update (PLAT-DATA-23 allowlist exception)
+              x-file-input: true
             server_dns_names:
               type: array
               items:
@@ -809,7 +814,11 @@ components:
             Late-bind the gateway by capability-label selector. Mutually exclusive
             with cluster_id.
           $ref: '#/components/schemas/GatewayPlacementIntent'
-
+        additional_ca_bundle:
+          type: string
+          nullable: true
+          description: User-supplied PEM bundle of additional destination CA certificates for sandbox egress to private-PKI destinations; empty means default trust roots. User-writable on create (PLAT-DATA-23 allowlist exception)
+          x-file-input: true
     GatewayPlacementIntent:
       type: object
       description: >-
@@ -1128,10 +1137,17 @@ components:
       description: >-
         Gateway owners and administrators may rename their gateway and change
         service_discovery_enabled (SEC-RBAC-40). A platform:admin caller may set target_bundle
-        (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it.
+        (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it. A caller who may update
+        the gateway may also set additional_ca_bundle (user-authored trust material,
+        PLAT-DATA-23 allowlist exception).
       properties:
         name:
           type: string
+        additional_ca_bundle:
+          type: string
+          nullable: true
+          description: User-supplied PEM bundle of additional destination CA certificates for sandbox egress to private-PKI destinations; empty means default trust roots. Set to null or empty string to clear the bundle. User-writable on update (PLAT-DATA-23 allowlist exception)
+          x-file-input: true
         service_discovery_enabled:
           type: boolean
           description: >-

@@ -853,8 +853,9 @@ field policy from that marker:
 - **`control-plane`** - a control-plane gRPC request WITHOUT import metadata (the
   internal reconcile write-back path).
 
-A `user` or `import` caller SHALL be allowed to write only the allowlist (`name` on
-update plus the field-specific REST exceptions SEC-RBAC-36 and SEC-RBAC-40 for entitled users; `name` + exactly one of `placement`/`cluster_id` + the create-only
+A `user` or `import` caller SHALL be allowed to write only the allowlist (`name` and
+`additional_ca_bundle` on update plus the field-specific REST exceptions SEC-RBAC-36 and
+SEC-RBAC-40 for entitled users; `name`, `additional_ca_bundle`, exactly one of `placement`/`cluster_id` + the create-only
 `dedicated_route` request flag + the create-only `workspace_mode` operator opt-in on
 create, PLAT-DATA-26 / OSG-OPWS-01). Any other field that differs from the stored
 value (update) or is set (create) SHALL be rejected, naming the field: `403 Forbidden`

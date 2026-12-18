@@ -5,6 +5,7 @@
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **Name** | Pointer to **string** |  | [optional]
+**AdditionalCaBundle** | Pointer to **NullableString** | User-supplied PEM bundle of additional destination CA certificates for sandbox egress to private-PKI destinations; empty means default trust roots. Set to null or empty string to clear the bundle. User-writable on update (PLAT-DATA-23 allowlist exception) | [optional]
 **ServiceDiscoveryEnabled** | Pointer to **bool** | Turn sandbox service exposure on or off for a managed gateway. Only owners and administrators of the gateway may change it (SEC-RBAC-40). It advances service_exposure_generation, not generation. It cannot be set back to absent. | [optional]
 **TargetBundle** | Pointer to **string** | Release bundle to run, \&quot;&lt;bundle&gt;[#&lt;token&gt;]\&quot;. platform:admin only. The token is ignored for matching and only forces a reapply; \&quot;current\&quot; means the bundle the gateway&#39;s controller runs. | [optional]
 
@@ -52,6 +53,41 @@ SetName sets Name field to given value.
 
 HasName returns a boolean if a field has been set.
 
+### GetAdditionalCaBundle
+
+`func (o *GatewayPatchRequest) GetAdditionalCaBundle() string`
+
+GetAdditionalCaBundle returns the AdditionalCaBundle field if non-nil, zero value otherwise.
+
+### GetAdditionalCaBundleOk
+
+`func (o *GatewayPatchRequest) GetAdditionalCaBundleOk() (*string, bool)`
+
+GetAdditionalCaBundleOk returns a tuple with the AdditionalCaBundle field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetAdditionalCaBundle
+
+`func (o *GatewayPatchRequest) SetAdditionalCaBundle(v string)`
+
+SetAdditionalCaBundle sets AdditionalCaBundle field to given value.
+
+### HasAdditionalCaBundle
+
+`func (o *GatewayPatchRequest) HasAdditionalCaBundle() bool`
+
+HasAdditionalCaBundle returns a boolean if a field has been set.
+
+### SetAdditionalCaBundleNil
+
+`func (o *GatewayPatchRequest) SetAdditionalCaBundleNil(b bool)`
+
+ SetAdditionalCaBundleNil sets the value for AdditionalCaBundle to be an explicit nil
+
+### UnsetAdditionalCaBundle
+`func (o *GatewayPatchRequest) UnsetAdditionalCaBundle()`
+
+UnsetAdditionalCaBundle ensures that no value is present for AdditionalCaBundle, not even an explicit nil
 ### GetServiceDiscoveryEnabled
 
 `func (o *GatewayPatchRequest) GetServiceDiscoveryEnabled() bool`
