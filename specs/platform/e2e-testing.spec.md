@@ -307,6 +307,11 @@ operation after an authentication failure. For admin OIDC acquisition only,
 the suite MAY retry a token POST once after a transport EOF before receiving
 a response. It SHALL NOT retry an authentication rejection.
 
+The OpenShift driver SHALL pool reads and use fresh connections for API
+writes and OIDC token requests. An EOF before the response SHALL include
+connection reuse and request write diagnostics without recording headers,
+bodies or credentials. The driver SHALL NOT replay an API write on EOF.
+
 The pull-request workflow SHALL set `E2E_OIDC_GRANT=client_credentials`. Kind CI SHALL leave it unset or set `password`.
 
 The suite SHALL call `DeSeedTestUsers` from `TearDownSuite` alongside `RestoreNamespaceGCTiming`, on every exit path (success, failed assertion, or panic), using a cleanup registered so it runs even when `SetupSuite` fails partway. Kind and OpenShift SHALL both no-op. Test-tier principals last for the environment lifetime, as `ephemeral-test-credentials.spec.md` defines.
