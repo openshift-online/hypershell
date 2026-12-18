@@ -928,7 +928,10 @@ func main() {
 			}
 			// Inventory and access policy must never use the development plaintext
 			// transport or fall back to classical TLS (OSG-SVCX-15).
-			opts := append([]grpc.DialOption{grpc.WithTransportCredentials(grpctransport.ServiceCredentials())}, sharedOpts...)
+			opts := append([]grpc.DialOption{
+				grpc.WithTransportCredentials(grpctransport.ServiceCredentials()),
+				grpc.WithConnectParams(grpctransport.ServiceConnectParams()),
+			}, sharedOpts...)
 			serviceConn, err := grpc.NewClient(cfg.GRPCServerAddr, opts...)
 			if err != nil {
 				return fmt.Errorf("create service sync connection to %s: %w", cfg.GRPCServerAddr, err)
