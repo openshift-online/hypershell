@@ -1865,6 +1865,14 @@ SHALL report as skipped, never as passed.
 - WHEN the short-mode policy check runs
 - THEN it SHALL report skipped, never passed
 
+#### Scenario: E2E-CORE-49.04 -- Capture slow sandbox startup before rollback
+
+- GIVEN the allowed canary sandbox create is still running after 45 seconds
+- WHEN OpenShell may roll back its bootstrap before suite diagnostics run
+- THEN the suite SHALL attempt one read of that sandbox with the same CLI identity and a five-second timeout
+- AND it SHALL log only predefined status values and flags or a fixed unavailable result, never the raw response, messages or command errors
+- AND it SHALL cancel the read when create finishes, preserve every admission and readiness check and never replay create
+
 ---
 
 ### Requirement: E2E-CORE-50 -- Long-Mode Policy Coverage
