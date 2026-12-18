@@ -79,6 +79,10 @@ func TestSpecTableMatchesTypedWatchRPCs(t *testing.T) {
 // handlerCheck is what the source of one Watch* handler shows.
 type handlerCheck struct {
 	wraps, reassigns, stops bool
+	// usedBeforeWrap is true when the stream is sent on, or passed to a
+	// helper such as a replay function, before stream = hb, so that frame
+	// would not restart the heartbeat timer.
+	usedBeforeWrap bool
 	// heartbeatCases counts select cases on <-hb.C() that share their select
 	// with the <-sub.Events case.
 	heartbeatCases int
@@ -115,6 +119,7 @@ func recvFrom(comm ast.Stmt) ast.Expr {
 
 func checkHandler(body *ast.BlockStmt) handlerCheck {
 	var c handlerCheck
+	var reassignPos, firstUse token.Pos
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
@@ -122,6 +127,16 @@ func checkHandler(body *ast.BlockStmt) handlerCheck {
 				if id, ok := n.Args[0].(*ast.Ident); ok && id.Name == "stream" {
 					c.wraps = true
 				}
+				return true
+			}
+			used := isSel(n.Fun, "stream", "Send") || isSel(n.Fun, "stream", "SendHeader") || isSel(n.Fun, "stream", "SetHeader")
+			for _, arg := range n.Args {
+				if id, ok := arg.(*ast.Ident); ok && id.Name == "stream" {
+					used = true
+				}
+			}
+			if used && (firstUse == token.NoPos || n.Pos() < firstUse) {
+				firstUse = n.Pos()
 			}
 		case *ast.AssignStmt:
 			if len(n.Lhs) == 1 && len(n.Rhs) == 1 && n.Tok == token.ASSIGN {
@@ -129,6 +144,7 @@ func checkHandler(body *ast.BlockStmt) handlerCheck {
 				r, rok := n.Rhs[0].(*ast.Ident)
 				if lok && rok && l.Name == "stream" && r.Name == "hb" {
 					c.reassigns = true
+					reassignPos = n.Pos()
 				}
 			}
 		case *ast.DeferStmt:
@@ -175,6 +191,7 @@ func checkHandler(body *ast.BlockStmt) handlerCheck {
 		}
 		return true
 	})
+	c.usedBeforeWrap = firstUse != token.NoPos && (reassignPos == token.NoPos || firstUse < reassignPos)
 	return c
 }
 
@@ -233,6 +250,9 @@ func TestEveryTypedWatchHandlerSendsHeartbeatsFromItsLoop(t *testing.T) {
 		}
 		if !c.wraps || !c.reassigns || !c.stops {
 			t.Errorf("%s: wraps stream = %v, sends through the wrapper = %v, stops the timer = %v; want all true", name, c.wraps, c.reassigns, c.stops)
+		}
+		if c.usedBeforeWrap {
+			t.Errorf("%s: the stream is sent on or passed to a helper before stream = hb; that frame would not restart the heartbeat timer", name)
 		}
 		if c.heartbeatCases != 1 {
 			t.Errorf("%s: %d heartbeat cases in the select over sub.Events, want 1", name, c.heartbeatCases)

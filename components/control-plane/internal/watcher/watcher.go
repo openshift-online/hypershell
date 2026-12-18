@@ -1513,7 +1513,7 @@ func startIdleWatchdog(ctx context.Context, kind string, idleTimeout time.Durati
 				}
 				timer.Reset(idleTimeout)
 			case <-timer.C:
-				slog.WarnContext(ctx, "Watch stream idle with no events or error, cancelling the attempt to reconnect and reseed", "kind", kind, "idle_timeout", idleTimeout)
+				slog.WarnContext(ctx, "Watch stream idle with no events, heartbeats, or error, cancelling the attempt to reconnect and reseed", "kind", kind, "idle_timeout", idleTimeout)
 				cancel()
 				return
 			}

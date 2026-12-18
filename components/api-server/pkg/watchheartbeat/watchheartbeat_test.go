@@ -3,6 +3,7 @@ package watchheartbeat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -215,15 +216,15 @@ func TestQuietStreamReceivesHeartbeats(t *testing.T) {
 	hb := Wrap[frame](fs, newHeartbeatFrame)
 	defer hb.Stop()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*interval)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*interval)
 	defer cancel()
 	if err := runLoop(ctx, hb, nil); err != nil {
 		t.Fatalf("loop: %v", err)
 	}
 	got := fs.sent()
-	// About 10 periods of 18ms to 22ms; allow for scheduler delay.
+	// About 20 periods of 18ms to 22ms; allow generously for scheduler delay.
 	if len(got) < 4 {
-		t.Fatalf("got %d heartbeat frames in 10 intervals, want several", len(got))
+		t.Fatalf("got %d heartbeat frames in 20 intervals, want several", len(got))
 	}
 	for i, f := range got {
 		if !f.heartbeat || f.id != "" {
@@ -254,7 +255,10 @@ func TestJitterBounds(t *testing.T) {
 // and arrive in order.
 // Verifies: CTRL-WHB-03.02
 func TestEventsRestartTheHeartbeatTimer(t *testing.T) {
-	const interval = 60 * time.Millisecond
+	// The events span two intervals, so without the restart a heartbeat would
+	// be due. Each gap is 15ms against a shortest period of 270ms, which leaves
+	// a wide margin for scheduler delay on a loaded CI runner.
+	const interval = 300 * time.Millisecond
 	defer SetIntervalForTest(interval)()
 	fs := &fakeStream{ctx: optedIn()}
 	hb := Wrap[frame](fs, newHeartbeatFrame)
@@ -266,9 +270,12 @@ func TestEventsRestartTheHeartbeatTimer(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- runLoop(ctx, hb, events) }()
 
-	want := []string{"e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"}
+	var want []string
+	for i := range 40 {
+		want = append(want, fmt.Sprintf("e%d", i+1))
+	}
 	for _, id := range want {
-		time.Sleep(interval / 4)
+		time.Sleep(interval / 20)
 		events <- id
 	}
 	cancel()
@@ -324,15 +331,18 @@ func TestHeartbeatsBetweenEventsKeepOrder(t *testing.T) {
 // longer than the interval sends no heartbeat in between.
 // Verifies: CTRL-WHB-03
 func TestReplaySendsRestartTheTimer(t *testing.T) {
-	const interval = 40 * time.Millisecond
+	// The replay spans two intervals; each gap is 40ms against a shortest
+	// period of 180ms.
+	const interval = 200 * time.Millisecond
 	defer SetIntervalForTest(interval)()
 	fs := &fakeStream{ctx: optedIn()}
 	hb := Wrap[frame](fs, newHeartbeatFrame)
 	defer hb.Stop()
 
 	var stream grpc.ServerStreamingServer[frame] = hb
-	for _, id := range []string{"r1", "r2", "r3", "r4"} {
-		time.Sleep(interval / 2)
+	for i := range 10 {
+		id := fmt.Sprintf("r%d", i+1)
+		time.Sleep(interval / 5)
 		if err := stream.Send(&frame{id: id}); err != nil {
 			t.Fatalf("replay send: %v", err)
 		}
