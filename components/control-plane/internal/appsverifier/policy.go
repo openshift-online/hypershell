@@ -62,6 +62,7 @@ type localAuth struct {
 	auth.UnimplementedAuthorizationServer
 	ep.UnimplementedExternalProcessorServer
 	events      map[string]*serviceCounters
+	writers     map[string]*sync.Mutex
 	mu          sync.RWMutex
 	engines     map[string]*appsedge.Engine
 	pins        map[[32]byte]string
@@ -71,9 +72,10 @@ type localAuth struct {
 const Hyp0Issuer = "https://keycloak.hyp0.infra.hypershell.app/realms/hypershell"
 
 func newLocal(ctx context.Context, scopes map[string]EnvoyScope) (*localAuth, error) {
-	l := &localAuth{events: map[string]*serviceCounters{}, engines: map[string]*appsedge.Engine{}, pins: map[[32]byte]string{}}
+	l := &localAuth{writers: map[string]*sync.Mutex{}, events: map[string]*serviceCounters{}, engines: map[string]*appsedge.Engine{}, pins: map[[32]byte]string{}}
 	for _, s := range scopes {
 		counts := &serviceCounters{}
+		l.writers[s.SystemNamespace] = &sync.Mutex{}
 		l.events[s.SystemNamespace] = counts
 		e, err := appsedge.New(ctx, appsedge.Config{ServiceEvent: counts.record, Installation: s.SystemNamespace, Domain: s.Domain, Issuer: Hyp0Issuer})
 		if err != nil {
@@ -100,9 +102,30 @@ func (l *localAuth) publish(s EnvoyScope, p Publication) error {
 	}
 	pin := sha256.Sum256(cert.Raw)
 	ns := s.SystemNamespace
-	l.mu.Lock()
 	e := l.engines[ns]
-	if e == nil || (l.pins[pin] != "" && l.pins[pin] != ns) || e.ApplyForPeer(p.Snapshot, pin) != nil {
+	if e == nil {
+		return errDenied
+	}
+	// Serialize receipts with publication for this installation. Only
+	// this writer can retire its pin. Ordinary renewals can validate
+	// thousands of routes without blocking Envoy or other installations.
+	writer := l.writers[ns]
+	writer.Lock()
+	defer writer.Unlock()
+	l.mu.RLock()
+	current := l.pins[pin] == ns
+	l.mu.RUnlock()
+	if current {
+		if e.ApplyForPeer(p.Snapshot, pin) != nil {
+			return errDenied
+		}
+		if p.events != nil {
+			*p.events = l.events[ns].report(p.Receipt)
+		}
+		return nil
+	}
+	l.mu.Lock()
+	if (l.pins[pin] != "" && l.pins[pin] != ns) || e.ApplyForPeer(p.Snapshot, pin) != nil {
 		l.mu.Unlock()
 		return errDenied
 	}
