@@ -244,7 +244,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
 | `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 31 |
-| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 17 |
+| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 18 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 12 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |

@@ -470,6 +470,8 @@ The gateway detail page SHALL show these tabs in order:
 
 The **Details** tab SHALL be the first and default tab. Tab navigation SHALL use the existing `?tab=` URL routing. The tab bar and tab content SHALL use white backgrounds. The console SHALL remove the divider between the page header and tabs, using white space to separate the regions and reduce horizontal gray lines.
 
+On every tab, the tab content SHALL start one PatternFly medium spacer (`--pf-t--global--spacer--md`) below the bottom border of the tab bar, in every state of the tab, with its inline start edge aligned with the tab bar (`patterns/detail-tab-section.md`, tab content spacing). The platform policy detail view (`web-console/platform-policy-admin.spec.md`, WEB-PADM-18) and the platform service account detail page (`web-console/platform-service-accounts.spec.md`, WEB-PSA-16) use the same spacing.
+
 The page header SHALL show the gateway name as the page heading and, below it, a one-sentence localized purpose line that says what the user can do on the page: connect to the gateway, manage who can use it, and review its configuration and policies. The purpose line SHALL use the tone and length of the other list and detail page descriptions (`patterns/foundations/voice-and-tone.md`, `patterns/detail-page.md`: the header holds the resource name, a concise purpose, and the primary action). It SHALL NOT repeat the gateway name or its status.
 
 Each tab SHALL have a consistent heading, description, and plain refresh button. The refresh button SHALL represent the active tab's data; it SHALL NOT refresh every tab at once.
@@ -516,6 +518,13 @@ At gateway-detail entry, provisioning timeline visibility SHALL follow the rules
 - THEN the tab heading, description, and refresh button SHALL stay visible
 - AND an inline danger alert with an enabled **Retry** action SHALL be shown below them
 - AND activating **Retry** SHALL refetch only the effective policies query
+
+#### Scenario: WEB-GLIS-07.06 -- Tab content has space below the tab bar
+
+- GIVEN a user opens a gateway detail page
+- WHEN the user selects each tab in turn, including a tab that is loading or shows a load error
+- THEN the first element of the tab content SHALL start one PatternFly medium spacer below the bottom border of the tab bar
+- AND the inline start edge of the tab content SHALL align with the start edge of the tab bar
 
 ---
 

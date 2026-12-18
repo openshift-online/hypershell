@@ -5,7 +5,7 @@
 **Date:** 2026-11-20
 **Status:** Draft
 **Design reference:** `specs/web-console/mockups/admin/` (`platform-policies.tsx`, `platform-policy-detail.tsx`, and `platform-policy-form.tsx`, with `Mockups/Administration/...` stories) and `specs/web-console/mockups/common/policy-rules.tsx` (shared rendered-rule presentation); design intent, not a contract. The mockup Cedar editor uses a monospace text area as a stand-in for the PatternFly code editor required by UIS-PFLY-11.
-**Related:** [`../platform/platform-gateway-policy.spec.md`](../platform/platform-gateway-policy.spec.md) (policy behavior, validation, enforcement mode, defaults, denial text, the Cedar display renderer, the gateways sub-collection, and the enforcement impact summary PLAT-PGP-01..24), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31), [`gateway-list-detail.spec.md`](./gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/ui/patternfly.spec.md`](../standards/ui/patternfly.spec.md) (code-editor admission UIS-PFLY-11), [`../standards/ui/hexagonal-architecture.spec.md`](../standards/ui/hexagonal-architecture.spec.md), [`../standards/ui/domain-observability.spec.md`](../standards/ui/domain-observability.spec.md), [`../standards/ui/content-localization.spec.md`](../standards/ui/content-localization.spec.md), [`../standards/ui/verification.spec.md`](../standards/ui/verification.spec.md), [`../standards/ui/trust-performance.spec.md`](../standards/ui/trust-performance.spec.md) (bounded requests and server-computed summaries UIS-PERF-02), [`architecture.spec.md`](./architecture.spec.md) (console shell, routing, BFF, SDK boundary), [`user-documentation.spec.md`](./user-documentation.spec.md) (resource limit help page WEB-UDOC-09), [`architecture.spec.md`](./architecture.spec.md) (shared typed URL state WEB-DATA-05), pattern library [`patterns/`](./patterns/) (`collection-table`, `url-state-persistence`, `inline-status`, `detail-tab-section`, `form-section`, `error-recovery`)
+**Related:** [`../platform/platform-gateway-policy.spec.md`](../platform/platform-gateway-policy.spec.md) (policy behavior, validation, enforcement mode, defaults, denial text, the Cedar display renderer, the gateways sub-collection, and the enforcement impact summary PLAT-PGP-01..24), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31), [`gateway-list-detail.spec.md`](./gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/ui/patternfly.spec.md`](../standards/ui/patternfly.spec.md) (code-editor admission UIS-PFLY-11), [`../standards/ui/hexagonal-architecture.spec.md`](../standards/ui/hexagonal-architecture.spec.md), [`../standards/ui/domain-observability.spec.md`](../standards/ui/domain-observability.spec.md), [`../standards/ui/content-localization.spec.md`](../standards/ui/content-localization.spec.md), [`../standards/ui/verification.spec.md`](../standards/ui/verification.spec.md), [`../standards/ui/trust-performance.spec.md`](../standards/ui/trust-performance.spec.md) (bounded requests and server-computed summaries UIS-PERF-02), [`architecture.spec.md`](./architecture.spec.md) (console shell, routing, BFF, SDK boundary), [`user-documentation.spec.md`](./user-documentation.spec.md) (resource limit help page WEB-UDOC-09), [`architecture.spec.md`](./architecture.spec.md) (shared typed URL state WEB-DATA-05), pattern library [`patterns/`](./patterns/) (`collection-table`, `url-state-persistence`, `inline-status`, `detail-page`, `detail-tab-section`, `form-section`, `error-recovery`)
 
 ## Purpose
 
@@ -532,13 +532,14 @@ stories and SHALL pass the web-console checks, including accessibility. Tests SH
 cover the list sort keys, paging, and URL state (WEB-PADM-02), the detail URL state
 and history entries, the **Gateways** tab sort, and the **Audit findings** Time sort
 (WEB-PADM-04), the tab heading blocks and load error Retry (WEB-PADM-04), the
-policy form focus move (WEB-PADM-16), and the edit route load states (WEB-PADM-17). The
+policy form focus move (WEB-PADM-16), the edit route load states (WEB-PADM-17), and the
+detail tab content spacing and **Overview** layout (WEB-PADM-18). The
 policies list, the
 enforcement-toggle confirmation, the policy detail, and the Cedar editor states
 (default, validation problems, add-a-rule snippet, and test request) SHALL each have
 a governing story state. The policies list and the policy detail SHALL also each
 have stories for the Loading, Load error (with Retry), and No access states, and
-the policy detail SHALL have a Not found story (`patterns/foundations/state-coverage.md`). The policy detail **Gateways** and **Audit findings** tabs SHALL each have a Loading story and a Load error story that show the tab heading block (WEB-PADM-04). The policy edit route SHALL have Loading, Load error, and Not found stories (WEB-PADM-17), and the policy form SHALL have a validation failure story (WEB-PADM-16). The list, the detail **Gateways** tab, the detail
+the policy detail SHALL have a Not found story (`patterns/foundations/state-coverage.md`). The policy detail **Gateways** and **Audit findings** tabs SHALL each have a Loading story and a Load error story that show the tab heading block (WEB-PADM-04). The policy edit route SHALL have Loading, Load error, and Not found stories (WEB-PADM-17), and the policy form SHALL have a validation failure story (WEB-PADM-16). The production policy detail stories for the **Overview**, **Gateways**, and **Audit findings** tabs, and the matching `Mockups/Administration/Platform policy detail` stories, SHALL show the tab content spacing and the **Overview** layout of WEB-PADM-18. The list, the detail **Gateways** tab, the detail
 **Audit findings** tab, and the enforcement confirmation SHALL each have a
 high-volume test with a fixture of at least 500 gateways that asserts the cold-load
 request count, the rows transferred, and a longest request URL shorter than 2 KiB
@@ -559,6 +560,13 @@ request count, the rows transferred, and a longest request URL shorter than 2 Ki
 - AND the policy detail SHALL have a Not found story
 - AND the policy detail **Gateways** and **Audit findings** tabs SHALL each have a Loading and a Load error story
 - AND the policy edit route SHALL have a Loading, a Load error, and a Not found story
+
+#### Scenario: WEB-PADM-12.03 -- Detail stories show the tab spacing and Overview layout
+
+- GIVEN the production and mockup Storybook stories for the policy detail **Overview**, **Gateways**, and **Audit findings** tabs
+- WHEN a reviewer opens them
+- THEN each story SHALL show the tab content one PatternFly medium spacer below the tab bar (WEB-PADM-18)
+- AND the **Overview** stories SHALL show the two aligned columns of WEB-PADM-18, each with an `h2` section heading
 
 ---
 
@@ -750,3 +758,98 @@ The page SHALL NOT show the editor in these states. A user without
   showing progress, until the request settles (error-recovery)
 - WHEN the request succeeds
 - THEN the editor SHALL render with the policy values
+
+---
+
+### Requirement: WEB-PADM-18 -- Policy Detail Tab Spacing and Overview Layout
+
+**Tab content spacing.** On every tab of the policy detail view (**Overview**,
+**Gateways**, and **Audit findings**), the tab content SHALL start below the bottom
+border of the tab bar with the tab content spacing of
+`patterns/detail-tab-section.md`: one PatternFly medium spacer
+(`--pf-t--global--spacer--md`, the same value as the default gutter
+`--pf-t--global--spacer--gutter--default`). This is the top spacing of a PatternFly
+padded tab content body. The space SHALL apply once, to the tab panel, in every
+state of the tab: loaded, loading, empty, filtered empty, and load error. The first
+element of the panel (a section heading, an alert, a toolbar, or a spinner) SHALL
+NOT touch the tab bar border. The inline start edge of the tab content SHALL stay
+aligned with the start edge of the tab bar and the page header.
+
+**Overview layout.** The **Overview** tab SHALL use a PatternFly `Grid` with the
+default gutter. At the `lg` breakpoint and wider, it SHALL have two columns: a main
+column of 7 of 12 grid columns and a summary column of 5 of 12 grid columns. Below
+`lg`, the two columns SHALL stack in source order: the main column first, then the
+summary column (`patterns/detail-page.md`, Responsive behavior).
+
+Each column SHALL be a set of labeled sections (`patterns/detail-page.md`: group
+information into stable, labeled sections, and associate each section with its
+visible heading):
+
+| Column | Section | Content, in order |
+| --- | --- | --- |
+| Main | Rules | The rendered rules table (PLAT-PGP-17), or the no-recognized-rules text; then each statement that the renderer cannot summarize, as its Cedar source with the policy message (WEB-PADM-04); then the collapsed, expandable Cedar source |
+| Main | Message for gateway members | The `userMessage` as a block quote; then the `documentationUrl` link, opening in a new browser tab, when the policy has one |
+| Summary | Policy summary | A PatternFly `DescriptionList` (default vertical layout, term above description) with these groups: **Applies to** (the target summary); **Enforcement** (the effective mode and the reason, policy setting or platform setting); **Applied** (inline status of the rollout from the `status.rollout` counts, WEB-PADM-04); **Last updated** (the policy update time as a localized date and time; `Unknown` when the time is missing or invalid, `patterns/foundations/content-and-data.md`) |
+
+Every section heading in both columns SHALL be an `h2` with the same PatternFly
+`Title` size as the section headings of the **Gateways** and **Audit findings** tabs
+(WEB-PADM-04). The summary column SHALL therefore have its own visible section
+heading; its description list terms SHALL NOT act as the column's heading.
+
+Both columns SHALL start at the top of the tab panel. The first section heading of
+the main column and the section heading of the summary column SHALL share the same
+top edge.
+
+The vertical spacing SHALL be the same in both columns:
+
+- Between a section heading and the first element of its section: one PatternFly
+  medium spacer (`--pf-t--global--spacer--md`).
+- Between the elements inside the **Rules** section: one PatternFly medium spacer.
+- Between consecutive sections of the main column: the PatternFly default row gap of
+  a `DescriptionList`, which is also the space between the groups of the summary
+  column's description list.
+
+The **Overview** tab SHALL take its spacing from PatternFly layout props, layout
+components, and spacer tokens, not from fixed pixel values
+(`standards/ui/patternfly.spec.md`, UIS-PFLY-03).
+
+The design reference mockup (`specs/web-console/mockups/admin/platform-policy-detail.tsx`)
+SHALL show the same tab content spacing and **Overview** layout, so that the design
+reference and production agree.
+
+#### Scenario: WEB-PADM-18.01 -- Tab content has space below the tab bar on every tab
+
+- GIVEN an admin opens the detail view of a policy
+- WHEN the admin selects the **Overview**, the **Gateways**, and the **Audit findings** tab in turn
+- THEN on each tab, the first element of the tab content SHALL start one PatternFly medium spacer below the bottom border of the tab bar
+- AND the inline start edge of the tab content SHALL align with the start edge of the tab bar
+
+#### Scenario: WEB-PADM-18.02 -- The spacing stays in the loading and load error states
+
+- GIVEN an admin opens the **Gateways** tab of a policy
+- WHEN the gateways sub-collection request has not settled, and later when it fails
+- THEN the tab heading block SHALL start one PatternFly medium spacer below the bottom border of the tab bar in both states
+- AND the same SHALL hold for the **Audit findings** tab
+
+#### Scenario: WEB-PADM-18.03 -- The Overview columns line up
+
+- GIVEN an admin opens the **Overview** tab of a policy in a viewport at the `lg` breakpoint or wider
+- WHEN the tab renders
+- THEN the main column SHALL show the Rules section and then the Message for gateway members section, each with an `h2` section heading
+- AND the summary column SHALL show an `h2` section heading of the same size, followed by the **Applies to**, **Enforcement**, **Applied**, and **Last updated** groups
+- AND the Rules heading and the summary heading SHALL share the same top edge
+- AND each section heading SHALL be followed by one PatternFly medium spacer before its content, in both columns
+
+#### Scenario: WEB-PADM-18.04 -- The Overview columns stack at narrow widths
+
+- GIVEN an admin opens the **Overview** tab of a policy in a viewport narrower than the `lg` breakpoint
+- WHEN the tab renders
+- THEN the main column sections SHALL show first and the summary section SHALL show below them
+- AND the page SHALL have no horizontal overflow
+
+#### Scenario: WEB-PADM-18.05 -- A missing update time shows Unknown
+
+- GIVEN a policy whose update time the API omitted
+- WHEN the admin opens the **Overview** tab
+- THEN the **Last updated** group SHALL show `Unknown`
+- AND the summary column SHALL keep its other groups in the same order
