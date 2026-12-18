@@ -6,6 +6,7 @@ import {
   policyFindingDetail,
   policyMessages,
   CedarCodeBlock,
+  detailTabPanelClassName,
   PolicyCedarRule,
   PolicyModeLabel,
   PolicyModeWithReason,
@@ -27,6 +28,10 @@ import {
   Alert,
   AlertActionLink,
   Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
   Content,
   DescriptionList,
   DescriptionListDescription,
@@ -59,7 +64,7 @@ import {
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { ExternalLinkAltIcon, TimesIcon } from "@patternfly/react-icons";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useIntl } from "react-intl";
 
 import {
@@ -208,6 +213,35 @@ const conditionPresentation: Readonly<
   unsupported: { appearance: "danger", label: "rolloutUnsupported" },
 };
 
+/**
+ * One labeled section card of the Overview tab: an `h2` heading of the same
+ * size as the other tab headings in the card header, then its content in the
+ * card body (WEB-PADM-18, patterns/detail-page.md).
+ */
+function OverviewSection({
+  children,
+  title,
+}: {
+  children: React.ReactNode;
+  title: string;
+}) {
+  const headingId = useId();
+  return (
+    <Card aria-labelledby={headingId} component="section">
+      <CardHeader>
+        <CardTitle>
+          <Title headingLevel="h2" id={headingId} size="xl">
+            {title}
+          </Title>
+        </CardTitle>
+      </CardHeader>
+      <CardBody>
+        <Stack hasGutter>{children}</Stack>
+      </CardBody>
+    </Card>
+  );
+}
+
 function OverviewTab({
   globalMode,
   policy,
@@ -219,111 +253,133 @@ function OverviewTab({
   const [isCedarExpanded, setIsCedarExpanded] = useState(false);
   const rollout = rolloutSummary(policy);
   const unrecognized = additionalRules(policy.rendered);
+  const hasResourceRules = policyRuleResources(policy.rendered).length > 0;
+  // Two top-aligned columns of section cards that stack below `lg`, main
+  // column first. Main-column cards are one default gutter apart, the same
+  // space as between the columns; each card keeps its own height (WEB-PADM-18).
   return (
     <Grid hasGutter>
       <GridItem lg={7}>
-        <Stack hasGutter>
-          <StackItem>
-            <Title headingLevel="h2" size="xl">
-              {intl.formatMessage(messages.rulesTitle)}
-            </Title>
-          </StackItem>
-          <StackItem>
-            {policyRuleResources(policy.rendered).length ? (
-              <PolicyRulesTable name={policy.name} rules={policy.rendered} />
-            ) : unrecognized.length ? null : (
-              <Content component="p">
-                {intl.formatMessage(messages.noRecognizedRules)}
-              </Content>
-            )}
-          </StackItem>
-          {unrecognized.map((rule, index) => (
-            <StackItem key={`${String(index)}-${rule.cedar}`}>
-              <PolicyCedarRule rule={rule} />
-            </StackItem>
-          ))}
-          <StackItem>
-            <ExpandableSection
-              isExpanded={isCedarExpanded}
-              onToggle={(_event, expanded) => {
-                setIsCedarExpanded(expanded);
-              }}
-              toggleText={intl.formatMessage(messages.cedarSourceTitle)}
+        <Flex
+          alignItems={{ default: "alignItemsStretch" }}
+          direction={{ default: "column" }}
+          flexWrap={{ default: "nowrap" }}
+          gap={{ default: "gapMd" }}
+        >
+          <FlexItem>
+            <OverviewSection title={intl.formatMessage(messages.rulesTitle)}>
+              {hasResourceRules ? (
+                <StackItem>
+                  <PolicyRulesTable
+                    name={policy.name}
+                    rules={policy.rendered}
+                  />
+                </StackItem>
+              ) : null}
+              {!hasResourceRules && unrecognized.length === 0 ? (
+                <StackItem>
+                  <Content component="p">
+                    {intl.formatMessage(messages.noRecognizedRules)}
+                  </Content>
+                </StackItem>
+              ) : null}
+              {unrecognized.map((rule, index) => (
+                <StackItem key={`${String(index)}-${rule.cedar}`}>
+                  <PolicyCedarRule rule={rule} />
+                </StackItem>
+              ))}
+              <StackItem>
+                <ExpandableSection
+                  isExpanded={isCedarExpanded}
+                  onToggle={(_event, expanded) => {
+                    setIsCedarExpanded(expanded);
+                  }}
+                  toggleText={intl.formatMessage(messages.cedarSourceTitle)}
+                >
+                  <CedarCodeBlock source={policy.cedar} />
+                </ExpandableSection>
+              </StackItem>
+            </OverviewSection>
+          </FlexItem>
+          <FlexItem>
+            <OverviewSection
+              title={intl.formatMessage(policyMessages.messageForUsers)}
             >
-              <CedarCodeBlock source={policy.cedar} />
-            </ExpandableSection>
-          </StackItem>
-          <StackItem>
-            <Title headingLevel="h2" size="xl">
-              {intl.formatMessage(policyMessages.messageForUsers)}
-            </Title>
-            <Content component="blockquote">{policy.userMessage}</Content>
-            {policy.documentationUrl ? (
-              <Button
-                component="a"
-                href={policy.documentationUrl}
-                icon={<ExternalLinkAltIcon />}
-                iconPosition="end"
-                isInline
-                rel="noopener noreferrer"
-                target="_blank"
-                variant="link"
-              >
-                {intl.formatMessage(policyMessages.policyDocumentation)}
-              </Button>
-            ) : null}
-          </StackItem>
-        </Stack>
+              <StackItem>
+                <Content component="blockquote">{policy.userMessage}</Content>
+              </StackItem>
+              {policy.documentationUrl ? (
+                <StackItem>
+                  <Button
+                    component="a"
+                    href={policy.documentationUrl}
+                    icon={<ExternalLinkAltIcon />}
+                    iconPosition="end"
+                    isInline
+                    rel="noopener noreferrer"
+                    target="_blank"
+                    variant="link"
+                  >
+                    {intl.formatMessage(policyMessages.policyDocumentation)}
+                  </Button>
+                </StackItem>
+              ) : null}
+            </OverviewSection>
+          </FlexItem>
+        </Flex>
       </GridItem>
       <GridItem lg={5}>
-        <DescriptionList>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.columnAppliesTo)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {intl.formatMessage(
-                messages.appliesTo,
-                policyTargetSummary(policy.target),
-              )}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.columnEnforcement)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {intl.formatMessage(messages.enforcementValue, {
-                mode: policy.effectiveMode,
-                reason: globalMode === "enforce" ? "platform" : "policy",
-              })}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.columnApplied)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              <GatewayStatus
-                label={intl.formatMessage(messages.appliedOn, {
-                  applied: rollout.applied,
-                  total: rollout.total,
-                })}
-                status={rolloutStatusToken[rollout.appearance]}
-              />
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          {policy.updatedAt ? (
-            <DescriptionListGroup>
-              <DescriptionListTerm>
-                {intl.formatMessage(messages.lastUpdated)}
-              </DescriptionListTerm>
-              <DescriptionListDescription>
-                {formatDateTime(intl, policy.updatedAt)}
-              </DescriptionListDescription>
-            </DescriptionListGroup>
-          ) : null}
-        </DescriptionList>
+        <OverviewSection title={intl.formatMessage(messages.summaryTitle)}>
+          <StackItem>
+            <DescriptionList>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.columnAppliesTo)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {intl.formatMessage(
+                    messages.appliesTo,
+                    policyTargetSummary(policy.target),
+                  )}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.columnEnforcement)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {intl.formatMessage(messages.enforcementValue, {
+                    mode: policy.effectiveMode,
+                    reason: globalMode === "enforce" ? "platform" : "policy",
+                  })}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.columnApplied)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  <GatewayStatus
+                    label={intl.formatMessage(messages.appliedOn, {
+                      applied: rollout.applied,
+                      total: rollout.total,
+                    })}
+                    status={rolloutStatusToken[rollout.appearance]}
+                  />
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.lastUpdated)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {/* A missing or invalid time is the localized Unknown. */}
+                  {formatDateTime(intl, policy.updatedAt)}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+            </DescriptionList>
+          </StackItem>
+        </OverviewSection>
       </GridItem>
     </Grid>
   );
@@ -1140,7 +1196,9 @@ export function PlatformPolicyDetailPage({
                   </TabTitleText>
                 }
               >
-                <OverviewTab globalMode={globalMode} policy={policy} />
+                <div className={detailTabPanelClassName}>
+                  <OverviewTab globalMode={globalMode} policy={policy} />
+                </div>
               </Tab>
               <Tab
                 eventKey="gateways"
@@ -1150,13 +1208,15 @@ export function PlatformPolicyDetailPage({
                   </TabTitleText>
                 }
               >
-                <GatewaysTab
-                  gateways={gateways}
-                  globalMode={globalMode}
-                  links={links}
-                  onStateChange={onGatewaysStateChange}
-                  state={gatewaysState}
-                />
+                <div className={detailTabPanelClassName}>
+                  <GatewaysTab
+                    gateways={gateways}
+                    globalMode={globalMode}
+                    links={links}
+                    onStateChange={onGatewaysStateChange}
+                    state={gatewaysState}
+                  />
+                </div>
               </Tab>
               <Tab
                 eventKey="findings"
@@ -1170,13 +1230,15 @@ export function PlatformPolicyDetailPage({
                   </TabTitleText>
                 }
               >
-                <FindingsTab
-                  findings={findings}
-                  gatewayOptions={gatewayOptions}
-                  onGatewayOptionsSearchChange={onGatewayOptionsSearchChange}
-                  onStateChange={onFindingsStateChange}
-                  state={findingsState}
-                />
+                <div className={detailTabPanelClassName}>
+                  <FindingsTab
+                    findings={findings}
+                    gatewayOptions={gatewayOptions}
+                    onGatewayOptionsSearchChange={onGatewayOptionsSearchChange}
+                    onStateChange={onFindingsStateChange}
+                    state={findingsState}
+                  />
+                </div>
               </Tab>
             </Tabs>
           </StackItem>

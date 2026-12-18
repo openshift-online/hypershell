@@ -13,6 +13,11 @@ workflow runtime, and a typed domain-probe publisher. The host also supplies the
 React Intl and TanStack Query providers, so an embedded page shares
 localization, cache, and request policy with the surrounding product.
 
+The host loads the PatternFly base styles and the PatternFly utility styles
+(`@patternfly/react-styles/css/utilities/_index.css`). The package uses
+PatternFly utility classes, such as the detail tab content spacing exported as
+`detailTabPanelClassName`, and they have no effect without those styles.
+
 The package exports the gateway collection, detail, and provisioning pages;
 gateway query helpers used by host chrome; and the message descriptors needed
 for gateway-aware navigation. It also exports stable gateway application

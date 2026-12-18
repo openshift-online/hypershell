@@ -14,6 +14,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { GatewayOperationError } from "../application/gateway-types";
 import { GatewayUiProvider } from "../gateway-ui-provider";
 import type { GatewayConnection } from "../gateways/gateway-connections";
+import { detailTabPanelClassName } from "../shared/detail-tab-panel";
 import { GatewayPage, GatewaysPage, toGatewayDetailTab } from "./gateway-pages";
 
 const previewGateway: GatewayConnection = {
@@ -309,6 +310,43 @@ describe("gateway shell pages", () => {
     expect(screen.getByText(panel)).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.queryByText(panel)).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-07.06
+  it("spaces each tab panel once below the tab bar", () => {
+    mockServiceAccountCollection();
+    const gateway = {
+      ...previewGateway,
+      canManageServices: true,
+      namespace: "demo",
+    };
+    renderPage(
+      () => (
+        <GatewayPage
+          gatewayId={gateway.id}
+          gateway={gateway}
+          services="Service from this gateway"
+        />
+      ),
+      { isPlatformAdmin: false },
+    );
+    const tabs = [
+      "Details",
+      "Connection",
+      "Services",
+      // A loading sub-collection tab keeps the same spacing.
+      "Gateway service accounts",
+    ];
+    for (const name of tabs) {
+      fireEvent.click(screen.getByRole("tab", { name }));
+      // The medium top spacer is on the panel's single root element, with no
+      // inline padding (patterns/detail-tab-section.md).
+      const content = screen.getByRole("tabpanel").children;
+      expect(content).toHaveLength(1);
+      expect(content[0]?.classList.contains(detailTabPanelClassName)).toBe(
+        true,
+      );
+    }
   });
   // Verifies: WEB-GLIS-33.03
   it.each([false, true])(

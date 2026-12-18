@@ -606,6 +606,12 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage: "Rules",
     description: "Heading of the policy rules.",
   },
+  summaryTitle: {
+    id: "app.platformPolicies.detail.summaryTitle",
+    defaultMessage: "Policy summary",
+    description:
+      "Heading of the policy detail Overview section with the targets, enforcement, rollout, and update time.",
+  },
   noRecognizedRules: {
     id: "app.platformPolicies.detail.noRecognizedRules",
     defaultMessage: "This policy has no resource rules.",

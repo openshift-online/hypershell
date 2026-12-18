@@ -254,6 +254,7 @@ export {
   type ResourceTableStateChangeReason,
 } from "./shared/resource-table";
 export { ResourceRefreshButton } from "./shared/resource-refresh-button";
+export { detailTabPanelClassName } from "./shared/detail-tab-panel";
 export { AlertModalHeader } from "./shared/alert-modal-header";
 export { modalMenuAppendTo } from "./shared/modal-menu";
 export {

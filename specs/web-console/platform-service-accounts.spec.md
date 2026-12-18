@@ -795,7 +795,7 @@ Below the header and above the tabs, the page SHALL show an inline info alert fo
 
 A repository-managed account SHALL also show the repository-managed info alert of WEB-PSA-25, below any status alert.
 
-The tabs SHALL be Details, Owners, and Gateways, in that order (`patterns/detail-tab-section.md`). Each tab panel SHALL mount when selected and unmount when left. The Owners and Gateways tabs SHALL load their data only while selected (WEB-GLIS-21).
+The tabs SHALL be Details, Owners, and Gateways, in that order (`patterns/detail-tab-section.md`). Each tab panel SHALL mount when selected and unmount when left. The Owners and Gateways tabs SHALL load their data only while selected (WEB-GLIS-21). On every tab, the tab content SHALL start one PatternFly medium spacer (`--pf-t--global--spacer--md`) below the bottom border of the tab bar, in every state of the tab, with its inline start edge aligned with the tab bar. This is the tab content spacing of `patterns/detail-tab-section.md`, which the gateway detail page (WEB-GLIS-07) and the platform policy detail view (WEB-PADM-18) also use.
 
 The page SHALL present these states:
 
@@ -840,6 +840,13 @@ When a refetch returns `404` or `403`, the account is gone or no longer visible 
 - THEN the page SHALL show the not found warning
 - AND the console SHALL stop requesting the account every 5 seconds
 - AND the Actions menu SHALL be disabled
+
+#### Scenario: WEB-PSA-16.05 -- Tab content has space below the tab bar
+
+- GIVEN a user opens the detail page of `fleet-bot`
+- WHEN the user selects the Details, Owners, and Gateways tabs in turn
+- THEN on each tab, the first element of the tab content SHALL start one PatternFly medium spacer below the bottom border of the tab bar
+- AND the inline start edge of the tab content SHALL align with the start edge of the tab bar
 
 ---
 
