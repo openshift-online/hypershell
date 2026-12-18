@@ -9,6 +9,7 @@ import (
 	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/watchframe"
 )
 
 // NotConfiguredMessage is the IdentityReady message of every imported account
@@ -77,7 +78,7 @@ func (n *NotConfiguredReporter) Run(ctx context.Context) {
 }
 
 func (n *NotConfiguredReporter) watchOnce(ctx context.Context) error {
-	stream, err := n.API.WatchImportedPlatformServiceAccounts(ctx, &pb.WatchImportedPlatformServiceAccountsRequest{})
+	stream, err := n.API.WatchImportedPlatformServiceAccounts(watchframe.OptIn(ctx), &pb.WatchImportedPlatformServiceAccountsRequest{})
 	if err != nil {
 		return fmt.Errorf("open watch: %w", err)
 	}
@@ -91,6 +92,10 @@ func (n *NotConfiguredReporter) watchOnce(ctx context.Context) error {
 		}
 		if err != nil {
 			return fmt.Errorf("receive watch event: %w", err)
+		}
+		// A heartbeat or an unknown frame reports nothing (CTRL-WHB-07, CTRL-WHB-08).
+		if !watchframe.Admit(ctx, n.Logger, "ImportedPlatformServiceAccount", event.GetType(), event.GetResourceId()) {
+			continue
 		}
 		if event.GetType() == pb.EventType_EVENT_TYPE_DELETED {
 			continue

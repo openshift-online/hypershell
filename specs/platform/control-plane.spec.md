@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-03
 **Status:** Active
-**Related:** `managed-cluster-registration.spec.md` (registration API, watch-stream caller binding), `hub-grpc-tls.spec.md` (hub-side gRPC TLS Route and certificate, HYPERSHELL-333), `security/rbac-enforcement.spec.md` (`managed-cluster-registrar`), `gateway-access-management.spec.md` (GTW-ACC-02 Keycloak Role Bridge union reconciliation)
+**Related:** `managed-cluster-registration.spec.md` (registration API, watch-stream caller binding), `hub-grpc-tls.spec.md` (hub-side gRPC TLS Route and certificate, HYPERSHELL-333), `security/rbac-enforcement.spec.md` (`managed-cluster-registrar`), `gateway-access-management.spec.md` (GTW-ACC-02 Keycloak Role Bridge union reconciliation), `watch-stream-heartbeats.spec.md` (CTRL-WHB, server heartbeats on watch streams)
 
 ## Overview
 
@@ -28,7 +28,7 @@ Managed Cluster (Gateway pods, Services, Configs)
 
 ### Watcher
 
-The Watcher establishes gRPC streaming connections to the API server for each resource Kind (Gateways, ManagedClusters, RoleBindings, AgentRuntimes, and Repositories). On each event (create, update, delete), it dispatches to the Reconciler. Gateway events are dispatched through a per-gateway reconcile queue drained by a bounded worker pool: work for a single gateway is serialized while distinct gateways reconcile concurrently up to a configurable cap. The pool size and its configuration are defined in [`gateway-reconcile-concurrency.spec.md`](./gateway-reconcile-concurrency.spec.md). AgentRuntime events are dispatched to the AgentRuntime reconciler (see "Requirement: AgentRuntime Reconciliation" below). Repository events are dispatched to the `RepositoryReconciler` so a created or changed `Repository` is imported in real time, instead of waiting for the next periodic drift pass (see "Requirement: Declarative `.hypershell` Import Reconciliation" below).
+The Watcher establishes gRPC streaming connections to the API server for each resource Kind (Gateways, ManagedClusters, RoleBindings, AgentRuntimes, and Repositories). On each event (create, update, delete), it dispatches to the Reconciler. Heartbeat frames on a stream reset that stream's idle watchdog and are not dispatched ([`watch-stream-heartbeats.spec.md`](./watch-stream-heartbeats.spec.md), CTRL-WHB-07). Gateway events are dispatched through a per-gateway reconcile queue drained by a bounded worker pool: work for a single gateway is serialized while distinct gateways reconcile concurrently up to a configurable cap. The pool size and its configuration are defined in [`gateway-reconcile-concurrency.spec.md`](./gateway-reconcile-concurrency.spec.md). AgentRuntime events are dispatched to the AgentRuntime reconciler (see "Requirement: AgentRuntime Reconciliation" below). Repository events are dispatched to the `RepositoryReconciler` so a created or changed `Repository` is imported in real time, instead of waiting for the next periodic drift pass (see "Requirement: Declarative `.hypershell` Import Reconciliation" below).
 
 ### Reconciler
 
@@ -1690,12 +1690,23 @@ that stays open but goes silent is the idle watchdog's job, so the keepalive
 interval does not need to be short.
 
 At the stream layer, each watch stream SHALL run under an idle watchdog. When a
-stream delivers neither an event nor an error for a configured maximum idle
-interval, the control plane SHALL cancel that stream attempt and reconnect
-through the existing backoff path, rather than remain blocked on the receive.
-Each received event SHALL reset the watchdog. The idle interval SHALL be long
-enough that an ordinarily quiet stream (for example, a RoleBinding stream with no
-membership changes) is not torn down needlessly, and SHALL be configurable.
+stream delivers no frame (neither a resource event, a heartbeat, nor an error)
+for a configured maximum idle interval, the control plane SHALL cancel that
+stream attempt and reconnect through the existing backoff path, rather than
+remain blocked on the receive. Each received frame, resource event or heartbeat,
+SHALL reset the watchdog. The idle interval SHALL be configurable through
+`HYPERSHELL_WATCH_IDLE_TIMEOUT` (default `10m`).
+
+A quiet stream SHALL stay open through server heartbeats rather than through a
+long idle interval. The control plane SHALL ask the API server for heartbeat
+frames on its watch streams, and the API server SHALL send one whenever a stream
+has been quiet for its heartbeat interval, as defined in
+[`watch-stream-heartbeats.spec.md`](./watch-stream-heartbeats.spec.md)
+(CTRL-WHB-01 through CTRL-WHB-08). A heartbeat resets the watchdog and is never
+dispatched as a resource event. An ordinarily quiet stream (for example, a
+RoleBinding stream with no membership changes) therefore is not torn down or
+re-seeded, while a stream whose server loop or send path has stopped goes silent
+and is reconnected.
 
 A reconnect caused by a keepalive failure or an idle-watchdog timeout SHALL be
 treated like any other watch-stream disconnect: logged and retried with
@@ -1711,8 +1722,8 @@ so any state missed while the stream was silent is recovered.
 
 #### Scenario: CTRL-CORE-07.02 -- Silent stream is detected and reconnected
 
-- GIVEN a watch stream that has stopped delivering events but has returned no error
-- WHEN no event arrives for the configured maximum idle interval
+- GIVEN a watch stream that has stopped delivering events and heartbeats but has returned no error
+- WHEN no frame arrives for the configured maximum idle interval
 - THEN the control plane SHALL cancel the stream attempt and reconnect with backoff
 - AND it SHALL re-run the stream's seed or resync so state missed during the silence is recovered
 
@@ -1722,6 +1733,14 @@ so any state missed while the stream was silent is recovered.
 - WHEN each event resets the idle watchdog
 - THEN the control plane SHALL NOT cancel the stream
 - AND it SHALL continue to process events on the same stream
+
+#### Scenario: CTRL-CORE-07.04 -- Quiet stream with heartbeats is not torn down
+
+- GIVEN a watch stream with no resource events for longer than the configured idle interval
+- AND the API server sends heartbeat frames on it more often than the idle interval (CTRL-WHB-03)
+- WHEN each heartbeat resets the idle watchdog
+- THEN the control plane SHALL NOT cancel, reconnect, or re-seed the stream
+- AND it SHALL dispatch no resource event for the heartbeats (CTRL-WHB-07)
 
 ### Requirement: CTRL-CORE-08 -- Role Binding Resync
 
