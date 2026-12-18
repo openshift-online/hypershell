@@ -122,3 +122,70 @@ tests:
     asserts:
       - hasDocuments:
           count: 2
+
+  - it: grants only create and delete on Secrets by default (no caller image-pull admission)
+    template: templates/role.yaml
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["secrets"]
+            verbs: ["get"]
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["secrets"]
+            verbs: ["create", "delete"]
+
+  - it: adds get on Secrets when caller image-pull Secret admission is enabled
+    template: templates/role.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          allow_driver_config: true
+          allow_driver_config_image_pull_secrets: true
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["secrets"]
+            verbs: ["get"]
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["secrets"]
+            verbs: ["create", "delete"]
+
+  - it: withholds get on Secrets when caller driver config is disabled
+    template: templates/role.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          allow_driver_config: false
+          allow_driver_config_image_pull_secrets: true
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["secrets"]
+            verbs: ["get"]
+
+  - it: withholds get on Secrets when caller image-pull Secrets are explicitly disabled
+    template: templates/role.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          allow_driver_config: true
+          allow_driver_config_image_pull_secrets: false
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["secrets"]
+            verbs: ["get"]

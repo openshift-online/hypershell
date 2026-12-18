@@ -66,7 +66,7 @@ owner or administrator confirms an explicit cutover; see
 | **Application credential** | A credential that the caller sends for the application itself, for example a bearer token that the application issued. HyperShell does not interpret it. |
 | **Reserved cookie** | A cookie whose name starts with a reserved platform prefix of OSG-SVCX-13. Only the platform sets or reads it on a service host. |
 | **Application domain** | The configured per-cluster wildcard DNS domain for service hosts, for example `apps.hyp0.infra.hypershell.app`. |
-| **Discovery reader** | The per-gateway client identity the controller uses to read service routes. It has no gateway administration privilege. |
+| **Discovery reader** | The per-gateway client certificate identity (`OU=discovery`) the controller uses to read service routes. It can read only service routes, across every workspace of its gateway, and has no gateway administration privilege. |
 | **Exposure setting** | The persisted user intent for the gateway (`service_discovery_enabled`). |
 | **Exposure state** | The control-plane-reported condition of exposure on the gateway (`service_exposure_state`). |
 | **Configuration-only change** | A change to an existing gateway whose rendered difference is limited to the approved service-exposure configuration keys in OSG-SVCX-03 and that keeps the deployed release, chart, bundle and effective images unchanged. |
@@ -235,9 +235,10 @@ configuration-only change:
    default runtime image, or `target_bundle`.
 4. It SHALL compare the full rendered result with the deployed result. The
    difference SHALL be limited to these approved keys: the supervisor
-   application listener settings, the discovery reader grant and its mount, the
-   setting that makes the gateway issue service hosts under the application
-   domain (OSG-SVCX-08), and the application trust material for the gateway.
+   application listener settings, the discovery reader authentication setting
+   and the reader's client trust (OSG-SVCX-06), the setting that makes the
+   gateway issue service hosts under the application domain (OSG-SVCX-08), and
+   the application trust material for the gateway.
    The difference SHALL NOT change the effective gateway-service-routing value
    (`enable_gateway_service_routing`, OSG-ROUT-13). It MAY state an effective
    `false` value explicitly. On a gateway that still has gateway-mediated
@@ -287,7 +288,7 @@ of the gateway workload.
 #### Scenario: OSG-SVCX-03.03 -- Drift at equal generation does not reopen provisioning
 
 - GIVEN an enabled, converged gateway
-- WHEN the discovery grant or listener configuration is removed from the cluster and the controller resyncs at equal `generation`
+- WHEN the discovery reader authentication setting or the listener configuration is removed from the cluster and the controller resyncs at equal `generation`
 - THEN the controller SHALL repair only the approved keys after a fresh configuration-only proof
 - AND no full provisioning pass, image substitution or Helm apply of other values SHALL occur
 - AND the same holds when the gateway's exposure is disabled
@@ -381,7 +382,8 @@ the controller SHALL:
 1. stop serving every application route for the gateway at the application
    Gateway, so new requests and WebSocket upgrades fail;
 2. revoke every public grant for the gateway (OSG-SVCX-14);
-3. stop the discovery subscription and revoke the discovery reader identity;
+3. stop the discovery subscription and revoke the discovery reader identity
+   (OSG-SVCX-06);
 4. reclaim the gateway's authentication resources (OSG-SVCX-11) and other owned
    resources (OSG-SVCX-18);
 5. remove the approved exposure configuration keys from the gateway only through
@@ -459,12 +461,15 @@ For each gateway with exposure enabled, the controller SHALL read the service
 route snapshot and then watch for updates (`WatchServiceRoutes`). The controller
 SHALL:
 
-- use a dedicated, short-lived discovery-only client certificate per gateway
-  whose identity has a grant limited to reading service routes in all managed
-  workspaces of that gateway and has no gateway administration privilege. It SHALL rotate
-  the certificate before expiry and revoke it on disable or deletion;
-- enable the supervisor application listener and mount the grant before
-  discovery starts;
+- use a dedicated, short-lived discovery-only client certificate
+  (`OU=discovery`) per gateway, with a lifetime of at most 24 hours. Its
+  authority SHALL be limited to reading service routes in the workspaces of
+  that gateway, with no gateway administration privilege. The certificate SHALL
+  chain to a CA that belongs to that gateway, and only the controller SHALL
+  obtain a discovery certificate under that CA. The controller SHALL renew the
+  certificate before expiry and revoke it on disable or deletion;
+- enable the supervisor application listener and the reader authentication
+  setting before discovery starts;
 - relist the authoritative snapshot on reconnect, on a missed or out-of-order
   update, on a workspace change, and when its state is older than the route
   lease;
@@ -473,6 +478,23 @@ SHALL:
 - keep live routing decisions in the cluster. The database stores user intent
   and a bounded inventory mirror for management. A database row SHALL NOT
   authorize traffic.
+
+The gateway SHALL authenticate the reader with OpenShell's discovery
+certificate setting: `[openshell.gateway.mtls_auth]` SHALL contain
+`discovery_enabled = true` and SHALL keep `enabled = false`, so a client
+certificate never authenticates a user; OIDC authenticates users. The gateway
+SHALL NOT load a discovery grant file. A gateway whose deployed OpenShell
+release reads only a discovery grant file is handled by
+`sandbox-service-exposure.transitional.spec.md` (OSG-SVXT-07).
+
+To revoke the reader, the controller SHALL close its discovery connections to
+the gateway, delete the reader's private key and certificate, and stop
+renewing it. It SHALL issue no new reader certificate for the gateway until
+exposure is enabled again. Removing `discovery_enabled` from the gateway is
+part of the configuration-only withdrawal of OSG-SVCX-05 step 5. Until that
+step applies, the lifetime of the deleted certificate bounds how long a copy of
+it could still read routes; OpenShell checks the expiry on every discovery
+request and on active watches.
 
 Discovery SHALL NOT require, cause or depend on a change of the gateway's own
 service routing (`enable_gateway_service_routing`, OSG-ROUT-13). Where that
@@ -501,6 +523,31 @@ OSG-SVXT-01).
 - GIVEN an inventory row for a service whose route lease expired in the cluster
 - WHEN a request arrives for its host
 - THEN application ingress SHALL deny the request
+
+#### Scenario: OSG-SVCX-06.04 -- Reader authentication is rendered as a certificate setting
+
+- GIVEN a managed gateway on the pinned OpenShell release
+- WHEN the controller applies exposure to it
+- THEN the rendered `[openshell.gateway.mtls_auth]` table SHALL contain `discovery_enabled = true` and `enabled = false`
+- AND the rendered `[openshell.gateway.auth]` table SHALL NOT contain `discovery_grants_file`
+- AND the gateway SHALL start and SHALL serve the reader's `WatchServiceRoutes` stream
+
+#### Scenario: OSG-SVCX-06.05 -- A certificate from another gateway is rejected
+
+- GIVEN two managed gateways A and B with exposure enabled
+- WHEN a client presents gateway B's discovery reader certificate to gateway A
+- THEN gateway A SHALL reject the connection or the call
+- AND it SHALL return no service route
+
+#### Scenario: OSG-SVCX-06.06 -- Revocation when the withdrawal proof fails
+
+- GIVEN an enabled gateway whose controller holds a discovery reader certificate
+- AND the configuration-only proof of OSG-SVCX-05 step 5 fails for that gateway
+- WHEN an owner disables exposure
+- THEN the controller SHALL close its discovery connections to the gateway
+- AND the reader's private key and certificate SHALL no longer exist in the cluster
+- AND no Helm upgrade SHALL be started
+- AND the gateway SHALL reject the deleted certificate once its lifetime of at most 24 hours ends
 
 ### Requirement: OSG-SVCX-07 -- Inventory Sync
 

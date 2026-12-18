@@ -1,0 +1,22 @@
+{{/* SPDX-License-Identifier: Apache-2.0 */}}
+{{- if and (include "openshell.proxyEnabled" .) .Values.proxy.gateway.enabled }}
+{{- include "openshell.validateProxy" . }}
+apiVersion: {{ include "openshell.tlsRouteApiVersion" . }}
+kind: TLSRoute
+metadata:
+  name: {{ include "openshell.proxyName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openshell.proxyLabels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ include "openshell.proxyGatewayName" . }}
+      namespace: {{ .Values.proxy.gateway.namespace | default .Release.Namespace }}
+      sectionName: {{ .Values.proxy.gateway.sectionName | quote }}
+  hostnames:
+    - {{ printf "*.%s" (include "openshell.proxyDomain" .) | quote }}
+  rules:
+    - backendRefs:
+        - name: {{ include "openshell.proxyName" . }}
+          port: {{ .Values.proxy.service.port }}
+{{- end }}

@@ -306,6 +306,21 @@ tests:
           path: data["gateway.toml"]
           pattern: '(?ms)\[openshell\.drivers\.kubernetes\.resource_admission\]\s*enabled\s*=\s*false'
 
+  - it: renders the caller image-pull Secret opt-in from gatewayConfig
+    template: templates/gateway-config.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          allow_driver_config: true
+          allow_driver_config_image_pull_secrets: true
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^allow_driver_config\s*=\s*true$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^allow_driver_config_image_pull_secrets\s*=\s*true$'
+
   - it: renders replacement labels and literal workspace substitution
     template: templates/gateway-config.yaml
     set:
@@ -1084,7 +1099,10 @@ tests:
     asserts:
       - notMatchRegex:
           path: data["gateway.toml"]
-          pattern: 'image_pull_secrets\s*='
+          # Anchored to the start of a line so the opt-in flag
+          # `allow_driver_config_image_pull_secrets` is not a false match; this
+          # guards only the driver's sandbox `image_pull_secrets` list field.
+          pattern: '(?m)^\s*image_pull_secrets\s*='
 
   - it: renders allowed pod annotations and labels for the Kubernetes driver
     template: templates/gateway-config.yaml
@@ -1840,7 +1858,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
-          value: 30
+          value: 60
 
   - it: keeps an explicit termination grace period
     template: templates/statefulset.yaml

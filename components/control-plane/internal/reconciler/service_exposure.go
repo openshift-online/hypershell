@@ -197,11 +197,29 @@ func (r *GatewayReconciler) keepsActivatedExposure(ctx context.Context, gw *pb.G
 	if rel == nil {
 		return false, nil
 	}
-	ok, err := servicerouting.ExposureConfigured(rel.Values, s)
-	if err != nil {
-		return false, fmt.Errorf("compare deployed exposure configuration in %s: %w", gw.GetNamespace(), err)
+	// The deployed values carry the reader form of the deployed chart
+	// (OSG-SVXT-07); this pass renders the form of the controller's chart.
+	// When the chart version cannot be read, either form counts, so a bad
+	// version stamp never strips an activated exposure.
+	forms := []helm.ServiceExposure{s}
+	if d, err := servicerouting.DeployedExposure(rel, s); err == nil {
+		forms[0] = d
+	} else {
+		legacy := s
+		legacy.DiscoveryGrantFile = !s.DiscoveryGrantFile
+		forms = append(forms, legacy)
+		slog.WarnContext(ctx, "Deployed chart version is unreadable; matching either discovery reader form", "namespace", gw.GetNamespace(), "error", err)
 	}
-	return ok, nil
+	for _, f := range forms {
+		ok, err := servicerouting.ExposureConfigured(rel.Values, f)
+		if err != nil {
+			return false, fmt.Errorf("compare deployed exposure configuration in %s: %w", gw.GetNamespace(), err)
+		}
+		if ok {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // DeployedServiceExposureActivation derives from the deployed Helm release

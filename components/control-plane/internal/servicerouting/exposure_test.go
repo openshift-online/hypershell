@@ -81,7 +81,7 @@ func stripApproved(t *testing.T, values map[string]interface{}) map[string]inter
 	if err != nil {
 		t.Fatal(err)
 	}
-	lists, entry := helm.ServiceExposureListPaths()
+	lists, entry := helm.ServiceExposureRemovalListPaths()
 	for p := range lists {
 		path := strings.Split(p, "/")
 		if v, ok := helm.LookupValue(out, path...); ok {
@@ -91,7 +91,9 @@ func stripApproved(t *testing.T, values map[string]interface{}) map[string]inter
 			}
 		}
 	}
-	for _, p := range append(helm.ServiceExposureKeyPaths(), routingPath) {
+	// Both discovery reader forms (OSG-SVXT-07).
+	keys := append(helm.ServiceExposureKeyPaths(helm.ServiceExposure{}), helm.ServiceExposureKeyPaths(helm.ServiceExposure{DiscoveryGrantFile: true})...)
+	for _, p := range append(keys, routingPath) {
 		deletePath(out, strings.Split(p, "/"))
 	}
 	return out

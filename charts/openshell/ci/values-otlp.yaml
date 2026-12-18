@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Export the gateway's traces to the tmachine k3s-otlp.yaml fixture's
+# collector.
+gatewayConfig:
+  openshell.gateway.otlp:
+    endpoint: http://openshell-test-otlp.openshell.svc.cluster.local:4317

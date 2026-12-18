@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Preserve client-certificate authentication through Gateway API ingress.
+# The gateway's server certificate must cover grpcRoute.hostnames.
+grpcRoute:
+  enabled: true
+  hostnames: [openshell.example.com]
+  gateway:
+    create: true
+    name: openshell-ingress
+    listener:
+      protocol: TLS
+      port: 443

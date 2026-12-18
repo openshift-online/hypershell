@@ -16,7 +16,9 @@ spec:
       targetPort: grpc
       protocol: TCP
       name: grpc
-      appProtocol: grpc
+      {{- with include "openshell.serviceAppProtocol" $ }}
+      appProtocol: {{ . | quote }}
+      {{- end }}
   selector:
     {{- include "openshell.selectorLabels" $ | nindent 4 }}
     statefulset.kubernetes.io/pod-name: {{ printf "%s-%d" $fullname $i }}
