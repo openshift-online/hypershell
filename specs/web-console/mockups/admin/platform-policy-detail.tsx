@@ -59,6 +59,10 @@ const rolloutPresentation = {
  */
 const tabPanelClassName = "pf-v6-u-pt-md";
 
+/* The policy update time as a localized date and time (WEB-PADM-18), the same
+ * value as the production story fixture. */
+const lastUpdated = "Nov 18, 2026, 3:00 PM UTC";
+
 /* One labeled Overview section: an h2 heading, then its content one medium
  * spacer below it (WEB-PADM-18). */
 function OverviewSection({
@@ -241,7 +245,7 @@ export function PlatformPolicyDetailPageSurface({
                             Last updated
                           </DescriptionListTerm>
                           <DescriptionListDescription>
-                            {policy.updated} by {policy.updatedBy}
+                            {lastUpdated}
                           </DescriptionListDescription>
                         </DescriptionListGroup>
                       </DescriptionList>

@@ -715,9 +715,12 @@ describe("PlatformPolicyDetailPage", () => {
   // Verifies: WEB-PADM-18.03
   it("lays out the Overview as labeled sections with h2 headings", () => {
     renderPage();
-    const headings = screen
-      .getAllByRole("heading", { level: 2 })
-      .map((heading) => heading.textContent);
+    const elements = screen.getAllByRole("heading", { level: 2 });
+    // The same Title size as the Gateways and Audit findings headings.
+    for (const heading of elements) {
+      expect(heading.classList.contains("pf-m-xl")).toBe(true);
+    }
+    const headings = elements.map((heading) => heading.textContent);
     expect(headings).toEqual([
       "Rules",
       "Message for gateway members",
@@ -739,6 +742,10 @@ describe("PlatformPolicyDetailPage", () => {
       show: () => renderTab("gateways", { isLoading: true }),
     },
     {
+      label: "Gateways empty",
+      show: () => renderTab("gateways", { isEmpty: true }),
+    },
+    {
       label: "Gateways load error",
       show: () => renderTab("gateways", { isError: true }),
     },
@@ -746,6 +753,10 @@ describe("PlatformPolicyDetailPage", () => {
     {
       label: "Audit findings loading",
       show: () => renderTab("findings", { isLoading: true }),
+    },
+    {
+      label: "Audit findings empty",
+      show: () => renderTab("findings", { isEmpty: true }),
     },
     {
       label: "Audit findings load error",

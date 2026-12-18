@@ -314,6 +314,7 @@ describe("gateway shell pages", () => {
 
   // Verifies: WEB-GLIS-07.06
   it("spaces each tab panel once below the tab bar", () => {
+    mockServiceAccountCollection();
     const gateway = {
       ...previewGateway,
       canManageServices: true,
@@ -329,7 +330,14 @@ describe("gateway shell pages", () => {
       ),
       { isPlatformAdmin: false },
     );
-    for (const name of ["Details", "Connection", "Services"]) {
+    const tabs = [
+      "Details",
+      "Connection",
+      "Services",
+      // A loading sub-collection tab keeps the same spacing.
+      "Gateway service accounts",
+    ];
+    for (const name of tabs) {
       fireEvent.click(screen.getByRole("tab", { name }));
       // The medium top spacer is on the panel's single root element, with no
       // inline padding (patterns/detail-tab-section.md).
