@@ -1,12 +1,11 @@
-import { Content, Stack, StackItem } from "@patternfly/react-core";
 import { useIntl, type IntlShape } from "react-intl";
 
 import type {
   GatewayAccessDefaultWorkspace,
   GatewayAccessGrantRecord,
 } from "../application/gateway-types";
-import { GatewayStatus } from "../gateways/gateway-status";
 import { messages } from "../messages";
+import { WorkspaceList } from "../shared/workspace-list";
 
 /**
  * The server's reason for a failed membership, or a localized fallback. The
@@ -14,7 +13,7 @@ import { messages } from "../messages";
  * of the server message is dropped; some server messages have one and some do
  * not ("gateway OIDC client is not ready").
  */
-function failedReason(
+export function failedReason(
   formatMessage: IntlShape["formatMessage"],
   state: Extract<GatewayAccessDefaultWorkspace, { status: "failed" }>,
 ): string {
@@ -34,53 +33,51 @@ export function isDefaultWorkspacePending(
   return grant.role === "user" && grant.defaultWorkspace?.status === "pending";
 }
 
+/** The gateway's reserved default workspace (GTW-ACC-19). */
+export const defaultWorkspaceName = "default";
+
 /**
- * The inline default-workspace membership status of a `user` row
- * (WEB-ACC-05). It renders nothing when HyperShell does not track the
- * membership.
+ * The **Workspaces** cell of a row with a workspace list (WEB-ACC-05,
+ * WEB-GLIS-18). While HyperShell is adding the subject to the default
+ * workspace, the cell lists `default` once with an inline spinner, also when
+ * workspace memberships cannot be read, because the membership state comes
+ * from the database. Otherwise it lists only the server-reported names, or
+ * **Unavailable**. It never shows a membership status sentence.
  */
-export function DefaultWorkspaceStatus({
+export function DefaultWorkspaceCell({
+  isVisibilityUnavailable,
+  name,
   state,
+  workspaces,
 }: {
+  isVisibilityUnavailable: boolean;
+  name: string;
   state: GatewayAccessDefaultWorkspace | undefined;
+  workspaces: readonly string[];
 }) {
   const intl = useIntl();
-  switch (state?.status) {
-    case "pending":
-      return (
-        <GatewayStatus
-          label={intl.formatMessage(messages.accessDefaultWorkspacePending)}
-          status="pending"
-        />
-      );
-    case "ready":
-      return (
-        <GatewayStatus
-          label={intl.formatMessage(messages.accessDefaultWorkspaceReady)}
-          status="ready"
-        />
-      );
-    case "failed":
-      return (
-        <Stack>
-          <StackItem>
-            <GatewayStatus
-              label={intl.formatMessage(messages.accessDefaultWorkspaceFailed)}
-              status="failed"
-            />
-          </StackItem>
-          <StackItem>
-            <Content component="small">
-              {intl.formatMessage(messages.accessDefaultWorkspaceFailedDetail, {
-                reason: failedReason(intl.formatMessage, state),
-              })}
-            </Content>
-          </StackItem>
-        </Stack>
-      );
-    default:
-      return null;
+  const isPending = state?.status === "pending";
+  if (isVisibilityUnavailable && !isPending) {
+    return <>{intl.formatMessage(messages.workspacesUnavailable)}</>;
   }
+  return (
+    <WorkspaceList
+      emptyLabel={intl.formatMessage(messages.noWorkspaces)}
+      pendingWorkspace={
+        isPending
+          ? {
+              name: defaultWorkspaceName,
+              spinnerLabel: intl.formatMessage(
+                messages.defaultWorkspacePendingSpinner,
+                { name },
+              ),
+            }
+          : undefined
+      }
+      // A pending row lists only `default` while memberships cannot be read.
+      workspaces={isVisibilityUnavailable ? [] : workspaces}
+    />
+  );
 }
 
 /**

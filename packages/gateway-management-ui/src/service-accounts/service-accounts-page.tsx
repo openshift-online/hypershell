@@ -20,7 +20,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { accessListQueryKey } from "../access/access-data";
-import { DefaultWorkspaceStatus } from "../access/default-workspace-status";
+import {
+  DefaultWorkspaceToasts,
+  useDefaultWorkspaceOutcomes,
+} from "../access/default-workspace-outcomes";
+import { DefaultWorkspaceCell } from "../access/default-workspace-status";
 import {
   defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
@@ -46,7 +50,6 @@ import {
 } from "../shared/resource-table";
 import { PlatformServiceAccountsLink } from "../shared/host-link";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
-import { WorkspaceList } from "../shared/workspace-list";
 import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
@@ -55,9 +58,8 @@ import {
 } from "./service-account-create-dialog";
 import {
   serviceAccountListQueryKey,
-  serviceAccountNeedsPolling,
+  serviceAccountRefetchInterval,
   serviceAccountSearchDebounceMilliseconds,
-  serviceAccountStatusPollMilliseconds,
 } from "./service-account-data";
 import { ServiceAccountRowActions } from "./service-account-row-actions";
 
@@ -210,10 +212,11 @@ export function ServiceAccountsPage({
     queryFn: ({ signal }) =>
       gateways.listOpenShellGatewayServiceAccounts(gatewayId, request, signal),
     queryKey: serviceAccountListQueryKey(gatewayId, request),
+    // Follow pending default-workspace memberships every 3 seconds and
+    // transitional statuses at their interval; stop when no row needs it
+    // (WEB-GLIS-18).
     refetchInterval: ({ state }) =>
-      isActive && state.data?.items.some(serviceAccountNeedsPolling)
-        ? serviceAccountStatusPollMilliseconds
-        : false,
+      isActive ? serviceAccountRefetchInterval(state.data?.items ?? []) : false,
     refetchIntervalInBackground: false,
     retry: (failureCount, error) =>
       failureCount < 1 &&
@@ -257,6 +260,19 @@ export function ServiceAccountsPage({
     );
   const page = accounts.data;
   const capabilities = page?.capabilities;
+  // Report each observed default-workspace outcome once (WEB-GLIS-18).
+  const membershipOutcomes = useDefaultWorkspaceOutcomes({
+    isActive,
+    query: accounts,
+    toRow: (account: OpenShellGatewayServiceAccountRecord) => ({
+      key: account.id,
+      name: account.name,
+      state:
+        account.role === "openshell-user"
+          ? account.defaultWorkspace
+          : undefined,
+    }),
+  });
   const tableState: ResourceTableState = {
     page: currentState.page,
     pageSize: currentState.size,
@@ -368,32 +384,19 @@ export function ServiceAccountsPage({
         id: "workspaces",
         label: intl.formatMessage(messages.accessWorkspacesColumn),
         sortable: false,
-        render: ({ defaultWorkspace, role, workspaces }) => {
-          if (role === "openshell-admin") {
-            return intl.formatMessage(messages.adminWorkspaceAccess);
-          }
-          const workspaceList =
-            page?.workspaceVisibility.status === "unavailable" ? (
-              intl.formatMessage(messages.workspacesUnavailable)
-            ) : (
-              <WorkspaceList
-                emptyLabel={intl.formatMessage(messages.noWorkspaces)}
-                workspaces={workspaces}
-              />
-            );
-          // The membership state comes from the database, so it shows even
-          // when workspace memberships cannot be read (WEB-GLIS-18).
-          return defaultWorkspace ? (
-            <Stack hasGutter>
-              <StackItem>{workspaceList}</StackItem>
-              <StackItem>
-                <DefaultWorkspaceStatus state={defaultWorkspace} />
-              </StackItem>
-            </Stack>
+        render: ({ defaultWorkspace, name, role, workspaces }) =>
+          role === "openshell-admin" ? (
+            intl.formatMessage(messages.adminWorkspaceAccess)
           ) : (
-            workspaceList
-          );
-        },
+            <DefaultWorkspaceCell
+              isVisibilityUnavailable={
+                page?.workspaceVisibility.status === "unavailable"
+              }
+              name={name}
+              state={defaultWorkspace}
+              workspaces={workspaces}
+            />
+          ),
         width: 50,
       },
     ];
@@ -610,12 +613,18 @@ export function ServiceAccountsPage({
           capabilities={capabilities}
           gatewayId={gatewayId}
           isOpen
-          onClose={() => {
+          onClose={(handoff) => {
+            membershipOutcomes.release(handoff);
             setIsCreateOpen(false);
           }}
+          onMembershipFollow={membershipOutcomes.hold}
           registerLeaveGuard={registerLeaveGuard}
         />
       ) : null}
+      <DefaultWorkspaceToasts
+        onDismiss={membershipOutcomes.dismiss}
+        outcomes={membershipOutcomes.outcomes}
+      />
     </Stack>
   );
 }
