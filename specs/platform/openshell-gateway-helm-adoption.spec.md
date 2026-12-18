@@ -188,6 +188,7 @@ The control-plane image build SHALL package the vendored chart with a real versi
 
 - The chart `version` SHALL be `OPENSHELL_TAG` without its leading `v`, plus the SemVer build metadata `+hs`. The `+hs` marks that the chart carries HyperShell-local patches. Example: `v0.1.10-rhaiv.0` packages as `0.1.10-rhaiv.0+hs`.
 - The chart `appVersion` SHALL be `OPENSHELL_TAG` unchanged.
+- `make check-openshell-version` SHALL reject an `OPENSHELL_TAG` whose version part, with the leading `v` removed, is not valid SemVer 2, so a tag that `helm package` cannot version fails the check instead of the image build (CICD-IMG-07).
 
 The upstream chart uses `appVersion` as the fallback image tag when an image tag is not set. The control plane SHALL set every image the chart renders explicitly (OSG-HELM-03), so the stamped `appVersion` never changes a rendered image reference.
 
