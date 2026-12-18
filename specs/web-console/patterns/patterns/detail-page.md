@@ -2,7 +2,7 @@
 id: detail-page
 title: Resource Detail Page
 status: approved
-story: Mockups/Gateways/Gateway detail
+story: Production/Gateways/Gateway detail
 tags: [detail, navigation, sections]
 components:
   - PatternFly PageSection
@@ -35,7 +35,7 @@ key-value configuration and shared components for status and actions.
 
 ## Canonical example
 
-`Mockups/Gateways/Gateway detail`
+`Production/Gateways/Gateway detail`
 
 ## Required states
 

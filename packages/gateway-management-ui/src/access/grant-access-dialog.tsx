@@ -84,12 +84,15 @@ const noResultsValue = Symbol();
 
 function DirectoryTypeahead({
   gatewayId,
+  helperTextId,
   inputId,
   isDisabled,
   onSelect,
   selected,
 }: {
   gatewayId: string;
+  /** The id of the helper text that describes the input, if any. */
+  helperTextId: string | undefined;
   inputId: string;
   isDisabled: boolean;
   onSelect: (user: GatewayDirectoryUser) => void;
@@ -168,6 +171,8 @@ function DirectoryTypeahead({
             ...typeahead.inputProps,
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || directory.isFetching,
+            "aria-describedby": helperTextId,
+            "aria-required": true,
             autoComplete: "off",
           }}
           isExpanded={isOpen}
@@ -412,6 +417,7 @@ export function GrantAccessDialog({
   const { gateways } = useGatewayUi();
   const queryClient = useQueryClient();
   const titleId = useId();
+  const directoryHelperId = useId();
   const roles = assignableRoles(capabilities);
   const [subjectChoice, setSubjectChoice] =
     useState<SubjectChoice>(initialSubjectChoice);
@@ -595,6 +601,7 @@ export function GrantAccessDialog({
             {isServiceAccount ? (
               <FormGroup
                 fieldId="gateway-access-service-account"
+                isRequired
                 label={intl.formatMessage(messages.serviceAccountFinderLabel)}
               >
                 <PlatformServiceAccountFinder
@@ -616,15 +623,28 @@ export function GrantAccessDialog({
             ) : (
               <FormGroup
                 fieldId="gateway-access-directory"
+                isRequired
                 label={intl.formatMessage(messages.accessDirectorySearchLabel)}
               >
                 <DirectoryTypeahead
                   gatewayId={gatewayId}
+                  helperTextId={selected ? undefined : directoryHelperId}
                   inputId="gateway-access-directory"
                   isDisabled={mutation.isPending}
                   onSelect={setSelected}
                   selected={selected}
                 />
+                {/* The Grant access action stays disabled until a person is
+                    selected; this says what is missing (WEB-ACC-04). */}
+                {selected ? null : (
+                  <FormHelperText>
+                    <HelperText id={directoryHelperId}>
+                      <HelperTextItem>
+                        {intl.formatMessage(messages.accessDirectoryRequired)}
+                      </HelperTextItem>
+                    </HelperText>
+                  </FormHelperText>
+                )}
               </FormGroup>
             )}
             {hasSubject ? (

@@ -155,7 +155,18 @@ function renderTab({
       </QueryClientProvider>
     </IntlProvider>,
   );
-  return { read };
+  return { client, read };
+}
+
+function expectPoliciesHeading() {
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Policies" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Platform administrators set these rules for sandboxes on this gateway.",
+    ),
+  ).toBeTruthy();
 }
 
 describe("GatewayPoliciesTab", () => {
@@ -401,7 +412,7 @@ describe("GatewayPoliciesTab", () => {
       .mockResolvedValue(effectivePolicies());
     renderTab({ read });
     expect(await screen.findByText("Couldn't load policies")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Platform policies (2)")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Refresh policies" }));
     await waitFor(() => {
@@ -409,8 +420,80 @@ describe("GatewayPoliciesTab", () => {
     });
   });
 
-  it("reports an unavailable policies service", () => {
+  // Verifies: WEB-GLIS-07
+  it("keeps the heading and description when the policies service is unavailable", () => {
     renderTab({ read: null });
+    expectPoliciesHeading();
     expect(screen.getByText("Policies are unavailable")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Refresh policies" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-07.05
+  it("keeps the heading block while the policies load", () => {
+    renderTab({ read: vi.fn(() => new Promise<never>(() => undefined)) });
+
+    expectPoliciesHeading();
+    expect(
+      screen.getByRole("button", { name: "Refresh policies" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("progressbar", { name: "Loading policies" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-07.05
+  it("keeps the heading block after a load error and retries only the policies query", async () => {
+    const user = userEvent.setup();
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue(effectivePolicies());
+    const { client } = renderTab({ read });
+
+    const alertTitle = await screen.findByText("Couldn't load policies");
+    expectPoliciesHeading();
+    expect(
+      screen.getByRole("button", { name: "Refresh policies" }),
+    ).toBeTruthy();
+    const otherQuery = vi.fn(() => Promise.resolve("gateway"));
+    await client.prefetchQuery({
+      queryFn: otherQuery,
+      queryKey: ["gateways", "payments-gateway"],
+    });
+
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    expect(alertTitle.closest(".pf-v6-c-alert")?.contains(retry)).toBe(true);
+    await user.click(retry);
+
+    expect(await screen.findByText("Platform policies (2)")).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(otherQuery).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Couldn't load policies")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-07.05
+  it("keeps the load error on screen while Retry runs", async () => {
+    const user = userEvent.setup();
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockReturnValue(new Promise<never>(() => undefined));
+    renderTab({ read });
+
+    await screen.findByText("Couldn't load policies");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Couldn't load policies")).toBeTruthy();
+    const alert = screen
+      .getByText("Couldn't load policies")
+      .closest(".pf-v6-c-alert");
+    expect(alert?.querySelector("button")?.disabled).toBe(true);
+    expect(
+      screen.queryByRole("progressbar", { name: "Loading policies" }),
+    ).toBeNull();
   });
 });
