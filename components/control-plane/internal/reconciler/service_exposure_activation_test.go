@@ -278,7 +278,13 @@ func ptrString(s string) *string { return &s }
 func TestProvisioningKeepsActivatedExposureOfAbsentChoice(t *testing.T) {
 	s := helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: "gw"}
 	activated := olderManagedRelease()
-	servicerouting.ExposureChange(s).Apply(activated.Values)
+	// The activation applied the reader form of the deployed chart
+	// (OSG-SVXT-07).
+	deployed, err := servicerouting.DeployedExposure(activated, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	servicerouting.ExposureChange(deployed).Apply(activated.Values)
 	// Helm returns stored values as JSON.
 	raw, err := json.Marshal(activated.Values)
 	if err != nil {
@@ -371,7 +377,13 @@ func TestGatewayImageEvidenceFromStatefulSet(t *testing.T) {
 func activatedManagedRelease(t *testing.T) *helm.DeployedRelease {
 	t.Helper()
 	rel := olderManagedRelease()
-	servicerouting.ExposureChange(helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: rolloutNamespace}).Apply(rel.Values)
+	// The activation applied the reader form of the deployed chart
+	// (OSG-SVXT-07).
+	s, err := servicerouting.DeployedExposure(rel, helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: rolloutNamespace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	servicerouting.ExposureChange(s).Apply(rel.Values)
 	raw, err := json.Marshal(rel.Values)
 	if err != nil {
 		t.Fatal(err)
