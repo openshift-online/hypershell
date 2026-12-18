@@ -30,7 +30,7 @@ import (
 var script string
 
 var (
-	endpoint = regexp.MustCompile(`^https://gw-(openshell-[0-9a-f]{16})\.(hyp0(?:-spoke[012])?\.infra\.hypershell\.app)(?::443)?/?$`)
+	endpoint = regexp.MustCompile(`^https://gw-(openshell-[0-9a-f]{16})\.(hyp0(?:-hub|-spoke[012])?\.infra\.hypershell\.app)(?::443)?/?$`)
 	label    = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 )
 
@@ -56,7 +56,7 @@ func (s *target) bind(address string) bool {
 		return false
 	}
 	hash := sha256.Sum256([]byte(strings.Join([]string{m[1], s.workspace, s.sandbox, s.service}, "\x00")))
-	s.host = strings.ToLower(base32.StdEncoding.EncodeToString(hash[:10])) + ".apps." + m[2]
+	s.host = strings.ToLower(base32.StdEncoding.EncodeToString(hash[:10])) + ".apps." + strings.Replace(m[2], "hyp0-hub.", "hyp0.", 1)
 	return true
 }
 
@@ -247,6 +247,10 @@ func TestLocalCodex(t *testing.T) {
 
 func TestManagedScope(t *testing.T) {
 	const prefix = "https://gw-openshell-0123456789abcdef."
+	hub := target{workspace: "check", sandbox: "evidence-check", service: "verify"}
+	if !hub.bind(prefix+"hyp0-hub.infra.hypershell.app:443") || !strings.HasSuffix(hub.host, ".apps.hyp0.infra.hypershell.app") {
+		t.Fatal("hyp0-hub gateway did not bind to hyp0 application domain")
+	}
 	for _, instance := range []string{"hyp0", "hyp0-spoke0", "hyp0-spoke1", "hyp0-spoke2"} {
 		s := target{workspace: "team-a", sandbox: "isolated", service: "codex"}
 		if !s.bind(prefix+instance+".infra.hypershell.app:443/") || !strings.HasSuffix(s.host, ".apps."+instance+".infra.hypershell.app") {
