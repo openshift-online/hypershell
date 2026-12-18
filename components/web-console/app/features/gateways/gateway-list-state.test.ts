@@ -115,6 +115,32 @@ describe("gateway list URL state", () => {
     );
   });
 
+  // Verifies: WEB-GLIS-06.05
+  it("round-trips the Services sort with search and page", () => {
+    const state = parseGatewayListState(
+      new URLSearchParams("q=team&sort=exposedServices&direction=desc&page=2"),
+    );
+
+    expect(state).toEqual({
+      ...defaultState,
+      page: 2,
+      search: "team",
+      sortDirection: "desc",
+      sortField: "exposedServices",
+    });
+    // A Services sort with no direction applies the default, descending.
+    expect(
+      parseGatewayListState(new URLSearchParams("sort=exposedServices")),
+    ).toEqual({ ...defaultState, sortField: "exposedServices" });
+    // direction=desc is the default and is omitted from the serialized URL.
+    expect(serializeGatewayListState(state).toString()).toBe(
+      "q=team&page=2&sort=exposedServices",
+    );
+    expect(
+      serializeGatewayListState({ ...state, sortDirection: "asc" }).toString(),
+    ).toBe("q=team&page=2&sort=exposedServices&direction=asc");
+  });
+
   // Verifies: WEB-GLIS-06, WEB-DATA-05
   it("keeps parameters it does not own and drops defaults it owns", () => {
     const previous = new URLSearchParams("page=4&q=east&utm=mail");
