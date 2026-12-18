@@ -194,6 +194,14 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 			c.inventoryChangedLocked(g.Name)
 		}
 		h.disconnected, h.last = false, time.Now()
+		if ev := c.pending[g.Name]; ev != nil {
+			if len(s.Routes) != 0 || !c.enabled[g.Name] {
+				ev.emptySince = time.Time{}
+			} else if ev.emptySince.IsZero() || !c.connected[g.Name] {
+				ev.emptySince = h.last
+				notify(ev.manage)
+			}
+		}
 		c.connected[g.Name] = c.enabled[g.Name]
 		if !c.enabled[g.Name] {
 			next = nil

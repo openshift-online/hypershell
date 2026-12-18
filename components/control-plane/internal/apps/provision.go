@@ -344,7 +344,7 @@ func (c *controller) proxy(ctx context.Context, d *provisioner, admin *keycloak.
 // The certificate is the first object created, before contacting Keycloak.
 // Stop issuance before deleting the generated key or cert-manager can race
 // cleanup. On restart, also check for an orphaned TLS Secret.
-func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Client, g Gateway) error {
+func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Client, g Gateway, stillIdle func() bool) error {
 	resource := func(group, name string) dynamic.ResourceInterface {
 		return d.Resource(schema.GroupVersionResource{Group: group, Version: "v1", Resource: name}).Namespace(g.GatewayNamespace)
 	}
@@ -358,6 +358,10 @@ func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Clien
 	if err == nil {
 		if cert.GetLabels()["app.kubernetes.io/managed-by"] != "hypershell-services" {
 			return errors.New("unexpected proxy certificate owner")
+		}
+		// A fresh snapshot can arrive while the certificate is read.
+		if !stillIdle() {
+			return nil
 		}
 		if err = admin.DeleteAppClient(ctx, g.ClientID, g.Name); err != nil {
 			return err
@@ -384,6 +388,9 @@ func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Clien
 		certificate := item.name == proxy+"-tls" && o.GetAnnotations()["cert-manager.io/certificate-name"] == item.name
 		if o.GetLabels()["app.kubernetes.io/managed-by"] != "hypershell-services" && !certificate {
 			return errors.New("unexpected proxy resource owner")
+		}
+		if !stillIdle() {
+			return nil
 		}
 		uid := o.GetUID()
 		if err = item.r.Delete(ctx, item.name, meta.DeleteOptions{Preconditions: &meta.Preconditions{UID: &uid}}); err != nil && !apierrors.IsNotFound(err) {

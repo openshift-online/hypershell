@@ -26,6 +26,9 @@ type gatewayEvents struct {
 	// Guarded by controller.mu.
 	lease      *pb.ServiceLease
 	generation int64
+	// Start of the current run of empty discovery snapshots. A filtered
+	// nonempty snapshot must never count as a confirmed withdrawal.
+	emptySince time.Time
 	// Observed resources or an attempted apply require a live cleanup pass.
 	owned atomic.Bool
 	// Protected by controller.mu. A matching generation

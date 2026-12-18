@@ -591,6 +591,15 @@ inventory SHALL require a full report.
 - THEN compatibility reporting SHALL preserve the existing authorization deadline
 - AND the controller SHALL switch to batched renewal once the API issues a usable revision
 
+#### Scenario: OSG-SVCX-32.04 -- A stalled API connection during a rollout
+
+- GIVEN a controller renewing service leases over the shared cluster connection
+- WHEN a retiring API endpoint accepts the connection but stalls during TLS
+- THEN the controller SHALL bound each connection attempt to two seconds
+- AND reconnect with jittered backoff bounded by two seconds on the same cluster channel
+- AND a reconnect SHALL NOT trigger per-gateway reports or extend authorization
+- AND without confirmation the original ten-second deadline SHALL still apply
+
 ### Requirement: OSG-SVCX-08 -- Service Hosts and Route Validation
 
 Each service host SHALL be one stable, hashed DNS label directly under the
@@ -720,6 +729,16 @@ logs and unrelated pods.
 - WHEN the user runs `openshell service delete web-demo example`
 - THEN the route SHALL be withdrawn
 - AND the OAuth2 Proxy and Keycloak client SHALL be removed after the grace period
+
+#### Scenario: OSG-SVCX-11.04 -- Preserve existing authentication resources during discovery recovery
+
+- GIVEN an enabled gateway with existing authentication resources
+- WHEN discovery is starting, disconnected or unable to validate a nonempty snapshot
+- THEN the controller SHALL allow recovery within the five-minute cleanup limit
+- AND it SHALL NOT create a proxy, extend a grant or serve an expired route based on this grace period
+- AND a connected empty snapshot SHALL start a shorter cleanup grace period
+- AND renewed demand SHALL cancel pending cleanup
+- AND explicit disablement SHALL bypass the grace period
 
 ### Requirement: OSG-SVCX-12 -- Sign-In Flow and Browser Session
 
