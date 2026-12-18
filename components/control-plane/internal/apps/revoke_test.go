@@ -4,20 +4,58 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	clienttesting "k8s.io/client-go/testing"
 
 	core "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
+var certificatesResource = schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
+
+// newCertificateClient returns a dynamic client that serves cert-manager
+// Certificates, holding the given ones.
+func newCertificateClient(t *testing.T, certs ...*unstructured.Unstructured) *dynamicfake.FakeDynamicClient {
+	t.Helper()
+	d := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{certificatesResource: "CertificateList"})
+	for _, c := range certs {
+		if err := d.Tracker().Create(certificatesResource, c, c.GetNamespace()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return d
+}
+
+// readerCertificate is the discovery reader Certificate the controller
+// applies, labelled with owner.
+func readerCertificate(ns, owner string) *unstructured.Unstructured {
+	c := &unstructured.Unstructured{}
+	c.SetAPIVersion("cert-manager.io/v1")
+	c.SetKind("Certificate")
+	c.SetName(reader)
+	c.SetNamespace(ns)
+	c.SetUID("reader-cert")
+	if owner != "" {
+		c.SetLabels(map[string]string{"app.kubernetes.io/managed-by": owner})
+	}
+	return c
+}
+
+// Revocation empties the grant of a gateway in the grant file form and keeps
+// the CA the gateway trusts.
 // Verifies: OSG-SVCX-05.01
 func TestRevokeReader(t *testing.T) {
 	k := fake.NewSimpleClientset()
+	d := newCertificateClient(t)
 	ctx := t.Context()
 	const ns = "openshell-0123456789abcdef"
-	if err := revokeReader(ctx, k, ns); err != nil {
+	if err := revokeReader(ctx, k, d, ns); err != nil {
 		t.Fatal(err)
 	}
 	grants := k.CoreV1().Secrets(ns)
@@ -25,7 +63,7 @@ func TestRevokeReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if revokeReader(ctx, k, ns) == nil {
+	if revokeReader(ctx, k, d, ns) == nil {
 		t.Fatal("accepted unowned reader")
 	}
 	grant.Labels = map[string]string{"app.kubernetes.io/managed-by": "hypershell-services"}
@@ -33,7 +71,7 @@ func TestRevokeReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := revokeReader(ctx, k, ns); err != nil {
+		if err := revokeReader(ctx, k, d, ns); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -55,6 +93,89 @@ func TestRevokeReader(t *testing.T) {
 	}
 }
 
+// Revocation deletes the reader's Certificate, so cert-manager stops renewing
+// it, and the Secret with its private key and certificate. It never touches
+// a Helm release: it needs only the Kubernetes and cert-manager APIs.
+// Verifies: OSG-SVCX-06.06
+func TestRevokeReaderDeletesKeyAndCertificate(t *testing.T) {
+	ctx := t.Context()
+	const ns = "openshell-0123456789abcdef"
+	key := &core.Secret{ObjectMeta: meta.ObjectMeta{Name: reader, Namespace: ns, UID: "reader-key", Annotations: map[string]string{"cert-manager.io/certificate-name": reader}}, Data: map[string][]byte{"tls.key": []byte("k"), "tls.crt": []byte("c"), "ca.crt": []byte("ca")}}
+	grant := &core.Secret{ObjectMeta: meta.ObjectMeta{Name: "hypershell-service-reader", Namespace: ns, Labels: map[string]string{"app.kubernetes.io/managed-by": "hypershell-services"}}, Data: map[string][]byte{"ca.crt": []byte("ca"), "grants.json": []byte(`{"readers":[{"certificate_sha256":"ab","all_workspaces":true}]}`)}}
+	k := fake.NewSimpleClientset(key, grant)
+	d := newCertificateClient(t, readerCertificate(ns, "hypershell-services"))
+	// The Certificate is deleted before the key, so cert-manager cannot
+	// reissue the key it would otherwise renew.
+	deletes := 0
+	k.PrependReactor("delete", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
+		deletes++
+		if _, err := d.Resource(certificatesResource).Namespace(ns).Get(ctx, reader, meta.GetOptions{}); !apierrors.IsNotFound(err) {
+			t.Errorf("key Secret deleted while the Certificate exists: %v", err)
+		}
+		return false, nil, nil
+	})
+	for range 2 {
+		if err := revokeReader(ctx, k, d, ns); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.Resource(certificatesResource).Namespace(ns).Get(ctx, reader, meta.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("reader Certificate still exists: %v", err)
+	}
+	if _, err := k.CoreV1().Secrets(ns).Get(ctx, reader, meta.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("reader key Secret still exists: %v", err)
+	}
+	got, err := k.CoreV1().Secrets(ns).Get(ctx, grant.Name, meta.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Data["ca.crt"]) != "ca" || string(got.Data["grants.json"]) != `{"readers":[]}` {
+		t.Fatalf("reader Secret = %q, want the CA kept and an empty grant", got.Data)
+	}
+	if deletes != 1 {
+		t.Fatalf("key Secret deleted %d times, want once", deletes)
+	}
+}
+
+// Revocation never deletes a Certificate or key Secret that HyperShell does
+// not own.
+// Verifies: OSG-SVCX-06.06
+func TestRevokeReaderRejectsUnownedCredentials(t *testing.T) {
+	ctx := t.Context()
+	const ns = "openshell-0123456789abcdef"
+	if err := revokeReader(ctx, fake.NewSimpleClientset(), newCertificateClient(t, readerCertificate(ns, "someone-else")), ns); err == nil {
+		t.Fatal("deleted an unowned Certificate")
+	}
+	key := &core.Secret{ObjectMeta: meta.ObjectMeta{Name: reader, Namespace: ns}}
+	k := fake.NewSimpleClientset(key)
+	if err := revokeReader(ctx, k, newCertificateClient(t), ns); err == nil {
+		t.Fatal("deleted an unowned key Secret")
+	}
+	if _, err := k.CoreV1().Secrets(ns).Get(ctx, reader, meta.GetOptions{}); err != nil {
+		t.Fatalf("unowned key Secret removed: %v", err)
+	}
+}
+
+// The reader certificate lives at most 24 hours and renews well before it
+// expires.
+// Verifies: OSG-SVCX-06.06
+func TestReaderCertificateLifetime(t *testing.T) {
+	d, err := time.ParseDuration(readerCertificateDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renew, err := time.ParseDuration(readerCertificateRenewBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d > 24*time.Hour || d < time.Hour {
+		t.Fatalf("reader duration %s, want at most 24h and at least cert-manager's 1h minimum", d)
+	}
+	if renew <= 0 || renew >= d {
+		t.Fatalf("renewBefore %s must fall inside duration %s", renew, d)
+	}
+}
+
 // Verifies: OSG-SVCX-05.03
 func TestReaderReenableAfterRevocation(t *testing.T) {
 	k := fake.NewSimpleClientset()
@@ -63,7 +184,7 @@ func TestReaderReenableAfterRevocation(t *testing.T) {
 	for _, value := range []string{"first", "", "", "second", "second"} {
 		var err error
 		if value == "" {
-			err = revokeReader(ctx, k, ns)
+			err = revokeReader(ctx, k, newCertificateClient(t), ns)
 		} else {
 			err = reconcileReader(ctx, k, ns, []byte("test-ca"), value)
 		}

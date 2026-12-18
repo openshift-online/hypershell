@@ -1,6 +1,11 @@
 package helm
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/blang/semver/v4"
+)
 
 // ServiceExposure is the per-cluster application ingress setting a managed
 // gateway's service listener is rendered for (OSG-SVCX-08, OSG-SVCX-21).
@@ -9,6 +14,11 @@ type ServiceExposure struct {
 	AppDomain string
 	// DiscoveryName is the gateway name OpenShell hashes into service hosts.
 	DiscoveryName string
+	// DiscoveryGrantFile selects the discovery grant file form of the reader
+	// authentication, for a gateway deployed from a chart below
+	// 0.1.13-rhaiv.1 (OSG-SVXT-07). False selects the discovery certificate
+	// setting of OSG-SVCX-06. DiscoveryGrantFileForChart chooses it.
+	DiscoveryGrantFile bool
 }
 
 const (
@@ -16,26 +26,67 @@ const (
 	serviceReaderSecretName   = "hypershell-service-reader"
 )
 
+// discoveryCertificateChartVersion is the first chart version (OSG-HELM-07)
+// whose OpenShell gateway authorizes the discovery reader through
+// [openshell.gateway.mtls_auth] discovery_enabled and rejects the discovery
+// grant file key (OSG-SVCX-06, OSG-SVXT-07).
+var discoveryCertificateChartVersion = semver.MustParse("0.1.13-rhaiv.1")
+
+// Discovery reader authentication keys of both forms.
+var (
+	discoveryEnabledPath   = []string{gatewayConfigKey, "openshell.gateway.mtls_auth", "discovery_enabled"}
+	discoveryGrantFilePath = []string{gatewayConfigKey, "openshell.gateway.auth", "discovery_grants_file"}
+)
+
+// DiscoveryGrantFileForChart reports whether a gateway deployed from the
+// chart version needs the discovery grant file form (OSG-SVXT-07): true below
+// 0.1.13-rhaiv.1, false at or above it. Versions compare as SemVer without
+// build metadata, so the "+hs" stamp is ignored. A missing version, one that
+// is not SemVer, and the unstamped 0.0.0 return an error that names it.
+//
+// The chart version stands in for the gateway binary: the stamp follows the
+// OpenShell tag the chart was vendored from (OSG-HELM-07). A gateway whose
+// image was overridden to another OpenShell release is not detected here.
+func DiscoveryGrantFileForChart(version string) (bool, error) {
+	v, err := semver.Parse(strings.TrimSpace(version))
+	if err != nil {
+		return false, fmt.Errorf("deployed chart version %q is not SemVer: %w", version, err)
+	}
+	v.Build = nil
+	if v.String() == unstampedChartVersion {
+		return false, fmt.Errorf("deployed chart version %q is unstamped", version)
+	}
+	return v.LT(discoveryCertificateChartVersion), nil
+}
+
 // serviceExposureLeaves are the approved keys of the configuration-only
 // exposure change (OSG-SVCX-03 step 4): the supervisor application listener,
-// the discovery reader grant, the hashed service host setting under the
-// application domain, and the application trust material. Each entry is a
-// leaf path and its value for an exposure setting.
+// the discovery reader authentication of the form s selects, the hashed
+// service host setting under the application domain, and the application
+// trust material. Each entry is a leaf path and its value for an exposure
+// setting.
 func serviceExposureLeaves(s ServiceExposure) []struct {
 	path  []string
 	value interface{}
 } {
+	reader := struct {
+		path  []string
+		value interface{}
+	}{discoveryEnabledPath, true}
+	if s.DiscoveryGrantFile {
+		reader.path, reader.value = discoveryGrantFilePath, "/run/discovery/grants.json"
+	}
 	return []struct {
 		path  []string
 		value interface{}
 	}{
+		reader,
 		{[]string{gatewayConfigKey, openshellGatewaySectionKey, "name"}, s.DiscoveryName},
 		{[]string{gatewayConfigKey, openshellGatewaySectionKey, "service_hostname_format"}, "hashed"},
 		{[]string{"server", "tls", "enableMtls"}, true},
 		{[]string{"certManager", "clientCaFromServerTlsSecret"}, false},
 		{[]string{"server", "tls", "clientCaSecretName"}, serviceReaderSecretName},
 		{[]string{gatewayConfigKey, "openshell.gateway.mtls_auth", "enabled"}, false},
-		{[]string{gatewayConfigKey, "openshell.gateway.auth", "discovery_grants_file"}, "/run/discovery/grants.json"},
 		{[]string{gatewayConfigKey, "openshell.supervisor.app_listener", "enabled"}, true},
 		{[]string{gatewayConfigKey, "openshell.supervisor.app_listener", "port"}, 9443},
 		{[]string{gatewayConfigKey, "openshell.supervisor.app_listener", "base_url"}, "https://" + s.AppDomain},
@@ -43,8 +94,9 @@ func serviceExposureLeaves(s ServiceExposure) []struct {
 	}
 }
 
-// serviceExposureLists are the list values the exposure change owns one
-// named entry of: the discovery reader grant volume and its mount.
+// serviceExposureLists are the list values the grant file form owns one
+// named entry of: the discovery reader grant volume and its mount
+// (OSG-SVXT-07). The discovery certificate form mounts nothing.
 var serviceExposureLists = []struct {
 	path  []string
 	entry map[string]interface{}
@@ -54,12 +106,16 @@ var serviceExposureLists = []struct {
 }
 
 // SetServiceExposureValues writes the service listener keys of s into
-// values. It sets each approved leaf and upserts the named discovery volume
-// and mount, so applying it to values that already carry the keys, or carry
-// drifted keys, changes only the approved keys and is idempotent.
+// values. It sets each approved leaf and, in the grant file form, upserts
+// the named discovery volume and mount, so applying it to values that
+// already carry the keys, or carry drifted keys, changes only the approved
+// keys and is idempotent.
 func SetServiceExposureValues(values map[string]interface{}, s ServiceExposure) {
 	for _, leaf := range serviceExposureLeaves(s) {
 		setNestedValue(values, leaf.value, leaf.path...)
+	}
+	if !s.DiscoveryGrantFile {
+		return
 	}
 	for _, list := range serviceExposureLists {
 		upsertNamedEntry(values, list.entry, list.path...)
@@ -67,9 +123,9 @@ func SetServiceExposureValues(values map[string]interface{}, s ServiceExposure) 
 }
 
 // ServiceExposureKeyPaths returns the approved leaf paths of the exposure
-// change, joined with "/".
-func ServiceExposureKeyPaths() []string {
-	leaves := serviceExposureLeaves(ServiceExposure{})
+// change for the reader form of s, joined with "/".
+func ServiceExposureKeyPaths(s ServiceExposure) []string {
+	leaves := serviceExposureLeaves(s)
 	out := make([]string, 0, len(leaves))
 	for _, leaf := range leaves {
 		out = append(out, strings.Join(leaf.path, "/"))
@@ -91,8 +147,20 @@ func ServiceExposurePreservedPaths() map[string]bool {
 }
 
 // ServiceExposureListPaths returns the list paths, joined with "/", whose
-// only approved difference is the named discovery entry, and that name.
-func ServiceExposureListPaths() (map[string]bool, string) {
+// only approved difference is the named discovery entry, and that name. Only
+// the grant file form of s owns list entries; the discovery certificate form
+// returns no path, so any list difference is unapproved.
+func ServiceExposureListPaths(s ServiceExposure) (map[string]bool, string) {
+	if !s.DiscoveryGrantFile {
+		return map[string]bool{}, serviceDiscoveryEntryName
+	}
+	return ServiceExposureRemovalListPaths()
+}
+
+// ServiceExposureRemovalListPaths returns the list paths, joined with "/",
+// whose only approved difference on withdrawal is the named discovery entry,
+// and that name. Withdrawal removes whichever form is deployed (OSG-SVXT-07).
+func ServiceExposureRemovalListPaths() (map[string]bool, string) {
 	out := make(map[string]bool, len(serviceExposureLists))
 	for _, list := range serviceExposureLists {
 		out[strings.Join(list.path, "/")] = true
@@ -153,8 +221,8 @@ func serviceExposureRetained() map[string]bool {
 
 // serviceExposureRemovable returns the approved leaf paths that turning
 // exposure off removes: the supervisor application listener, the discovery
-// grant file, the hashed service host setting and the application trust
-// material.
+// reader authentication of both forms (OSG-SVXT-07), the hashed service host
+// setting and the application trust material.
 func serviceExposureRemovable() [][]string {
 	retained := serviceExposureRetained()
 	var out [][]string
@@ -163,7 +231,7 @@ func serviceExposureRemovable() [][]string {
 			out = append(out, leaf.path)
 		}
 	}
-	return out
+	return append(out, discoveryGrantFilePath)
 }
 
 // ServiceExposureRemovableKeyPaths returns the approved leaf paths, joined
@@ -178,8 +246,8 @@ func ServiceExposureRemovableKeyPaths() []string {
 }
 
 // RemoveServiceExposureValues removes the exposure-only keys from values:
-// each removable approved leaf, a section left empty by that removal, and
-// the named discovery volume and mount. Owned lists stay lists, possibly
+// each removable approved leaf of either reader form, a section left empty
+// by that removal, and the named discovery volume and mount. Owned lists stay lists, possibly
 // empty. Gateway identity, client TLS settings and every other key are kept,
 // and applying it to values without the keys changes nothing.
 func RemoveServiceExposureValues(values map[string]interface{}) {

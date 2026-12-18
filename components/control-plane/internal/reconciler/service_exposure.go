@@ -197,6 +197,14 @@ func (r *GatewayReconciler) keepsActivatedExposure(ctx context.Context, gw *pb.G
 	if rel == nil {
 		return false, nil
 	}
+	// The deployed values carry the reader form of the deployed chart
+	// (OSG-SVXT-07); this pass renders the form of the controller's chart. An
+	// unreadable chart version keeps nothing, as ActivateExposure applies
+	// nothing to it.
+	s, err = servicerouting.DeployedExposure(rel, s)
+	if err != nil {
+		return false, nil
+	}
 	ok, err := servicerouting.ExposureConfigured(rel.Values, s)
 	if err != nil {
 		return false, fmt.Errorf("compare deployed exposure configuration in %s: %w", gw.GetNamespace(), err)

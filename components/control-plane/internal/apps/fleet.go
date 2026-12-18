@@ -285,7 +285,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 			watchStop = nil
 		}
 		if disabled && desired != nil && !*desired {
-			if err := revokeReader(ctx, c.kube, g.GatewayNamespace); err != nil {
+			if err := revokeReader(ctx, c.kube, d, g.GatewayNamespace); err != nil {
 				slog.WarnContext(ctx, "Could not revoke discovery reader", "gateway", g.Name, "error", redactError(err))
 				retry()
 			}
