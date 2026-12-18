@@ -20,7 +20,9 @@ plain answer without first signing in. Docs pages therefore render for signed-ou
 readers, while every HyperShell API request keeps its full authentication,
 CSRF protection, and authorization.
 
-The section also contains an `hsctl` installation guide. Signed-in readers can
+The section also contains an `hsctl` installation guide and an article that
+explains the two authentication modes of a managed sandbox service
+(WEB-UDOC-14). Signed-in readers can
 open the site-wide browser `hsctl` terminal from any page
 ([`hsctl-browser-terminal.spec.md`](./hsctl-browser-terminal.spec.md)).
 
@@ -39,6 +41,7 @@ The web console SHALL declare these docs routes in the internal route registry
 | `/docs/runbooks/gitlab-jira` | GitLab and Jira sandbox runbook |
 | `/docs/cli/install-hsctl` | Install `hsctl` |
 | `/docs/refusals/resource-limits` | Resource limit refusal help |
+| `/docs/services/authentication` | Sandbox service authentication (WEB-UDOC-14) |
 
 `/docs/` SHALL render the docs home, the same as `/docs`. Each docs route SHALL
 be a lazily loaded route module, so code used only by docs pages loads only when
@@ -179,13 +182,14 @@ The docs home SHALL contain, in order:
      GitLab and Jira. Requires Red Hat VPN." It links to
      `/docs/runbooks/gitlab-jira`.
 3. One muted line of text with links to **Install hsctl**
-   (`/docs/cli/install-hsctl`) and **View resource limit help**
-   (`/docs/refusals/resource-limits`).
+   (`/docs/cli/install-hsctl`), **View resource limit help**
+   (`/docs/refusals/resource-limits`) and the sandbox service authentication
+   article (`/docs/services/authentication`).
 
 The docs home SHALL send no HyperShell API request.
 
-Every docs article page (the two runbooks, Install hsctl, and the resource limit
-help page) SHALL show a PatternFly `Breadcrumb` above its title as its way back
+Every docs article page (the two runbooks, Install hsctl, the resource limit
+help page, and the sandbox service authentication article) SHALL show a PatternFly `Breadcrumb` above its title as its way back
 to the docs home (`patterns/foundations/page-layout.md`). The breadcrumb SHALL
 have two items: the docs home, which links to `/docs`, and the current article,
 which is not a link and is marked as the current page. The breadcrumb SHALL use
@@ -553,7 +557,9 @@ or command output. All user-facing copy SHALL be FormatJS messages in
 Each docs page SHALL have Storybook stories for its signed-out, signed-in, and
 error states, and runbook cells SHALL have stories for idle, running, `Running`,
 placement unavailable, and failed states. The Install `hsctl` page SHALL have
-stories with and without `HSCTL_DOWNLOAD_BASE_URL`. The production BFF smoke test
+stories with and without `HSCTL_DOWNLOAD_BASE_URL`. The sandbox service
+authentication article sends no API request, so it SHALL have signed-out and
+signed-in stories and no error story. The production BFF smoke test
 (WEB-QUAL-03) SHALL request every docs route directly without a session and
 SHALL confirm the SPA document, and SHALL confirm that `/gateways` and `/api/*`
 still require a session. Playwright journeys SHALL cover a signed-out refusal
@@ -567,3 +573,148 @@ completion gate, including the parity checks of UIS-VER-10.
 - WHEN the smoke test runs without a session
 - THEN each docs route SHALL return the SPA document
 - AND `/gateways` SHALL redirect to sign in and `/api/hypershell/v1/gateways` SHALL be refused
+
+### Requirement: WEB-UDOC-14 -- Sandbox Service Authentication Article
+
+`/docs/services/authentication` explains the two authentication modes of a
+managed sandbox service (`../platform/sandbox-service-exposure.spec.md`,
+OSG-SVCX-13 and OSG-SVCX-14). Owners use it to choose a mode, and application
+developers and client authors use it to build against a mode. It SHALL name the
+modes **HyperShell SSO** and **Application-managed authentication**, the same
+names as the Services tab (WEB-GLIS-33). The Services tab heading and the
+confirmation for application-managed authentication link to it (WEB-GLIS-33.01,
+WEB-GLIS-33.11). It is a static article: it SHALL send no HyperShell API
+request, and it SHALL render the same content for signed-out and signed-in
+readers.
+
+The article SHALL state the behavior of OSG-SVCX-13 and OSG-SVCX-14, and SHALL
+use the exact header names, cookie prefixes, path prefix and status codes of
+those requirements. When those requirements change, the article SHALL change
+with them. Its copy SHALL use plain user language. In order, it SHALL contain:
+
+1. **Overview.** One short paragraph for each mode, with when to choose it.
+   HyperShell SSO is the default. Switching to application-managed
+   authentication needs a gateway owner or administrator and an explicit
+   confirmation for each service.
+2. **Comparison table.** The complete table of OSG-SVCX-13: who admits requests,
+   the caller's `Authorization`, `X-HyperShell-*`, proxy credentials and
+   forwarded identity headers, platform cookies and proxy-generated
+   credentials, and application cookies and `Set-Cookie`, for both modes. It
+   SHALL say that the table also applies to the opening HTTP request of a
+   WebSocket connection.
+3. **Headers and cookies in detail.** The removed request headers; the identity
+   headers that HyperShell SSO adds, with the values they carry; the
+   `Authorization` syntax rule and the `400` response for a duplicate,
+   malformed or, in application-managed authentication, non-`Bearer` header; the reserved cookie prefixes and what they cover; the
+   request and response cookie rules; the cookies that cannot pass (reserved
+   names, cookies with a `Domain` attribute and fields that cannot be parsed);
+   the reserved `/oauth2` path and `/oauth2/` path prefix; and the `403` response to a foreign
+   `Origin`.
+4. **HyperShell SSO: what it does and does not do.** Browser users must sign in
+   with Red Hat SSO. A signed-in user may have no gateway or workspace
+   membership, and sign-in alone grants no permission in the application, so
+   the application must authorize each user. Every application on a service
+   with HyperShell SSO receives the profile data of each signed-in caller: the
+   user ID always, the name when the identity provider supplies it, and the
+   email only when it is verified. An application can trust the identity
+   headers only for requests that arrive through HyperShell ingress. The
+   article SHALL warn that other paths to the workload bypass ingress, for
+   example processes in the same sandbox, port forwarding with the OpenShell
+   CLI, and gateway-mediated addresses that a gateway with legacy routing still
+   serves, and that these paths can carry forged identity headers.
+5. **Application-managed authentication: two opt-ins.** A caller `Bearer`
+   credential reaches the application only when both hold: the service owner
+   declared the service in OpenShell with bearer passthrough
+   (`openshell service expose <sandbox> <port> <service> --authorization-mode bearer-passthrough`;
+   the OpenShell default is `strip`), and a gateway owner or administrator
+   switched the service to application-managed authentication in HyperShell.
+   The article SHALL show how to check the OpenShell setting
+   (`openshell service list <sandbox>`, `AUTHORIZATION` column), SHALL say
+   that HyperShell cannot verify it, that only the `Bearer` scheme is
+   supported, and that exposing the service again creates a new declaration
+   revision, which ends the earlier grant and needs a new confirmation. It
+   SHALL say that HyperShell SSO removes `Authorization` even when bearer
+   passthrough is enabled, and that switching modes changes only HyperShell
+   policy and restarts nothing.
+6. **Application-managed authentication: risks.** The service is reachable from
+   the internet, including by anonymous callers, and HyperShell checks no
+   credential. The article SHALL explain token theft and replay; that code
+   running in the sandbox, including untrusted code, can read every forwarded
+   credential; and that an endpoint without its own authentication is open to
+   anyone. The application SHALL be told to protect every route and every
+   WebSocket handshake. Clients SHALL be told to use credentials scoped to the
+   target service, to restrict their lifetime and audience where the issuer
+   supports it, to verify the destination address before they send a
+   credential, and to never forward credentials across redirects. The article
+   SHALL tell readers never to reuse Red Hat SSO, HyperShell or gateway tokens
+   as application credentials, and SHALL explain that HyperShell cannot tell
+   such a token apart from an application token. It SHALL explain that TLS
+   protects the credential in transit and that the destination application can
+   read it.
+7. **Sessions, CSRF and origin.** Session cookies of the platform and of the
+   application stay separate. Each service host keeps its own host-only
+   cookies. The application still needs CSRF protection for state changes that
+   rely on cookies. HyperShell rejects a request whose `Origin` is not the
+   service origin.
+8. **Changing or revoking access.** A mode change applies to new requests once
+   the gateway applies it, and established streams opened under the earlier
+   mode end. A replaced service starts with HyperShell SSO. The article SHALL
+   explain how to restore HyperShell SSO from the Services tab or with `hsctl`,
+   how to remove exposure (turning service exposure off for the gateway, or
+   deleting the service with the OpenShell CLI), and when to rotate a
+   credential: after it was sent to the wrong application, after it was sent to
+   any service with application-managed authentication that is not its
+   audience, and when a platform credential was sent to such a service.
+9. **Examples.** An HTTP request and a WebSocket opening request that send an
+   application `Authorization: Bearer` header to a service with
+   application-managed authentication, and an OCE client that connects to a
+   Codex app-server in a sandbox, including the OpenShell command that
+   declares the service with bearer passthrough. The examples SHALL use placeholders such as `<service-host>` and
+   `<application-token>` and never a real host or credential. The article SHALL
+   explain that browser WebSocket APIs cannot set an arbitrary `Authorization`
+   header, so a browser client needs a non-browser component or another
+   mechanism that the application supports.
+10. **Troubleshooting.** For each symptom, the cause and the fix:
+   - a redirect to `/oauth2/start`: the service uses HyperShell SSO, or the
+     switch is still being applied;
+   - `401` from HyperShell: HyperShell SSO did not find a valid platform
+     credential;
+   - `401` or `403` from the application: the application rejected the
+     credential;
+   - `400`: a duplicate or malformed `Authorization` header, or a scheme other
+     than `Bearer` in application-managed authentication;
+   - `403` from HyperShell: a foreign `Origin`;
+   - `421`: the TLS server name and the host differ;
+   - `404`: the service host is unknown, withdrawn or not yet served;
+   - a credential or cookie that does not reach the application: the service
+     uses HyperShell SSO, the change is not yet applied, the OpenShell
+     authorization mode is `strip`, the service was exposed again and needs a
+     new confirmation, the client is a browser WebSocket, or the cookie has a
+     reserved name or a `Domain` attribute.
+
+The article SHALL follow WEB-UDOC-04 (layout and breadcrumb), WEB-UDOC-10
+(command blocks and content safety), WEB-UDOC-11 (accessibility) and WEB-UDOC-12
+(probes and localization). The comparison table SHALL be a semantic table with
+column and row headers, readable at narrow widths.
+
+#### Scenario: WEB-UDOC-14.01 -- Signed-out reader opens the article from a link
+
+- GIVEN a browser with no console session
+- WHEN it opens `/docs/services/authentication`
+- THEN the BFF SHALL return the SPA document without a redirect to sign in (WEB-UDOC-02)
+- AND the article SHALL render all sections, the comparison table and every example
+- AND the page SHALL send no `/api/*` request
+
+#### Scenario: WEB-UDOC-14.02 -- The article matches the ingress contract
+
+- GIVEN the localized messages of the article
+- WHEN they are compared with OSG-SVCX-13
+- THEN every removed header, identity header, reserved cookie prefix, `Set-Cookie` rule, reserved path and status code of OSG-SVCX-13 SHALL appear in the article with the same name or value
+- AND the article SHALL use the names HyperShell SSO and Application-managed authentication, and SHALL NOT call application-managed authentication "public"
+
+#### Scenario: WEB-UDOC-14.03 -- Examples contain no real credential
+
+- GIVEN the HTTP, WebSocket and OCE to Codex examples
+- WHEN they render and are copied
+- THEN each SHALL use the `<service-host>` and `<application-token>` placeholders
+- AND none SHALL contain a real host, token or cookie value

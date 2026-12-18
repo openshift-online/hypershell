@@ -357,6 +357,21 @@ message SyncServicesResponse {
   repeated SandboxService services = 2;
   SupervisorRestart restart = 3;
   int64 service_exposure_generation = 4;
+  // Opaque revision on the last page only. Older servers leave this empty.
+  string lease_revision = 5;
+}
+message ServiceLease {
+  string namespace = 1;
+  string revision = 2;
+}
+// Renew a bounded batch of unchanged snapshots belonging to this cluster.
+message SyncServiceLeasesRequest {
+  string cluster_id = 1;
+  repeated ServiceLease leases = 2;
+}
+message SyncServiceLeasesResponse {
+  // Only exact current revisions are renewed. Republish all others.
+  repeated string renewed = 1;
 }
 // ReportServiceRoutingRequest carries the controller's observation of a
 // managed gateway's gateway-mediated routing (OSG-SVXT-01) and the progress of
@@ -388,6 +403,7 @@ message ReportServiceRoutingResponse {
 }
 service GatewayService {
   rpc SyncServices(SyncServicesRequest) returns (SyncServicesResponse);
+  rpc SyncServiceLeases(SyncServiceLeasesRequest) returns (SyncServiceLeasesResponse);
   rpc ReportServiceRouting(ReportServiceRoutingRequest) returns (ReportServiceRoutingResponse);
   rpc GetGateway(GetGatewayRequest) returns (GetGatewayResponse);
   rpc CreateGateway(CreateGatewayRequest) returns (CreateGatewayResponse);

@@ -87,6 +87,38 @@ test("a signed-out reader opens a refusal link without signing in", async ({
   expect(results.violations).toEqual([]);
 });
 
+// Verifies: WEB-UDOC-14.01
+test("a signed-out reader opens the service authentication article", async ({
+  page,
+}) => {
+  await routeSession(page, () => false);
+  const apiRequests = recordApiRequests(page);
+
+  await page.goto("/docs/services/authentication");
+
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Sandbox service authentication",
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(10);
+  await expect(
+    page.getByRole("table", {
+      name: "Comparison of the two authentication modes",
+    }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByText("openshell service expose <sandbox> <port> <service>")
+      .first(),
+  ).toBeVisible();
+  expect(apiRequests).toEqual([]);
+
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
+});
+
 // Verifies: WEB-UDOC-03.01, WEB-UDOC-03.02
 test("signing in from a runbook cell returns the reader to the same page", async ({
   page,

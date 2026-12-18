@@ -574,18 +574,21 @@ func TestSupervisorHasNoImplicitControllerGrant(t *testing.T) {
 }
 
 // Verifies: OSG-SVCX-13
-func TestApplicationCannotWriteSessionCookies(t *testing.T) {
+func TestRoutePreservesFilteredCookies(t *testing.T) {
 	route := buildHTTPRoute(Config{}, Gateway{}, appService{Host: "service.apps.invalid"})
 	rules, _, err := unstructured.NestedSlice(route.Object, "spec", "rules")
 	if err != nil || len(rules) != 2 {
 		t.Fatal("missing routes")
 	}
+	path := nested(only(rules[0], "matches"), "path")
+	if nested(path, "type") != "PathPrefix" || nested(path, "value") != "/oauth2" || nested(only(rules[0], "backendRefs"), "name") != proxy {
+		t.Fatal("OAuth prefix must match the authorization check and route to the proxy")
+	}
 	if _, filtered := rules[0].(object)["filters"]; filtered {
 		t.Fatal("blocked proxy session cookies")
 	}
-	filters := rules[1].(object)["filters"].([]any)
-	if len(filters) != 1 || filters[0].(object)["type"] != "ResponseHeaderModifier" || filters[0].(object)["responseHeaderModifier"].(object)["remove"].([]any)[0] != "set-cookie" {
-		t.Fatal("missing response cookie filter")
+	if _, filtered := rules[1].(object)["filters"]; filtered {
+		t.Fatal("route must preserve application cookies allowed by ext_proc")
 	}
 }
 

@@ -736,3 +736,42 @@ func (f missingGatewayLookup) Get(context.Context, string) (*gateways.Gateway, *
 }
 
 func strPtr(value string) *string { return &value }
+
+// Verifies: GTW-BOOT-08.03, GTW-ACC-19.03
+func TestListReadyAccountWithDeletedDirectoryPeer(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	rows := []accessRow{
+		{
+			UserID: "account", Username: "service-account", RoleName: roles.RoleGatewayViewer,
+			ServiceAccountID: strPtr("psa"), ServiceAccountSubject: strPtr("psa-subject"),
+			DefaultWorkspaceStatus: strPtr(DefaultWorkspaceReady),
+		},
+		{UserID: "gone", Username: "deleted-directory-user", RoleName: roles.RoleGatewayViewer},
+	}
+	deps.bootstrap.workspaces = []string{"default"}
+	deps.bootstrap.memberships = []defaultWorkspaceBootstrap.WorkspaceMembership{{Workspace: "default", Subject: "psa-subject"}}
+	for _, tc := range []struct {
+		name       string
+		rows       int
+		visibility string
+		workspaces []string
+	}{
+		{"stale grant hides memberships", 2, defaultWorkspaceBootstrap.VisibilityUnavailable, nil},
+		{"revoked grant restores visibility", 1, defaultWorkspaceBootstrap.VisibilityAvailable, []string{"default"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps.dao.rows = rows[:tc.rows]
+			items, summary, _, _, problem := deps.service.List(t.Context(), "gateway-id", "owner", ListOptions{})
+			if problem != nil || len(items) != tc.rows {
+				t.Fatalf("List: %v, %d items", problem, len(items))
+			}
+			account := items[0]
+			if account.DefaultWorkspace == nil || account.DefaultWorkspace.Status != DefaultWorkspaceReady {
+				t.Fatal("lost the tracked ready state")
+			}
+			if summary.Visibility.Status != tc.visibility || !slices.Equal(account.Workspaces, tc.workspaces) {
+				t.Fatalf("visibility=%q, account workspaces=%v", summary.Visibility.Status, account.Workspaces)
+			}
+		})
+	}
+}

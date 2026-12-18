@@ -2,6 +2,7 @@ package gateways
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -253,7 +254,11 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 			// access of every staged item is decided again from the
 			// policies stored now, so a revoked public grant is never
 			// written back (OSG-SVCX-14).
-			restagePolicies(staged, policies)
+			// Earlier page replies may contain a decision that has since been
+			// revoked. Never issue a renewable revision for those replies.
+			if stagedPolicyChanged(staged, policies) {
+				return errSnapshotRestart
+			}
 		}
 		data, err := json.Marshal(staged)
 		if err != nil {
@@ -278,6 +283,19 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 			}
 			update["supervisors"] = missing
 			update["restart"] = action
+			var current restart
+			if err := json.Unmarshal([]byte(action), &current); err != nil {
+				return err
+			}
+			update["lease_until"] = nil
+			if !current.pending() {
+				nonce := rand.Text()
+				update["lease_nonce"] = nonce
+				reply.LeaseRevision = leaseRevision(nonce, gw.ServiceExposureGeneration, gw.ServiceDiscoveryEnabled, gw.GatewayServiceRouting)
+				if current.State != "" {
+					update["lease_until"] = time.Unix(current.At, 0).Add(time.Minute)
+				}
+			}
 		} else {
 			// A non-final page leaves the last complete snapshot and its
 			// connected flag in place, so a multi-page upload does not show
@@ -353,8 +371,6 @@ type inventoryRecord struct {
 	CutoverReason             *string
 	GatewayObservedGeneration int64
 	DeployedBundle            *string
-	// Live is the number of unexpired services, set only by serviceCounts.
-	Live int64
 }
 
 func (rec inventoryRecord) gateway() Gateway {
@@ -366,7 +382,7 @@ func (rec inventoryRecord) fresh() bool {
 	return rec.Seen != nil && time.Since(*rec.Seen) <= heartbeatTTL && rec.Connected != nil && *rec.Connected
 }
 
-const inventorySelect = "g.id, g.name, g.cluster_id, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, s.seen, s.connected, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
+const inventorySelect = "g.id, g.name, g.cluster_id, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, " + inventorySeen + " AS seen, s.connected, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
 
 func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -550,13 +566,13 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 		return
 	}
 	if change.Access == "public" && !change.Confirm {
-		serviceError(w, http.StatusBadRequest, "confirmation_required", "Public access lets anyone with the URL reach the service. Resend with confirm true.")
+		serviceError(w, http.StatusBadRequest, "confirmation_required", "Application-managed authentication lets anyone with the URL reach the service, which checks credentials itself. Resend with confirm true.")
 		return
 	}
 	var result serviceItem
 	err := conn.Transaction(func(tx *gorm.DB) error {
 		var row snapshot
-		if err := tx.Table("gateway_services").Clauses(clause.Locking{Strength: "UPDATE"}).Where("gateway_id = ? AND connected AND seen > ? AND EXISTS (SELECT 1 FROM gateways WHERE id = ? AND deleted_at IS NULL AND workspace_mode = 'managed' AND service_discovery_enabled IS NOT FALSE)", id, time.Now().Add(-heartbeatTTL), id).Take(&row).Error; err != nil {
+		if err := tx.Table("gateway_services").Clauses(clause.Locking{Strength: "UPDATE"}).Where(currentInventory, id, time.Now().Add(-heartbeatTTL)).Take(&row).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errInventoryUnavailable
 			}
@@ -573,10 +589,22 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 			if v.Version != change.Version {
 				return errStaleVersion
 			}
-			if v.Access != change.Access {
-				items[i].Access = change.Access
-				items[i].Applied = false
+			// A page can report a newer applied mode before the whole
+			// snapshot commits. Keep the committed identity and grant, but
+			// compare the new policy against that latest observation.
+			if row.SnapshotID != "" {
+				var staged []serviceItem
+				if err := json.Unmarshal([]byte(row.Staged), &staged); err != nil {
+					return err
+				}
+				for _, observed := range staged {
+					if observed.Host == v.Host && observed.Version == v.Version {
+						v.Applied = switchPolicy(observed, v.Access).Applied
+						break
+					}
+				}
 			}
+			items[i] = switchPolicy(v, change.Access)
 			result = items[i]
 			b, err := json.Marshal(items)
 			if err != nil {
@@ -602,20 +630,28 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 	}
 }
 
-// restagePolicies sets the access of each staged item from the current public
-// grants. Applied stays true only when the public access the controller
-// reported for the item matches the new decision; the reported value is
-// recovered from the staged access and applied flag.
-func restagePolicies(staged []serviceItem, policies map[string]string) {
-	for i, v := range staged {
-		reported := (v.Access == "public") == v.Applied
-		public := policies[v.Host] == v.Version
-		staged[i].Access = "authenticated"
-		if public {
-			staged[i].Access = "public"
-		}
-		staged[i].Applied = reported == public
+// switchPolicy sets the desired access of one stored item. applied compares
+// the new desired policy with the access the controller last reported, which
+// is recovered from the stored access and applied flag, so switching back
+// before the controller applied the first change reports applied (OSG-SVCX-14).
+func switchPolicy(v serviceItem, access string) serviceItem {
+	if v.Access == access {
+		return v
 	}
+	reported := (v.Access == "public") == v.Applied
+	v.Access = access
+	v.Applied = reported == (access == "public")
+	return v
+}
+
+// Earlier page replies must still match the owner's current grants.
+func stagedPolicyChanged(staged []serviceItem, policies map[string]string) bool {
+	for _, v := range staged {
+		if (v.Access == "public") != (policies[v.Host] == v.Version) {
+			return true
+		}
+	}
+	return false
 }
 
 var (
@@ -623,40 +659,39 @@ var (
 	errInventoryUnavailable = errors.New("inventory unavailable")
 )
 
-// serviceCounts fetches counts only for the authorized gateways on one list
-// page, in one query. A missing or stale row is unknown, not zero.
-func (s inventoryStore) serviceCounts(ctx context.Context, page []Gateway, allowed func(string) bool) map[string]int32 {
+// serviceCounts fetches counts only for the gateways on one list page whose
+// count the scope allows, in one query. The count is computed in the data
+// store with the same SQL as the exposed_service_count list order, so the
+// order and the counts of one request agree (OSG-SVCX-16, STD-API-03). A
+// missing or stale inventory is unknown, not zero.
+func (s inventoryStore) serviceCounts(ctx context.Context, page []Gateway, scope serviceCountScope) map[string]int32 {
 	if s.factory == nil {
 		return nil
 	}
 	var ids []string
 	for i := range page {
-		if page[i].supportsServices() && allowed(page[i].ID) {
+		if scope.allowed(page[i].ID) {
 			ids = append(ids, page[i].ID)
 		}
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	// The live services are counted in the data store, with the same
-	// conditions as the collection (STD-API-03).
-	var rows []inventoryRecord
-	countSQL := "SELECT " + inventorySelect + ", (SELECT count(*) FROM jsonb_array_elements(" + jsonArray("s.items") + ") AS live(item) WHERE (live.item->>'expires_unix')::bigint > ?) AS live" +
-		" FROM gateways g JOIN gateway_services s ON g.id = s.gateway_id WHERE g.deleted_at IS NULL AND g.id = ANY(?::text[])"
-	if err := (*s.factory).New(ctx).Raw(countSQL, time.Now().Unix(), pq.Array(ids)).Scan(&rows).Error; err != nil {
+	var rows []struct {
+		ID    string
+		Count *int64
+	}
+	// The query has no bind parameters: countSQL holds only quoted literals.
+	countSQL := "SELECT g.id, " + scope.countSQL("g") + " AS count FROM gateways g WHERE g.deleted_at IS NULL AND g.id IN (" + quotedList(ids) + ")"
+	if err := (*s.factory).New(ctx).Raw(countSQL).Scan(&rows).Error; err != nil {
 		// Counts are optional list data; the list still renders without them.
 		slog.WarnContext(ctx, "Read exposed service counts failed", "error", err)
 		return nil
 	}
 	counts := make(map[string]int32, len(rows))
 	for _, row := range rows {
-		gw := row.gateway()
-		state := gw.exposureState()
-		switch {
-		case state == "disabled":
-			counts[row.ID] = 0
-		case (state == "enabled" || state == exposureLegacyRouting) && row.fresh():
-			counts[row.ID] = int32(row.Live)
+		if row.Count != nil {
+			counts[row.ID] = int32(*row.Count)
 		}
 	}
 	return counts

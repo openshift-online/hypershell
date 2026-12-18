@@ -49,4 +49,10 @@ enum EventType {
   EVENT_TYPE_CREATED = 1;
   EVENT_TYPE_UPDATED = 2;
   EVENT_TYPE_DELETED = 3;
+  // A liveness frame on a watch stream. It carries no resource_id and no
+  // resource, and describes no change. The API server sends it only to a
+  // client that opened the stream with the request metadata entry
+  // x-hypershell-watch-heartbeat: 1 (watch-stream-heartbeats.spec.md,
+  // CTRL-WHB-01, CTRL-WHB-02).
+  EVENT_TYPE_HEARTBEAT = 4;
 }

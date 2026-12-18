@@ -96,6 +96,7 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 	var previous map[string]bool
 	var nextSweep time.Time
 	go c.drift(ctx)
+	go c.renewLeases(ctx, client, clusterID)
 	for {
 		live := map[string]bool{}
 		gateways, complete := listFleet(ctx, client, clusterID)
@@ -109,11 +110,15 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 				continue
 			}
 			live[ns] = true
-			c.events(g.Name)
+			ev := c.events(g.Name)
 			c.mu.Lock()
 			if c.records != nil {
 				r := recordOf(gw)
-				if !reflect.DeepEqual(c.records[g.Name], r) {
+				if !reflect.DeepEqual(c.records[g.Name], r) || ev.generation != gw.GetServiceExposureGeneration() {
+					ev.generation = gw.GetServiceExposureGeneration()
+					if children[ns] != nil {
+						notify(ev.refresh)
+					}
 					c.records[g.Name] = r
 					c.signalLocked(g.Name)
 				}
@@ -398,6 +403,9 @@ func (c *controller) discover(ctx context.Context, g Gateway) {
 		if err := c.watch(ctx, g); err != nil && ctx.Err() == nil {
 			c.mu.Lock()
 			h := c.healthLocked(g.Name)
+			if !h.disconnected {
+				c.inventoryChangedLocked(g.Name)
+			}
 			h.disconnected = true
 			if !h.last.Before(started) {
 				failures = 0

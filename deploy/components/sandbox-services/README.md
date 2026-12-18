@@ -198,6 +198,110 @@ When a client root renewal replaces the root, Envoy can present the earlier
 client certificate until the projection catches up after the controller reads the new root.
 Those authorization calls fail and Envoy denies the requests (fail closed).
 
+## Request and response sanitization (OSG-SVCX-13)
+
+The authorization listener and the stream monitor apply these rules to every
+request that the application Gateway forwards to a service, including the
+opening request of a WebSocket connection, and to every response. The web
+console article `/docs/services/authentication` explains them for service
+owners
+([WEB-UDOC-14](../../../specs/web-console/user-documentation.spec.md)).
+
+**Removed request headers, in both modes** (case-insensitive names):
+`Proxy-Authorization`, every header that starts with `X-HyperShell-` or
+`X-Auth-Request-`, `X-Forwarded-Access-Token`, `X-Forwarded-User`,
+`X-Forwarded-Email`, `X-Forwarded-Groups` and
+`X-Forwarded-Preferred-Username`. HyperShell SSO also removes `Authorization`
+and then adds only the verified `X-HyperShell-User-ID`, `X-HyperShell-Name`
+and `X-HyperShell-Email`.
+
+**Authorization.** A request may carry one `Authorization` field in the RFC
+9110 `credentials` syntax. A duplicate field, an empty value or a malformed
+value is rejected with `400` in both modes, before any sign-in check or
+forwarding. With application-managed authentication (a public grant), only
+`Bearer` with one token68 is accepted; any other scheme is rejected with
+`400`. The response never echoes the value, and the controller records only
+the `authorization_rejected` count.
+
+**Reserved cookie prefixes** (case-insensitive): `__Host-hs-`,
+`_oauth2_proxy` and `hypershell_`. Reserved cookies go only to the OAuth2
+Proxy; the application receives every other cookie in the order received.
+Split HTTP/2 `Cookie` fields are joined with `; ` first. A `Cookie` header
+that cannot be parsed reaches the application as no `Cookie` header; the
+OAuth2 Proxy still receives each reserved cookie that parses on its own.
+
+**Set-Cookie rules.** The stream monitor removes each application
+`Set-Cookie` field that sets a reserved cookie, has a `Domain` attribute, or
+cannot be parsed as one cookie (the value must use RFC 6265 cookie-octets, so
+a value with a space, comma or unquoted `"` is removed). Every other field is returned unchanged. Only
+the OAuth2 Proxy routes may set reserved cookies. Ingress removes every
+`Set-Cookie` trailer, including those on OAuth2 Proxy routes. Processing
+response trailers keeps the stream monitor connected after a WebSocket
+upgrade. It receives no message bodies.
+
+**Cookies that cannot pass:** reserved names, cookies with a `Domain`
+attribute, and fields that cannot be parsed.
+
+**Reserved paths.** `/oauth2/` on every service host belongs to the OAuth2
+Proxy in both modes. An application cannot serve paths under it. The bare
+`/oauth2` path also belongs to the proxy, even with a query string.
+
+**Application credentials: two opt-ins.** A service with a public grant
+receives application cookies. It receives a caller's `Bearer` credential only
+when both of these hold:
+
+1. The OpenShell declaration has the authorization mode
+   `bearer-passthrough`. The service owner sets it once:
+   `openshell service expose SANDBOX PORT SERVICE --authorization-mode bearer-passthrough`.
+   `openshell service list SANDBOX` shows it in the `AUTHORIZATION` column.
+   The OpenShell default, `strip`, removes `Authorization` at the supervisor.
+   HyperShell neither reads nor changes this setting and cannot verify it.
+2. HyperShell holds a current public grant for the exact route version. A
+   re-exposure in OpenShell changes the declaration revision and ends the
+   grant until a manager confirms application-managed authentication again.
+
+A mode switch changes only HyperShell policy and closes open streams; it never
+restarts a sandbox or rewrites the OpenShell declaration.
+
+### Rollout of Bearer forwarding
+
+* Services declared with the OpenShell default `strip` still receive no
+  `Authorization`. A service that already has a public grant and was
+  declared with `bearer-passthrough` starts receiving caller Bearer tokens
+  as soon as the new policy takes effect. Review these services with their
+  owners before promotion.
+* Earlier controllers removed every `Cookie` header. Services in both modes
+  now receive their own cookies and can set host-only cookies; reserved
+  cookies are still withheld.
+* Clients that send a non-`Bearer` `Authorization` value (for example
+  `Basic`) to a service with a public grant now get `400` instead of reaching
+  the service without it. Tell service owners before the upgrade.
+* Schedule an interruption for application hosts. Keep one active controller
+  per installation. Stop the old controller before starting the new one.
+  Promote a matching verifier build wherever the verifier is enabled.
+  Never mix old and new authorization or stream handlers behind the Service.
+* Wait for every serving Gateway replica to report raw request headers in
+  `ext_authz`, response headers and response trailers set to `SEND` in
+  `ext_proc`, and the
+  `set-cookie` header in its allowlist. Old listeners and old decisions fail
+  closed. Expect denials or resets during convergence. The controller
+  removes the blanket route cookie strip only after fresh confirmation.
+* Verify after the upgrade: a `Basic` value to a public service returns
+  `400`; with `strip` the workload sees no `Authorization`; with
+  `bearer-passthrough` it sees the exact `Bearer` value; a HyperShell SSO
+  service never forwards it. Redact the values in evidence.
+* Before rolling back, disable exposure for affected gateways through
+  HyperShell. Leave legacy routing off. Verify that every service HTTPRoute
+  is detached, all Gateway replicas have withdrawn the hosts and existing
+  streams have closed. Stop if any replica cannot be verified. Downgrading
+  the controller first could remove the response filter while a route still
+  accepts application cookies.
+* With traffic drained, promote the previous controller and matching
+  verifier through the normal release process. Re-enable one gateway,
+  confirm the blanket `Set-Cookie` removal on the application route and
+  confirm that application credentials are withheld. Restore the remaining
+  gateways only after these checks pass. Leave OpenShell declarations intact.
+
 ## Gates (OSG-SVCX-21)
 
 | Reason code | Gate |
@@ -341,6 +445,26 @@ Only a `gateway:owner` or `gateway:admin` binding on the target gateway grants
 management access. The CLI equivalent of the Services tab switch is
 `hsctl update gateway ID --service-discovery-enabled=false`.
 
+### Monitor inventory traffic
+
+Count gRPC completion records by method and managed cluster. Count each call
+once. Audit records describe the same requests. Compare a ten-minute window
+before and after promotion with the same enabled gateways and service count.
+An idle fleet should show jittered `SyncServiceLeases` calls per controller,
+plus staggered drift reports. Repeated `SyncServices` calls every two seconds
+per idle gateway indicate an old peer, a missing revision or a sync failure.
+Active services also report new expiration times before stored deadlines.
+Check restart state, discovery connectivity, incomplete pages and error rates
+before investigating drift. Do not increase the authorization lifetime.
+
+The API migration adds snapshot revision columns and one shared freshness
+row per cluster. The database trigger invalidates an old revision even when
+an older API replica changes the policy during a rollout. Deploy through
+the regular bundle. Check that both endpoints and existing streams stop
+by their deadlines when authorization fails. For rollback, restore the
+previous compatible controller and API before reverting the additive
+migration. Older peers continue to use full reports.
+
 ## Availability and sizing
 
 One active controller serves authorization for each instance. Restarting the
@@ -358,3 +482,41 @@ Stop expansion if sustained CPU or memory exceeds requests for five minutes,
 or if errors, throttling, eviction or unexpected denials occur. Measure an
 authenticated workload and long-lived sockets at the intended concurrency
 before increasing that cap. See the IBM 107 investigation for sampled costs.
+
+## Verification from the application Gateway
+
+Follow [the qualification procedure](verifier-qualification.md) and the
+GitOps apps-verifier runbook. Treat the pod-stream grants described above
+as transitional during the staged migration. The final mode retains the
+EndpointSlice controls and removes both port-forward grants.
+
+The application Gateway has one verifier per Envoy replica. It uses the
+controller image with the apps-verifier command. Application traffic never
+enters this process. Port 9444 is private to authorized controllers. The
+only Envoy requests are fixed loopback reads of the four required resources.
+A separate read-only apps-inventory process on port 9445 authenticates
+the requesting replica, confirms live pod identities, source addresses,
+namespace labels, sandbox ownership and the existing narrow network policy.
+It derives the listener address from pod status. The verifier cannot call
+the Kubernetes API. Both processes require separate cert-manager identities,
+and the supervisor keeps its own per-gateway root.
+
+The controller reads HYPERSHELL_APPS_VERIFIER_MODE. Absence selects the
+existing transport during migration. In shadow, compare each replica and
+each listener while leaving the original evidence authoritative. Investigate
+any verifier_reload_error, envoy_shadow_error, listener_shadow_error,
+listener_shadow_invalid or mismatch before continuing. A successful reload
+logs the public certificate serial. In enforce, rejected evidence denies
+access and there is no fallback. Before removing old permissions, verify no
+old controller pods remain. After removal, rollback requires a compatible
+verifier and controller pair. Do not restore the port-forward permissions as
+an automatic recovery action.
+
+The two TLS hops use fresh connections with a five-second limit. Every
+request carries a fresh challenge. Both ends require TLS 1.3 and reject
+any negotiated group other than X25519MLKEM768. For planned issuer changes,
+mount the new public CA alongside the current CA in overlap.pem before
+renewing either peer. Wait for every projected volume to update and for
+successful authenticated observations after the 30-second reload window.
+Remove old trust only after all peers have switched. Never publish private
+keys, raw configuration or bearer tokens as evidence.

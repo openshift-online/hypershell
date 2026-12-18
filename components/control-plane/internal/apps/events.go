@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+
 	"sync/atomic"
 	"time"
 
@@ -18,6 +20,12 @@ import (
 // consumer is busy; an event during a pass guarantees one subsequent pass.
 type gatewayEvents struct {
 	routes, manage, drift, supervisors chan struct{}
+	// inventory wakes the change detector. refresh requires a full snapshot.
+	inventory, refresh chan struct{}
+	// Immutable after publication. A new pointer fences late batch replies.
+	// Guarded by controller.mu.
+	lease      *pb.ServiceLease
+	generation int64
 	// Observed resources or an attempted apply require a live cleanup pass.
 	owned atomic.Bool
 	// Protected by controller.mu. A matching generation
@@ -39,14 +47,25 @@ func (c *controller) events(name string) *gatewayEvents {
 		c.pending = map[string]*gatewayEvents{}
 	}
 	if c.pending[name] == nil {
-		c.pending[name] = &gatewayEvents{routes: make(chan struct{}, 1), manage: make(chan struct{}, 1), drift: make(chan struct{}, 1), supervisors: make(chan struct{}, 1)}
+		c.pending[name] = &gatewayEvents{
+			routes: make(chan struct{}, 1), manage: make(chan struct{}, 1),
+			drift: make(chan struct{}, 1), supervisors: make(chan struct{}, 1),
+			inventory: make(chan struct{}, 1), refresh: make(chan struct{}, 1),
+		}
 	}
 	return c.pending[name]
+}
+
+func (c *controller) inventoryChangedLocked(name string) {
+	if ev := c.pending[name]; ev != nil {
+		notify(ev.inventory)
+	}
 }
 
 func (c *controller) signalLocked(name string) {
 	if ev := c.pending[name]; ev != nil {
 		notify(ev.manage)
+		notify(ev.inventory)
 		notify(ev.routes)
 	}
 }
@@ -86,6 +105,7 @@ func (c *controller) drift(ctx context.Context) {
 		c.mu.RUnlock()
 		for _, e := range events {
 			notify(e.drift)
+			notify(e.refresh)
 			notify(e.routes)
 			notify(e.supervisors)
 			select {
@@ -161,6 +181,22 @@ func (c *controller) watchResources(ctx context.Context, in *ingress) error {
 }
 
 func (c *controller) observed(in *ingress, gvr schema.GroupVersionResource, m *meta.PartialObjectMetadata) {
+	// Pod metadata updates also cover a container restart under the same UID.
+	// Recheck the listener without discarding a still-valid result on an
+	// annotation-only change. Authorization independently compares the live
+	// supervisor container ID on each request.
+	if gvr.Resource == "pods" && m.UID != "" && c.verificationMode() == "enforce" && workspaceOwner(m.Namespace) != "" {
+		c.mu.Lock()
+		for _, check := range c.listenerChecks {
+			if check.podUID == m.UID {
+				check.at = time.Time{}
+				if e := c.pending[check.gateway]; e != nil {
+					notify(e.routes)
+				}
+			}
+		}
+		c.mu.Unlock()
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	name := m.Namespace

@@ -168,6 +168,12 @@ func runProbe() {
 }
 
 func main() {
+	if runAppsVerifier() {
+		return
+	}
+	if runAppsInventory() {
+		return
+	}
 	installLogging()
 
 	// Subcommand dispatch (OBS-PRB-10): `hypershell-controller probe` runs ONLY
@@ -475,8 +481,9 @@ func main() {
 				ServiceAccounts: &psaidentity.ServiceAccounts{
 					Kube: clientset, Metadata: metadataClient, Namespace: cfg.PlatformServiceAccountNamespace,
 				},
-				Keycloak:       identityKeycloak,
-				ExpectedIssuer: cfg.OIDCIssuer,
+				Keycloak:                   identityKeycloak,
+				ExpectedIssuer:             cfg.OIDCIssuer,
+				AccessTokenLifespanSeconds: cfg.PlatformServiceAccountAccessTokenLifespanSeconds,
 			}
 			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedIdentity(identity))
 			// The namespace self-check (#1294 Decision 24) runs at the start of
@@ -507,7 +514,8 @@ func main() {
 			})
 			slog.InfoContext(ctx, "Platform service-account identity reconciler enabled (leader only)",
 				"namespace", cfg.PlatformServiceAccountNamespace, "lease", psaidentity.LeaseName,
-				"resync_interval", cfg.PlatformServiceAccountResyncInterval)
+				"resync_interval", cfg.PlatformServiceAccountResyncInterval,
+				"access_token_lifespan_seconds", cfg.PlatformServiceAccountAccessTokenLifespanSeconds)
 		} else if serviceAccountProvider != nil && cfg.PlatformServiceAccountNamespace == "" {
 			// Only a control plane that holds the Keycloak administrator
 			// credential reports NotConfigured; the reporter never replaces a

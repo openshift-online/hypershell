@@ -96,6 +96,7 @@ const gatewaySortFields = {
   cluster: "cluster_id",
   created: "created_at",
   endpoint: "route_address",
+  exposedServices: "exposed_service_count",
   name: "name",
   owner: "created_by",
   status: "status",

@@ -190,6 +190,9 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 	defer c.mu.Unlock()
 	if c.managed {
 		h := c.healthLocked(g.Name)
+		if h.disconnected || c.connected[g.Name] != c.enabled[g.Name] {
+			c.inventoryChangedLocked(g.Name)
+		}
 		h.disconnected, h.last = false, time.Now()
 		c.connected[g.Name] = c.enabled[g.Name]
 		if !c.enabled[g.Name] {
@@ -207,6 +210,7 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 	}
 	if e := c.pending[g.Name]; e != nil && live(c.views[g.Name]) != live(next) {
 		notify(e.manage)
+		notify(e.inventory)
 	}
 	c.views[g.Name] = next
 	c.reindexLocked(time.Now())
@@ -266,8 +270,12 @@ func (c *controller) reindexLocked(now time.Time) {
 		}
 	}
 	for host, r := range index {
-		if c.index[host].Generation != r.Generation {
+		if old := c.index[host]; old.Generation != r.Generation {
 			c.signalLocked(r.Gateway.Name)
+		} else if !old.Until.Equal(r.Until) {
+			// A late renewal can arrive after the advertised refresh deadline.
+			// This only wakes the in-memory diff, never Kubernetes reconciliation.
+			c.inventoryChangedLocked(r.Gateway.Name)
 		}
 	}
 	c.index = index
@@ -294,7 +302,14 @@ func (c *controller) lookup(host string) (route, bool, bool) {
 
 func (c *controller) watch(ctx context.Context, g Gateway) error {
 	if c.managed {
-		defer func() { c.mu.Lock(); c.connected[g.Name] = false; c.mu.Unlock() }()
+		defer func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.connected[g.Name] {
+				c.connected[g.Name] = false
+				c.inventoryChangedLocked(g.Name)
+			}
+		}()
 	}
 	return rotateDiscovery(ctx, func(ctx context.Context, send func(*pb.ServiceRouteSnapshot) error) error {
 		return c.readDiscovery(ctx, g, send)
@@ -483,6 +498,15 @@ func (c *controller) currentSupervisor(ctx context.Context, r route) bool {
 	p := c.livePod(ctx, r.Gateway.Namespace, r.PodName)
 	if p == nil || p.Status.PodIP != r.IP {
 		return false
+	}
+	if c.verificationMode() == "enforce" {
+		c.mu.RLock()
+		proof := c.listenerChecks[c.listenerKey(r)]
+		current := proof != nil && proof.state.serves() && proof.containerID != "" && proof.containerID == workload(p, "supervisor").ContainerID
+		c.mu.RUnlock()
+		if !current {
+			return false
+		}
 	}
 	owner, ok := identifySupervisor(p, r.Gateway)
 	return ok && owner.listener && owner.id == r.SandboxID && owner.name == r.Sandbox && owner.version == r.PodUID
