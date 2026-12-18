@@ -125,7 +125,7 @@ func launch(t *testing.T, s target, token string) evidence {
 	// is canceled before cleanup, so give the fixture its own hard deadline.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 75*time.Second)
 	t.Cleanup(cancel)
-	argv := []string{"python3", "-I", "-c", script, strconv.Itoa(s.port)}
+	argv := []string{"python3", "-IS", "-c", script, strconv.Itoa(s.port)}
 	if s.host != "" {
 		argv = append(argv, "managed")
 		argv = append([]string{"openshell", "sandbox", "exec", "-g", s.gateway, "--workspace", s.workspace, "--no-login-shell", "--timeout", "70", "-n", s.sandbox, "--"}, argv...)
