@@ -19,6 +19,7 @@ import {
 const gatewaySortFields: readonly GatewaySortField[] = [
   "name",
   "activeSandboxes",
+  "exposedServices",
   "status",
   "version",
   "cluster",

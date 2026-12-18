@@ -4,6 +4,7 @@ import type {
   GatewayUiNavigation,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
+  defaultGatewayListRequest,
   GatewayOperationError,
   GatewaysPage,
   GatewayUiProvider,
@@ -190,6 +191,33 @@ export const Denied: Story = {
         navigation={navigation}
       >
         <GatewaysPage onRefresh={() => undefined} />
+      </GatewayUiProvider>
+    </IntlProvider>
+  ),
+};
+
+// Sorted by Services, most first: the API returns the page in count order, the
+// header shows the sort, and the gateway whose count is not available comes
+// last (WEB-GLIS-02.12, WEB-GLIS-02.15).
+export const SortedByServices: Story = {
+  name: "Sorted by Services",
+  render: () => (
+    <IntlProvider locale="en">
+      <GatewayUiProvider
+        currentUser={{ isPlatformAdmin: true }}
+        gateways={gatewayOperations}
+        navigation={navigation}
+      >
+        <GatewaysPage
+          collectionState={{
+            ...defaultGatewayListRequest,
+            sortDirection: "desc",
+            sortField: "exposedServices",
+          }}
+          gateways={gateways}
+          onCollectionStateChange={() => undefined}
+          onRefresh={() => undefined}
+        />
       </GatewayUiProvider>
     </IntlProvider>
   ),
