@@ -16,6 +16,12 @@ import (
 // A heartbeat never changes a service's expiry or authorizes an access change.
 const inventorySeen = `GREATEST(s.seen, (SELECT (l.pulses ->> g.id)::timestamptz FROM gateway_service_leases l WHERE l.cluster_id = g.cluster_id))`
 
+// inventorySeenFor is inventorySeen for the gateways row alias g and the
+// gateway_services row alias s.
+func inventorySeenFor(g, s string) string {
+	return "GREATEST(" + s + ".seen, (SELECT (l.pulses ->> " + g + ".id)::timestamptz FROM gateway_service_leases l WHERE l.cluster_id = " + g + ".cluster_id))"
+}
+
 const currentInventory = `gateway_id = ? AND connected AND EXISTS (SELECT 1 FROM gateways g
  WHERE g.id = gateway_services.gateway_id AND g.deleted_at IS NULL AND g.workspace_mode = 'managed'
  AND g.service_discovery_enabled IS NOT FALSE AND GREATEST(gateway_services.seen,

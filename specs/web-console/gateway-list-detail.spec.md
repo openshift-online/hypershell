@@ -158,7 +158,12 @@ When no row on the current page grants service management or reports a
 service count, omit the Services column. This includes older API versions
 and deployments where no cluster has opted in. Keep the existing table
 order and accessible column headers. The Services tab requires the server
-capability even for a gateway owner.
+capability even for a gateway owner. While the list is sorted by **Services**,
+the console SHALL show the Services column on every page, even a page where
+no row grants service management or reports a count; each such row then shows
+**Not available**. The active sort column and its direction therefore stay
+visible and operable on every page of the sorted result
+(`patterns/patterns/collection-table.md`, keep sort state perceivable).
 
 When the API omits a gateway's `exposed_service_count`, the **Services** cell
 SHALL show the localized **Not available** value. This is a named value with a
@@ -171,6 +176,43 @@ OSG-SBX-05, because that count is never hidden by authorization. (Source:
 issue #1435, "What the user should be able to do", item 8, reconciled with the
 missing-value table in `patterns/foundations/content-and-data.md`.)
 
+The **Services** column SHALL be sortable, so a user can find the gateways with
+the most exposed services or the gateways with none. Sorting by **Services**
+SHALL order the gateways on the server by the same `exposed_service_count` that
+the list response carries for the caller, through the list `orderBy` values
+`exposed_service_count asc` and `exposed_service_count desc`
+(`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16). The API SHALL order
+the complete searched and filtered collection numerically before pagination,
+so each page is part of one ordered result. Gateways whose count the API omits
+for the caller, shown as **Not available**, SHALL come after every gateway with
+a count, in both directions. Gateways with equal counts, and the gateways
+without a count, SHALL be ordered by gateway identifier ascending, in both
+directions. For example, gateways with the counts 10, 0, 2 and no count sort
+ascending as 0, 2, 10, **Not available**, and descending as 10, 2, 0,
+**Not available**. The console SHALL NOT sort the rows of a page itself or
+sort by the displayed text. The column stays read-only: sorting changes only
+the order of the rows.
+
+The **Services** header SHALL use the same sortable column header as the other
+sortable gateway list columns (`patterns/patterns/collection-table.md`): a
+user can operate it with the keyboard, it shows the sort direction only while
+it is the active sort, and it exposes the active sort state and direction to
+assistive technology. Sorting by **Services** SHALL follow the existing list
+behavior for search, the ownership filter, pagination and URL state
+(WEB-GLIS-06). It SHALL add no request beyond the gateway list request for the
+page: no service collection request per row and no polling. The default sort
+stays **Created** descending.
+
+When the gateway list request for a **Services** sort fails because the API
+does not accept the `exposed_service_count` order, for example an older API
+that returns `400`, the console SHALL show the existing recoverable error state
+of the gateway list (WEB-GLIS-30, `patterns/error-recovery.md`). It SHALL keep
+the `sort=exposedServices` URL state, SHALL NOT fall back to another sort or
+sort the rows itself, and SHALL add no special fallback for this case.
+(Source: spec review of issue #1530, Resolved gaps, from WEB-GLIS-30 and
+`patterns/error-recovery.md`, which the gateway list already uses for a failed
+list request.)
+
 #### Scenario: WEB-GLIS-02.07 -- Count services on each gateway
 
 - GIVEN a gateway list page with a service-management capability or a reported service count
@@ -179,7 +221,7 @@ missing-value table in `patterns/foundations/content-and-data.md`.)
 - AND a gateway whose fresh inventory is empty, or whose exposure is disabled, SHALL show `0`
 - AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized **Not available** value, not `0`, **Unknown** or a bare hyphen
 - AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
-- AND the column SHALL be read-only, not sortable, placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
+- AND the column SHALL be read-only, sortable (WEB-GLIS-02.12), placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
 - AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-33) for the same inventory
 
 #### Scenario: WEB-GLIS-02.08 -- Created shows the local date and time to the second with the time zone
@@ -214,6 +256,62 @@ missing-value table in `patterns/foundations/content-and-data.md`.)
 - WHEN the user sorts the **Created** column descending
 - THEN the gateway list request SHALL send `orderBy` `created_at desc`
 - AND the rows SHALL appear in the order `gw-late`, `gw-next`, `gw-early`
+
+#### Scenario: WEB-GLIS-02.12 -- Services sort orders counts numerically with Not available last
+
+- GIVEN a user who manages gateways `gw-ten`, `gw-zero` and `gw-two`, whose `exposed_service_count` values are 10, 0 and 2
+- AND the API omits the count of gateway `gw-none`
+- WHEN the user sorts the **Services** column ascending
+- THEN the gateway list request SHALL send `orderBy` `exposed_service_count asc`
+- AND the rows SHALL appear in the order `gw-zero`, `gw-two`, `gw-ten`, `gw-none`
+- AND the **Services** cells SHALL show `0`, `2`, `10` and **Not available**
+- WHEN the user sorts the **Services** column descending
+- THEN the gateway list request SHALL send `orderBy` `exposed_service_count desc`
+- AND the rows SHALL appear in the order `gw-ten`, `gw-two`, `gw-zero`, `gw-none`
+- AND the console SHALL NOT request a service collection for any row
+
+#### Scenario: WEB-GLIS-02.13 -- Equal counts keep one order across pages
+
+- GIVEN 25 gateways that all have an `exposed_service_count` of 3 and a page size of 20
+- WHEN the user sorts the **Services** column ascending and opens page 1 and then page 2
+- THEN page 1 SHALL show the first 20 gateways by gateway identifier ascending
+- AND page 2 SHALL show the remaining 5 gateways by gateway identifier ascending
+- AND no gateway SHALL appear on both pages or on neither page
+- AND sorting descending SHALL keep the same gateway identifier order among the equal counts
+
+#### Scenario: WEB-GLIS-02.14 -- Hidden counts sort as Not available
+
+- GIVEN a platform administrator who owns gateway `gw-own` with an `exposed_service_count` of 4
+- AND the administrator has no gateway role on gateways `gw-a` and `gw-b`, which have 9 and 0 exposed services
+- WHEN the administrator sorts the **Services** column descending
+- THEN the rows SHALL appear in the order `gw-own`, `gw-a`, `gw-b`
+- AND `gw-a` and `gw-b` SHALL show **Not available** and SHALL be ordered by gateway identifier, not by their hidden counts
+
+#### Scenario: WEB-GLIS-02.15 -- The Services header is an accessible sort control
+
+- GIVEN the gateway list shows the **Services** column
+- WHEN a keyboard user moves focus to the **Services** header and activates it
+- THEN the list SHALL sort by **Services**
+- AND the header SHALL show the sort direction and expose the active sort state and direction to assistive technology
+- AND activating the header again SHALL reverse the direction
+- AND the previously sorted column SHALL no longer show a sort direction
+
+#### Scenario: WEB-GLIS-02.16 -- The Services column stays while it is the sort
+
+- GIVEN the gateway list is sorted by **Services** descending
+- AND the last page contains only gateways for which the caller has no service-management capability and the API omits the count
+- WHEN the user opens the last page
+- THEN the page SHALL still show the **Services** column as the active sort column
+- AND each row SHALL show **Not available** in the **Services** cell
+
+#### Scenario: WEB-GLIS-02.17 -- An API that rejects the Services sort shows the recoverable error
+
+- GIVEN the gateway list URL holds `sort=exposedServices`
+- AND the API rejects the gateway list request with `orderBy` `exposed_service_count desc` with `400`
+- WHEN the gateway list page renders
+- THEN the page heading and the **Provision gateway** action SHALL be visible
+- AND an inline danger alert titled "Couldn't load gateways" SHALL take the place of the table, with an enabled **Retry** action (WEB-GLIS-30)
+- AND the console SHALL NOT request the gateway list with another sort
 
 ---
 
@@ -306,7 +404,7 @@ The gateway list SHALL read and write these parameters through the shared URL-st
 | --- | --- | --- |
 | `q` | Text of at most 32 characters | Empty |
 | `owner` | `mine` (the "Show only my gateways" filter, WEB-UIEX-07) | All accessible gateways |
-| `sort` | `name`, `activeSandboxes`, `status`, `version` (WEB-VER-01), `cluster`, `endpoint`, `created`, and `owner` (Created by, WEB-ARCH-02; the Created by column shows only for a platform admin) | `created` |
+| `sort` | `name`, `activeSandboxes`, `exposedServices` (Services, WEB-GLIS-02), `status`, `version` (WEB-VER-01), `cluster`, `endpoint`, `created`, and `owner` (Created by, WEB-ARCH-02; the Created by column shows only for a platform admin) | `created` |
 | `direction` | `asc`, `desc` | `desc` |
 | `page` | Integer from 1 to 999999999 | `1` |
 | `size` | `10`, `20`, `50`, `100` | `20` |
@@ -346,6 +444,15 @@ The console SHALL use the dashboard-style subtle **Last refreshed** indicator ra
 - THEN the console SHALL request the gateway list with no search and show an empty search input
 - AND a `q` of 32 characters SHALL be kept
 - AND the gateway list request for a `q` of 32 escaped or multi-byte characters SHALL have a URL shorter than 2 KiB
+
+#### Scenario: WEB-GLIS-06.05 -- A Services sort survives reload and sharing
+
+- GIVEN a user searches `team`, sorts by **Services** descending, and opens page 2
+- WHEN the user reloads the page or opens the URL in another browser session
+- THEN the URL SHALL contain `q=team`, `sort=exposedServices`, `direction=desc`, and `page=2`
+- AND the gateway list request SHALL send the search, `orderBy` `exposed_service_count desc`, and page 2
+- AND the **Services** header SHALL show the descending sort direction
+- AND a URL with `sort=exposedServices` and no `direction` SHALL apply the default direction, descending
 
 ---
 
@@ -1206,6 +1313,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 
 - Application shell navigation rendering and active state
 - Gateway list table column order, sorting, pagination, and state persistence
+- The **Services** sort of WEB-GLIS-02: both directions, multi-digit counts, equal counts across pages, unavailable and permission-hidden counts last, the column kept while it is the sort, URL restoration, the recoverable error when the API rejects the sort, and the keyboard operation and assistive-technology sort state of the header
 - Cluster type display and data derivation
 - Copy actions for gateway endpoint and CLI connection command
 - Gateway detail tab structure and default tab
