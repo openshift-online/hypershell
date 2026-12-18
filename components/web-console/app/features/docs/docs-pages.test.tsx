@@ -501,6 +501,7 @@ describe("docs pages", () => {
       expect(text, name).toContain(name);
     }
     expect(text).toContain("joins them with a semicolon and a space (; )");
+    expect(text).toContain("/oauth2 and every path under /oauth2/");
     expect(text).toContain(
       "Browser WebSocket APIs cannot set an arbitrary Authorization header.",
     );
