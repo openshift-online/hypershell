@@ -36,6 +36,7 @@ import {
   type OpenShellGatewayServiceAccountRecord,
   type OpenShellGatewayServiceAccountRole,
 } from "../application/gateway-types";
+import type { DefaultWorkspaceHandoff } from "../access/default-workspace-observation";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
 import { formatDateTime } from "../shared/date-format";
@@ -155,12 +156,23 @@ export function ServiceAccountCreateDialog({
   gatewayId,
   isOpen,
   onClose,
+  onMembershipFollow,
   registerLeaveGuard,
 }: {
   capabilities: OpenShellGatewayServiceAccountCapabilities;
   gatewayId: string;
   isOpen: boolean;
-  onClose: () => void;
+  /**
+   * Called when the dialog closes. After a creation, `handoff` carries the
+   * default-workspace membership state that the setup result last showed, so
+   * the tab does not report the same outcome again (WEB-GLIS-18).
+   */
+  onClose: (handoff?: DefaultWorkspaceHandoff) => void;
+  /**
+   * Called with the created account's ID before the list refreshes, so the
+   * tab holds back its membership toast while this dialog reports it.
+   */
+  onMembershipFollow?: (accountId: string) => void;
   registerLeaveGuard?: (guard: ServiceAccountLeaveGuard | null) => void;
 }) {
   const intl = useIntl();
@@ -267,6 +279,7 @@ export function ServiceAccountCreateDialog({
       // The mutation resolves with void. The one-time secret therefore never
       // becomes TanStack mutation data; it exists only in this mounted view.
       setHandoff(result);
+      onMembershipFollow?.(result.serviceAccount.id);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -335,6 +348,9 @@ export function ServiceAccountCreateDialog({
   }, [registerLeaveGuard, leaveGuard]);
 
   const clearAndClose = () => {
+    const shownAccount = handoff
+      ? (createdAccount ?? handoff.serviceAccount)
+      : undefined;
     setHandoff(undefined);
     setIsAcknowledged(false);
     setIsConfirmingLoss(false);
@@ -342,7 +358,17 @@ export function ServiceAccountCreateDialog({
     setIsRoleOpen(false);
     creation.reset();
     setSkippedDefaultWorkspace(false);
-    onClose();
+    onClose(
+      shownAccount
+        ? {
+            key: shownAccount.id,
+            state:
+              shownAccount.role === "openshell-user"
+                ? shownAccount.defaultWorkspace
+                : undefined,
+          }
+        : undefined,
+    );
   };
   const requestClose = () => {
     if (handoff && !isAcknowledged) {
