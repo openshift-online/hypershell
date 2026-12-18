@@ -371,8 +371,6 @@ type inventoryRecord struct {
 	CutoverReason             *string
 	GatewayObservedGeneration int64
 	DeployedBundle            *string
-	// Live is the number of unexpired services, set only by serviceCounts.
-	Live int64
 }
 
 func (rec inventoryRecord) gateway() Gateway {
@@ -635,40 +633,39 @@ var (
 	errInventoryUnavailable = errors.New("inventory unavailable")
 )
 
-// serviceCounts fetches counts only for the authorized gateways on one list
-// page, in one query. A missing or stale row is unknown, not zero.
-func (s inventoryStore) serviceCounts(ctx context.Context, page []Gateway, allowed func(string) bool) map[string]int32 {
+// serviceCounts fetches counts only for the gateways on one list page whose
+// count the scope allows, in one query. The count is computed in the data
+// store with the same SQL as the exposed_service_count list order, so the
+// order and the counts of one request agree (OSG-SVCX-16, STD-API-03). A
+// missing or stale inventory is unknown, not zero.
+func (s inventoryStore) serviceCounts(ctx context.Context, page []Gateway, scope serviceCountScope) map[string]int32 {
 	if s.factory == nil {
 		return nil
 	}
 	var ids []string
 	for i := range page {
-		if page[i].supportsServices() && allowed(page[i].ID) {
+		if scope.allowed(page[i].ID) {
 			ids = append(ids, page[i].ID)
 		}
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	// The live services are counted in the data store, with the same
-	// conditions as the collection (STD-API-03).
-	var rows []inventoryRecord
-	countSQL := "SELECT " + inventorySelect + ", (SELECT count(*) FROM jsonb_array_elements(" + jsonArray("s.items") + ") AS live(item) WHERE (live.item->>'expires_unix')::bigint > ?) AS live" +
-		" FROM gateways g JOIN gateway_services s ON g.id = s.gateway_id WHERE g.deleted_at IS NULL AND g.id = ANY(?::text[])"
-	if err := (*s.factory).New(ctx).Raw(countSQL, time.Now().Unix(), pq.Array(ids)).Scan(&rows).Error; err != nil {
+	var rows []struct {
+		ID    string
+		Count *int64
+	}
+	// The query has no bind parameters: countSQL holds only quoted literals.
+	countSQL := "SELECT g.id, " + scope.countSQL("g") + " AS count FROM gateways g WHERE g.deleted_at IS NULL AND g.id IN (" + quotedList(ids) + ")"
+	if err := (*s.factory).New(ctx).Raw(countSQL).Scan(&rows).Error; err != nil {
 		// Counts are optional list data; the list still renders without them.
 		slog.WarnContext(ctx, "Read exposed service counts failed", "error", err)
 		return nil
 	}
 	counts := make(map[string]int32, len(rows))
 	for _, row := range rows {
-		gw := row.gateway()
-		state := gw.exposureState()
-		switch {
-		case state == "disabled":
-			counts[row.ID] = 0
-		case (state == "enabled" || state == exposureLegacyRouting) && row.fresh():
-			counts[row.ID] = int32(row.Live)
+		if row.Count != nil {
+			counts[row.ID] = int32(*row.Count)
 		}
 	}
 	return counts
