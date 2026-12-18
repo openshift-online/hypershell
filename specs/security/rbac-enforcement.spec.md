@@ -2981,7 +2981,8 @@ gateway, and `403` when the caller can read it but not manage services. The
 read-only `can_manage_services` capability on the Gateway representation SHALL
 reflect this check.
 
-The control plane SHALL report service inventory (`SyncServices`), routing
+The control plane SHALL report service inventory (`SyncServices`), renew
+inventory leases (`SyncServiceLeases`), report routing
 records and cutover progress, and receive restart and cutover work, only for
 gateways assigned to its own cluster. The API server SHALL
 reject a report or acknowledgement for any other gateway. The controller SHALL
@@ -3016,6 +3017,8 @@ that identity, discovery credentials or operation IDs to browsers or CLIs.
 - GIVEN a controller authenticated for cluster A
 - WHEN it sends `SyncServices` for a gateway on cluster B
 - THEN the API server SHALL reject the report
+- AND a lease batch naming cluster B SHALL be denied
+- AND a batch scoped to A SHALL never renew or disclose a gateway assigned to B
 
 #### Scenario: SEC-RBAC-40.05 -- Counts follow the same check
 

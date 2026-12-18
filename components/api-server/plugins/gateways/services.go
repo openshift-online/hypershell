@@ -2,6 +2,7 @@ package gateways
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -253,7 +254,11 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 			// access of every staged item is decided again from the
 			// policies stored now, so a revoked public grant is never
 			// written back (OSG-SVCX-14).
-			restagePolicies(staged, policies)
+			// Earlier page replies may contain a decision that has since been
+			// revoked. Never issue a renewable revision for those replies.
+			if stagedPolicyChanged(staged, policies) {
+				return errSnapshotRestart
+			}
 		}
 		data, err := json.Marshal(staged)
 		if err != nil {
@@ -278,6 +283,19 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 			}
 			update["supervisors"] = missing
 			update["restart"] = action
+			var current restart
+			if err := json.Unmarshal([]byte(action), &current); err != nil {
+				return err
+			}
+			update["lease_until"] = nil
+			if !current.pending() {
+				nonce := rand.Text()
+				update["lease_nonce"] = nonce
+				reply.LeaseRevision = leaseRevision(nonce, gw.ServiceExposureGeneration, gw.ServiceDiscoveryEnabled, gw.GatewayServiceRouting)
+				if current.State != "" {
+					update["lease_until"] = time.Unix(current.At, 0).Add(time.Minute)
+				}
+			}
 		} else {
 			// A non-final page leaves the last complete snapshot and its
 			// connected flag in place, so a multi-page upload does not show
@@ -364,7 +382,7 @@ func (rec inventoryRecord) fresh() bool {
 	return rec.Seen != nil && time.Since(*rec.Seen) <= heartbeatTTL && rec.Connected != nil && *rec.Connected
 }
 
-const inventorySelect = "g.id, g.name, g.cluster_id, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, s.seen, s.connected, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
+const inventorySelect = "g.id, g.name, g.cluster_id, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, " + inventorySeen + " AS seen, s.connected, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
 
 func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -554,7 +572,7 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 	var result serviceItem
 	err := conn.Transaction(func(tx *gorm.DB) error {
 		var row snapshot
-		if err := tx.Table("gateway_services").Clauses(clause.Locking{Strength: "UPDATE"}).Where("gateway_id = ? AND connected AND seen > ? AND EXISTS (SELECT 1 FROM gateways WHERE id = ? AND deleted_at IS NULL AND workspace_mode = 'managed' AND service_discovery_enabled IS NOT FALSE)", id, time.Now().Add(-heartbeatTTL), id).Take(&row).Error; err != nil {
+		if err := tx.Table("gateway_services").Clauses(clause.Locking{Strength: "UPDATE"}).Where(currentInventory, id, time.Now().Add(-heartbeatTTL)).Take(&row).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errInventoryUnavailable
 			}
@@ -600,20 +618,14 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 	}
 }
 
-// restagePolicies sets the access of each staged item from the current public
-// grants. Applied stays true only when the public access the controller
-// reported for the item matches the new decision; the reported value is
-// recovered from the staged access and applied flag.
-func restagePolicies(staged []serviceItem, policies map[string]string) {
-	for i, v := range staged {
-		reported := (v.Access == "public") == v.Applied
-		public := policies[v.Host] == v.Version
-		staged[i].Access = "authenticated"
-		if public {
-			staged[i].Access = "public"
+// Earlier page replies must still match the owner's current grants.
+func stagedPolicyChanged(staged []serviceItem, policies map[string]string) bool {
+	for _, v := range staged {
+		if (v.Access == "public") != (policies[v.Host] == v.Version) {
+			return true
 		}
-		staged[i].Applied = reported == public
 	}
+	return false
 }
 
 var (

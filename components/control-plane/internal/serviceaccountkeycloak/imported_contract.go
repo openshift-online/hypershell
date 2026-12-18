@@ -29,9 +29,18 @@ const (
 	// FederatedJWTAuthenticator is the Keycloak federated client authenticator.
 	FederatedJWTAuthenticator = "federated-jwt"
 
-	// ImportedAccessTokenLifespanSeconds is the access.token.lifespan of the
-	// client of every imported account (#1294 Decision 23).
-	ImportedAccessTokenLifespanSeconds = 180
+	// DefaultImportedAccessTokenLifespanSeconds is the default
+	// access.token.lifespan of the client of every imported account
+	// (HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS,
+	// PLAT-PSA-29). Keycloak can compute the iat and exp claims of one token
+	// across a second boundary, so exp - iat can be one second more than the
+	// lifespan; the default keeps such a token within the 180-second cap of the
+	// CI token broker (ci-trust-ext-api.spec.md, PLAT-CITR-24).
+	DefaultImportedAccessTokenLifespanSeconds = 175
+	// MaxImportedAccessTokenLifespanSeconds is the largest accepted
+	// access.token.lifespan of the client of an imported account: the CI token
+	// broker cap (PLAT-CITR-24).
+	MaxImportedAccessTokenLifespanSeconds = 180
 )
 
 var (
@@ -68,6 +77,11 @@ type ImportedClientSpec struct {
 	Enabled bool
 	// ExpectedIssuer is the realm issuer that a verified token must carry.
 	ExpectedIssuer string
+	// AccessTokenLifespanSeconds is the access.token.lifespan of the client,
+	// from 1 to MaxImportedAccessTokenLifespanSeconds inclusive. Zero means
+	// DefaultImportedAccessTokenLifespanSeconds; any other value outside the
+	// range is refused before any Keycloak request (PLAT-PSA-29).
+	AccessTokenLifespanSeconds int
 	// DetachedCleanup lets the delete of a partial client that this call
 	// created outlive a cancelled context (the provisioner path). When it is
 	// false, a cancelled context skips the cleanup and makes no further write:

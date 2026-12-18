@@ -34,7 +34,10 @@ func (c *controller) healthLocked(name string) *discoveryHealth {
 func (c *controller) prepared(name, reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.healthLocked(name).preparation = reason
+	if h := c.healthLocked(name); h.preparation != reason {
+		h.preparation = reason
+		c.inventoryChangedLocked(name)
+	}
 }
 
 func (c *controller) restartPhase(name, phase string, now time.Time) {

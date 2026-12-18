@@ -22,6 +22,7 @@ ServiceAccount.
 | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` | No | None | A DNS-1123 label: the namespace of the account ServiceAccounts. |
 | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` | No | `10m` | A Go duration from `1m` to `1h`, inclusive: the interval of the full pass. |
 | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER` | No | `system:serviceaccount:<HYPERSHELL_NAMESPACE>:hypershell-api-server` | `system:serviceaccount:<namespace>:<name>`: the API server identity that the namespace self-check reviews. Set it only when the API server runs as another ServiceAccount. |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS` | No | `175` | A decimal integer from `1` to `180`, inclusive, with no unit (`175`, not `175s`): the attribute `access.token.lifespan` of the client of every imported account. An empty value is the same as an unset setting. |
 
 - A value that breaks its rule stops the control plane at start, and the error
   names the setting.
@@ -37,6 +38,11 @@ ServiceAccount.
   `IdentityReady` `False` with reason `NotConfigured`.
 - Give the API server the same namespace, because the CI token broker requests
   ServiceAccount tokens there.
+- The CI token broker refuses a token with `exp - iat` of more than 180
+  seconds (PLAT-CITR-24). Keycloak can compute `iat` and `exp` across a second
+  boundary, so a token can live one second more than the client lifespan. Keep
+  the access token lifespan below `180`; the default `175` leaves room for that
+  second. The next full pass writes a changed value to every existing client.
 
 Example patch of the control-plane Deployment on the hub cluster:
 
