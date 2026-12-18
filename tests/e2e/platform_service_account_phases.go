@@ -744,19 +744,27 @@ func (s *E2ESuite) assertPSAUserTierDefaultWorkspace(t *testing.T, p *psaSession
 	s.Assert().Contains([]string{"pending", "ready"}, grant.DefaultWorkspace.Status, "the grant answers before or after the member is added")
 	s.waitDefaultWorkspaceReady(t, s.primary.ID, grant.UserID)
 
+	last := "not listed"
 	err = harness.Poll(ctx, 3*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
 		list, err := s.admin.GatewayAccesses().List(ctx, s.primary.ID, nil)
 		if err != nil {
+			last = fmt.Sprintf("list failed (HTTP status %d)", apiStatus(err))
 			return false, nil
 		}
+		if list.WorkspaceVisibility.Status == "unavailable" {
+			last = "workspace visibility unavailable"
+			return false, nil
+		}
+		last = "not listed"
 		for _, item := range list.Items {
-			if item.UserID == grant.UserID && slices.Contains(item.Workspaces, "default") {
-				return true, nil
+			if item.UserID == grant.UserID {
+				last = "listed without default workspace"
+				return slices.Contains(item.Workspaces, "default"), nil
 			}
 		}
 		return false, nil
 	})
-	s.Require().NoError(err, "the account becomes a member of the primary gateway's default workspace")
+	s.Require().NoErrorf(err, "the account becomes a member of the primary gateway's default workspace (last: %s)", last)
 
 	tok, err := p.gatewayToken(ctx, s.primary.ClientID, "openshell-user")
 	s.Require().NoError(err, "account gateway token for the primary gateway carries openshell-user")

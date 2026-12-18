@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/openshift-online/hypershell/tests/e2e/harness"
@@ -24,7 +25,6 @@ import (
 const (
 	envDiagnosticsDir     = "E2E_DIAGNOSTICS_DIR"
 	envDiagnosticsTimeout = "E2E_DIAGNOSTICS_TIMEOUT"
-	managedNamespaceLabel = "hypershell.redhat.io/managed=true"
 	diagnosticLogLimit    = int64(200)
 )
 
@@ -427,7 +427,16 @@ func (d *failureDiagnostics) writeEvents(ctx context.Context, w io.Writer, names
 }
 
 func (d *failureDiagnostics) managedNamespaces(ctx context.Context, w io.Writer) []string {
-	namespaces, err := d.suite.clients.Kube.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: managedNamespaceLabel})
+	// Match the controller's managed-namespace GC selector. On a shared
+	// cluster a managed label alone would also fetch unrelated workloads'
+	// current and previous logs, exhausting the diagnostic budget.
+	instance := d.platformNamespace(w)
+	if len(validation.IsDNS1123Label(instance)) != 0 {
+		writeDiagnosticf(w, "skip managed namespace diagnostics: invalid platform namespace\n")
+		return nil
+	}
+	selector := "hypershell.redhat.io/managed=true,app.kubernetes.io/managed-by=hypershell-control-plane,hypershell.redhat.io/instance=" + instance
+	namespaces, err := d.suite.clients.Kube.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		writeDiagnosticf(w, "list managed namespaces: %v\n", err)
 		return nil

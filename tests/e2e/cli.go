@@ -252,6 +252,11 @@ func (s *E2ESuite) registerGateway(t *testing.T, ref driver.GatewayRef, endpoint
 		meta.OIDCClientID, token = cred.ClientID, cred.AccessToken
 	}
 	s.registerGatewayCLI(t, meta, token)
+	if !s.usesGatewayServiceAccount() {
+		// Only register the suite owner's handle. Alternate identities and
+		// deliberate invalid-token tests must never acquire owner privileges.
+		s.cliCache.ownerTokens.Store(meta.Name, &ownerTokenExpiry{gateway: ref, issuer: meta.OIDCIssuer, expires: gatewayTokenExpiry(token)})
+	}
 	return meta.Name
 }
 
@@ -293,10 +298,9 @@ func (s *E2ESuite) stageCLIFile(t *testing.T, name string, content []byte) strin
 // cli runs `openshell -g <local> <args...>` with the CLI environment and returns
 // combined output.
 func (s *E2ESuite) cli(t *testing.T, local string, args ...string) (string, error) {
-	// Service-account tokens live about five minutes; renew before every CLI call
-	// (a no-op in identity mode).
+	// Renew before execution. Never replay a CLI operation after a failure.
 	if err := s.renewGatewayCLIToken(t.Context(), local); err != nil {
-		return "", fmt.Errorf("renew gateway service-account token for the CLI: %w", err)
+		return "", fmt.Errorf("renew gateway token for the CLI: %w", err)
 	}
 	// On OpenShift, run the gateway-version-matched CLI image unless an operator
 	// supplied a real path/image override. A generic "openshell" value means the

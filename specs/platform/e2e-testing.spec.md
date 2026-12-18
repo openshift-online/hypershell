@@ -300,6 +300,13 @@ The `E2EInfraDriver` interface SHALL declare the methods in the [Driver Interfac
 
 The exchange is the default (`E2E_GATEWAY_AUTH=identity`) and needs an OIDC client with exchange rights, such as `hypershell-e2e`. A short-mode run that must not hold those rights (an unattended release gate) SHALL set `E2E_GATEWAY_AUTH=service_account`: the same `client_credentials` grant authenticates only the management identity, and per-gateway tokens come from a gateway service account created through the public API, with no token exchange. The OIDC client named by `E2E_OIDC_SA_CLIENT_ID` then needs only the realm roles `gateway:creator` and `hypershell-users`, and token exchange MAY be disabled on it (`standard.token.exchange.enabled=false`). See [Gateway Service-Account Authentication](#requirement-gateway-service-account-authentication).
 
+Before each CLI command, the suite SHALL renew a registered owner's gateway
+token within one minute of expiry using the same identity and gateway client.
+It SHALL NOT replace credentials for alternate identities or replay a CLI
+operation after an authentication failure. For admin OIDC acquisition only,
+the suite MAY retry a token POST once after a transport EOF before receiving
+a response. It SHALL NOT retry an authentication rejection.
+
 The pull-request workflow SHALL set `E2E_OIDC_GRANT=client_credentials`. Kind CI SHALL leave it unset or set `password`.
 
 The suite SHALL call `DeSeedTestUsers` from `TearDownSuite` alongside `RestoreNamespaceGCTiming`, on every exit path (success, failed assertion, or panic), using a cleanup registered so it runs even when `SetupSuite` fails partway. Kind and OpenShift SHALL both no-op. Test-tier principals last for the environment lifetime, as `ephemeral-test-credentials.spec.md` defines.
@@ -745,8 +752,8 @@ The ordering principle is: cheap preconditions that gate everything run first an
 - **P2.2 RBAC enforcement** -- the developer (`openshell-user`) tier MAY create a sandbox but MAY NOT create a gateway, and the platform-admin tier has the elevated permissions the developer is denied including gateway delete (see Developer RBAC Enforcement). Each identity owns its own gateway.
 - **P2.3 Gateway deletion + namespace GC** -- long-mode qualification of both GC paths from `openshell-gateway-namespace-gc.spec.md`: delete-driven reap of the gateway's managed namespace, and the periodic `NamespaceGCReconciler` reap + `GarbageCollected` Event for a synthetic orphan namespace seeded during `SetupSuite` (its reaper runs in the background throughout long-mode P1 and P2; an isolated `P2.3` run seeds it on demand; see Gateway Deletion and Namespace GC).
 - **P2.4 ManagedCluster + control-plane lifecycle** -- the co-located control plane registered itself (`ManagedCluster` with non-empty `oidc_subject`, fresh `last_seen_at`), `/registration` idempotency, registrar-role and name-collision rules, gateway create rejecting an unregistered `cluster_id` and an empty `cluster_id` with no placement selector while accepting a late-bound create (placement selector, no `cluster_id`); under `E2E_MULTICLUSTER=1` a second registered cluster is independently targetable; plus rejection of unauthorized/revoked gRPC identities (HYPERSHELL-241). Uses the control-plane `managed-cluster-registrar` client-credentials identity (see ManagedCluster Registration Coverage, Multi-Cluster Fleet Coverage, and Control-Plane gRPC Identity Rejection Coverage).
-- **P2.5 Gateway access management** -- on the primary gateway, the owner lists access and searches the gateway user directory (including a user created during the run), grants the developer and a runtime user the `user` role, and checks each role's capabilities: a gateway `user` cannot grant access, a gateway `admin` can manage access but cannot grant `owner`, and the owner can grant and remove another owner. The developer creates and deletes a sandbox as a workspace user. A `platform:admin` grants and revokes access on a gateway it does not own. The owner finally revokes the developer. Runs only on Kind with the password grant, because it signs in as several secondary users; elsewhere it skips.
-- **P2.6 Gateway service accounts** -- on the primary gateway, create an `openshell-admin` service account with a `client_secret` credential, check the returned credential (grant type, audience, issuer, token endpoint), mint client-credentials tokens and validate their claims, revoke the account and confirm new tokens are refused, then delete it and confirm `GET` returns `404`.
+- **P2.5 Gateway access management** -- on the primary gateway, the owner lists access and searches the gateway user directory (including a user created during the run), grants the developer and a runtime user the `user` role, and checks each role's capabilities: a gateway `user` cannot grant access, a gateway `admin` can manage access but cannot grant `owner`, and the owner can grant and remove another owner. The developer creates and deletes a sandbox as a workspace user. A `platform:admin` grants and revokes access on a gateway it does not own. The owner revokes the developer. P2.5 and P2.6 SHALL revoke the gateway grants of temporary users before deleting their directory identities so the shared gateway retains workspace visibility for P2.13. Runs only on Kind with the password grant, because it signs in as several secondary users; elsewhere it skips.
+- **P2.6 Gateway service accounts** -- on the primary gateway, create an `openshell-admin` service account with a `client_secret` credential, check the returned credential (grant type, audience, issuer, token endpoint), mint client-credentials tokens and validate their claims, revoke the account and confirm new tokens are refused, then delete it and confirm `GET` returns `404`. For account creation and in-place role changes, retry only the pre-write HTTP 409 response for a gateway that is not running and healthy, for at most 90 seconds. An accepted role change SHALL be verified without replaying it.
 - **P2.7 Vault fail-closed** -- runs serially after the P2 wave and P3, because it makes Vault unreachable to the environment's control plane. It corrupts only the environment's own serving-CA copy (named by the control plane's `GATEWAY_VAULT_CA_SECRET`), never the shared `openshell-vault` Secret. A Vault-backed gateway SHALL report the Vault reachability failure on `EnvironmentReady` and SHALL NOT reach `Running`. The step then restores Vault reachability. It skips when the suite has no per-cluster kube context (see `openshell-gateway-credentials.spec.md`).
 - **P2.8 Gateway sharing via `role_bindings`** -- an owner grants and revokes `gateway:viewer` access to a second user on a dedicated gateway through the `role_bindings` API, and non-owner and Keycloak-only-role requests are refused (see `e2e-feature-coverage.spec.md` E2E-COV-02).
 - **P2.9 Kata runtime sandboxes** -- a sandbox honors a configured Kata RuntimeClass, gated on `E2E_QUALIFY_KATA=1` (see `e2e-feature-coverage.spec.md` E2E-COV-03).
@@ -1806,7 +1813,9 @@ the short-mode constraints of E2E-CORE-39 (a single identity holding only
 `gateway:creator` and `hypershell-users`, no `platform:admin`, no Kubernetes context,
 and no mutation of shared enforcement settings), so the step is safe in a live
 promotion environment and runs on each cluster the matrix covers
-(E2E-CORE-30):
+(E2E-CORE-30). Run this check after the lifecycle sandboxes are fully
+deleted to free their capacity. Verify the active sandbox count returns to
+zero after canary cleanup.
 
 1. **Bundle applied.** `GET /gateways/{id}/effective_policies` SHALL list
    `e2e-enforcement-canary` with effective mode Enforced and status `Applied` within
@@ -2750,7 +2759,12 @@ state, platform workload logs, stand-in PostgreSQL and Keycloak logs when those
 workloads exist, Jaeger and web-console OTEL state, platform events, Gateway /
 GRPCRoute / HTTPRoute status, OpenShift Route status on OpenShift, and managed
 gateway namespace workloads, events, current/previous pod logs, and OpenShell
-console state. Route-readiness failures SHALL also retain the last observed
+console state. Detailed managed namespace collection SHALL select only
+namespaces bearing the controller's managed, managed-by and instance labels
+for the driver's platform namespace. If that identity is unavailable or
+invalid, the suite SHALL skip this collection without listing namespaces.
+The all-cluster pod readiness summary remains available.
+Route-readiness failures SHALL also retain the last observed
 GRPCRoute or parent Gateway condition in the assertion error, and suite-level
 route failures SHALL include management API state and controller logs.
 
