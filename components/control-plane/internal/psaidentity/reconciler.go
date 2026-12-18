@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/watchframe"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -360,7 +361,7 @@ func (r *Reconciler) watchLoop(ctx context.Context) {
 }
 
 func (r *Reconciler) watchOnce(ctx context.Context) error {
-	stream, err := r.api.WatchImportedPlatformServiceAccounts(ctx, &pb.WatchImportedPlatformServiceAccountsRequest{})
+	stream, err := r.api.WatchImportedPlatformServiceAccounts(watchframe.OptIn(ctx), &pb.WatchImportedPlatformServiceAccountsRequest{})
 	if err != nil {
 		return fmt.Errorf("open watch: %w", err)
 	}
@@ -375,6 +376,11 @@ func (r *Reconciler) watchOnce(ctx context.Context) error {
 		}
 		if err != nil {
 			return fmt.Errorf("receive watch event: %w", err)
+		}
+		// A heartbeat or an unknown frame changes no desired state, deleted
+		// set, or event sequence, and queues nothing (CTRL-WHB-07, CTRL-WHB-08).
+		if !watchframe.Admit(ctx, r.logger, "ImportedPlatformServiceAccount", event.GetType(), event.GetResourceId()) {
+			continue
 		}
 		r.applyEvent(event)
 	}

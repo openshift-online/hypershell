@@ -50,6 +50,28 @@ skills/
 
 ## Reconciliation State
 
+### Issue #1540 -- opt-in server heartbeats on gRPC watch streams (implemented, PR #1542)
+
+Scoped reconciliation of `platform/watch-stream-heartbeats.spec.md` (CTRL-WHB-01
+to CTRL-WHB-08) and the CTRL-CORE-07 amendment in `platform/control-plane.spec.md`
+(CTRL-CORE-07.04). A quiet but healthy watch stream was torn down by the
+control plane's idle watchdog every idle interval; opted-in streams now carry
+heartbeat frames that reset the watchdog without reaching any handler.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| CTRL-WHB-01 | Present | `api-server/proto/hypershell/v1/common.proto` `EVENT_TYPE_HEARTBEAT = 4`; each handler builds its own response with only `type` set. `pkg/watchheartbeat/handlers_test.go` `TestSpecTableMatchesTypedWatchRPCs` checks that the spec table matches the proto's typed watch RPCs (16; `WatchPlatformPolicySettings` has no `type`) |
+| CTRL-WHB-02 | Present | `pkg/watchheartbeat.Requested` accepts only one `x-hypershell-watch-heartbeat: 1` value; `Wrap` creates no timer without it, so the stream is unchanged. `managedClusters/grpc_heartbeat_integration_test.go` (opted-in vs plain); `rbac/heartbeat_scope_integration_test.go` (cluster scope unchanged, 02.03) |
+| CTRL-WHB-03 | Present | `watchheartbeat.Stream`: a jittered timer (+/-10%, chosen again each period) restarted by every successful `Send`, including replay sends, because each handler sets `stream = hb`; a failed heartbeat send returns the error and ends the stream. Unit tests in `watchheartbeat_test.go` |
+| CTRL-WHB-04 | Present | The heartbeat is a `case <-hb.C()` in the same `select` as `<-sub.Events` in all 16 handlers; the case only sends and logs. `TestEveryTypedWatchHandlerSendsHeartbeatsFromItsLoop` (AST) and `TestBlockedLoopSendsNoHeartbeats` |
+| CTRL-WHB-05 | Present | `watchheartbeat.Configure` in `cmd/hypershell/main.go` `serve` PreRunE: default `2m`, `0` turns heartbeats off, and a negative or invalid value stops startup with an error that names the variable and the value |
+| CTRL-WHB-06 | Present | `control-plane/internal/watchframe.OptIn` appends the entry on all 7 `internal/watcher` watches, both `psaidentity` watches, and `WatchPlatformGatewayPolicies`. `watcher/heartbeat_test.go` `TestWatchStreamsCarryHeartbeatOptIn` (bearer token kept) and the psaidentity and policy tests |
+| CTRL-WHB-07 | Present | Consumers call `heartbeat()` (watchdog reset) and then `watchframe.Admit`, which logs a heartbeat at DEBUG and skips it before any handler, queue, metric (`UpdateGatewayPopulation`), nudge, or desired-state change. Tests: `TestWatchRoleBindingsHeartbeatsKeepQuietStreamOpen`, `TestWatchRoleBindingsSilentStreamStillReconnects` (07.02, 07.05), `TestWatchPoliciesSkipsHeartbeatAndUnknownFrames`, `TestWatchOnceSkipsHeartbeatAndUnknownFrames` |
+| CTRL-WHB-07.05 (resolved gap) | Present | Added to the spec from the spec-review verdict (source CTRL-CORE-07, CTRL-CORE-07.02, CTRL-WHB-02); the idle watchdog is unchanged |
+| CTRL-WHB-08 | Present | `toEventType` no longer maps an unknown value to a create; `Admit` logs WARN with the kind, the numeric type, and the `resource_id`. `TestWatchManagedClustersSkipsUnknownEventType`, `TestWatchGatewaysSkipsUnspecifiedEventType` |
+| CTRL-CORE-07.04 | Present | Covered by the CTRL-WHB-07 evidence |
+| Rollout | Compatible | Opt-in metadata keeps both upgrade orders safe: an old API server ignores the entry, and a new API server sends no heartbeat to an old consumer. `HYPERSHELL_WATCH_HEARTBEAT_INTERVAL` is optional with a default, so no manifest change is needed |
+
 ### Issue #1537 -- configurable access token lifespan of imported PlatformServiceAccount clients (implemented, PR #1541)
 
 Scoped reconciliation of the PLAT-PSA-29 setting
