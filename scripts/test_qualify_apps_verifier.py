@@ -112,6 +112,19 @@ class Qualification(unittest.TestCase):
             with self.assertRaises(check.Failed):
                 verify(events + ["event=" + event])
 
+        # No recovery can override an earlier mismatch or a matched pair
+        # that lacked enforcement. Require all observations to qualify.
+        for line in (
+            'event=envoy_shadow_mismatch replica=envoy1 legacy_only_routes=1 verifier_only_routes=0',
+            '{"event":"envoy_shadow_mismatch","replica":"envoy1","legacy_client":false,"verifier_client":true}',
+            'event=envoy_shadow_match replica=envoy1 client=false routes=2 upstreams=3',
+            'event=envoy_shadow_match replica=envoy1 client=true routes=0 upstreams=3',
+            'event=envoy_shadow_match replica=envoy1 client=true routes=2 upstreams=0',
+            'event=unknown_shadow_event replica=envoy1',
+        ):
+            with self.assertRaises(check.Failed):
+                verify(events + [line] + events)
+
     def test_canary_requires_fixed_target_and_hybrid_http2(self):
         with patch.object(
             check, "execute", return_value=SimpleNamespace(returncode=0, stdout="2 200")

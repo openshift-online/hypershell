@@ -64,6 +64,27 @@ prove uninterrupted streams, successful interactive login, absence of
 API calls, or the precise time a mounted certificate became available.
 Record the following checks separately before declaring qualification.
 
+## Investigate a shadow mismatch
+
+Keep the entire failed window as a failed result. A later match cannot
+clear it. Check the controller and verifier digests, installation namespace,
+application domain and replica identities before a new qualification.
+
+Both paths read the same four resource groups from the local Envoy admin
+API. They read listeners, clusters, routes and active secret names separately.
+A configuration update can occur between reads. The sidecar also checks
+workload identities before and after its inspection.
+
+For each mismatch compare the two client policy results and the counts of
+routes and upstreams found on only one side. Equal totals can hide different
+members. Elapsed milliseconds include transport and identity checks. They do
+not identify a configuration revision or establish which read ran first.
+Check the timing against route and backend changes. A repeated difference
+with no concurrent changes warrants investigation of the installation scope
+and parser versions. A comparison error reports which read failed without
+printing any response. The first successful comparison after a failure
+is logged immediately. Do not attach raw logs or configuration dumps.
+
 ## Separately authorized tests
 
 Obtain explicit approval for each intrusive operation and its rollback
