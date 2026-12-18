@@ -1711,7 +1711,10 @@ describe("AccessPage", () => {
 
       expect(screen.queryAllByRole("progressbar")).toHaveLength(0);
       expect(screen.queryByText(/to the default workspace/u)).toBeNull();
-      expect(screen.getAllByText("All workspaces")).toHaveLength(2);
+      for (const name of ["Olivia Owner", "Amy Admin"]) {
+        expect(within(rowOf(name)).getByText("All workspaces")).toBeTruthy();
+      }
+      expect(within(rowOf("Dana Scully")).getByText("None")).toBeTruthy();
       const calls = mocks.list.mock.calls.length;
       await new Promise((resolve) => setTimeout(resolve, 3_500));
       expect(mocks.list.mock.calls.length).toBe(calls);
