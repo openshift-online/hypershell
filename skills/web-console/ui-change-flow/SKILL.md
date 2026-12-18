@@ -339,18 +339,57 @@ For each trigger, explain what decision was made, why it needs human judgment,
 and what the human should verify. If no trigger applies, explicitly record that
 decision and the reason.
 
-When a trigger applies, the completed code-implementation result includes both:
+When a trigger applies, the completed code-implementation result includes all
+three human-review fields:
 
 ```json
 {
   "human_review_required": true,
-  "human_review_reason": "<trigger and concrete verification request>"
+  "human_review_reason": "Tier 2 layout change: the access table moved into a tab.",
+  "human_review_checklist": {
+    "app": [
+      {
+        "path": "Gateways > a gateway > User access",
+        "verify": "The access table opens in the User access tab and keeps the Grant access button above it"
+      }
+    ],
+    "storybook": [
+      {
+        "story_path": "Production > Gateways > User access",
+        "story_name": "Empty",
+        "verify": "The empty state names the gateway and offers Grant access"
+      }
+    ]
+  }
 }
 ```
 
-Fullsend adds `agent/reviewable-code` and `agent/human-review-required` together
-in one issue label-add request, then adds the human-review gate and the same
-review explanation to the linked PR. Automated code review continues. Mergify
+Fill the checklist for the human reviewer:
+
+- Add one item for each thing that needs human judgment, on every changed page
+  and every new or changed story the trigger covers.
+- `path` is the real navigation path in the running app, using the same clicks
+  as the "How to view this change" comment. For a dialog or other element with
+  no route, include the clicks that open it, for example
+  `Gateways > a gateway > User access > Grant access`.
+- `story_path` and `story_name` are the real Storybook sidebar title path and
+  story name.
+- `verify` states what to check and what the reviewer should see, for example
+  "The Region column shows Not applicable for gateways without a region". Do not
+  just name the page or story.
+- Each value is a single line. Placeholders such as `<page>`, `TBD`, `TODO`,
+  `FIXME`, and generic actions such as "Review the UI" fail validation and stop
+  the transition.
+- Leave out a section that has no items, but include at least one item.
+
+Do not write the heading, start commands, or the label-removal step: Fullsend
+adds them.
+
+Fullsend validates the checklist, then posts it on the linked PR as a separate
+`Human UI review checklist` comment, before any label changes. It adds
+`agent/reviewable-code` and `agent/human-review-required` together in one issue
+label-add request, then adds the human-review gate and the same review
+explanation to the linked PR. A rerun updates the same checklist comment. Automated code review continues. Mergify
 cannot merge the PR while it has `agent/human-review-required`; after human
 review, a person manually removes that label from both the issue and PR.
 Non-UI PRs are not blocked by the absence of UI review labels.
@@ -420,7 +459,7 @@ Rules:
 When implementation and PR evidence are complete, emit the code-implementation
 structured result using `.fullsend/schemas/code-implementation-result.schema.json`.
 For a completed result, include `schema_version`, `phase`, `outcome`,
-`rationale`, `pr_number`, `head_sha`, and, when triggered, the two human-review
+`rationale`, `pr_number`, `head_sha`, and, when triggered, the three human-review
 fields above. Use `blocked` only for a hard external prerequisite failure, not
 for unfinished implementation or validation.
 
@@ -435,7 +474,22 @@ Example completed human-review result:
   "pr_number": 123,
   "head_sha": "0123456",
   "human_review_required": true,
-  "human_review_reason": "Tier 2 layout change; verify the final navigation and empty/error states."
+  "human_review_reason": "Tier 2 layout change; verify the final navigation and empty/error states.",
+  "human_review_checklist": {
+    "app": [
+      {
+        "path": "Gateways > a gateway > User access",
+        "verify": "The User access tab shows the access table, and an error loading it shows the inline danger alert with Retry"
+      }
+    ],
+    "storybook": [
+      {
+        "story_path": "Production > Gateways > User access",
+        "story_name": "Empty",
+        "verify": "The empty state names the gateway and offers Grant access"
+      }
+    ]
+  }
 }
 ```
 

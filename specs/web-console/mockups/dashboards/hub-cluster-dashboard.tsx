@@ -166,7 +166,11 @@ export function HubClusterDashboardPageSurface({
         </Content>
       </PageSection>
       <PageSection data-page-region="body" isFilled variant="secondary">
-        <DashboardNavigation current="Provisioning" showLayoutActions={false} />
+        <DashboardNavigation
+          current="Provisioning"
+          showLayoutActions={false}
+          updatedLabel="Updated 2 minutes ago"
+        />
         <DashboardPurpose>
           Is the hub cluster healthy enough to host HyperShell services and
           provision gateways? Review current utilization, node and pod health,
@@ -246,6 +250,8 @@ export function HubClusterDashboardPageSurface({
             </DashboardWidget>
             <DashboardWidget adminOnly title="Nodes" icon={<ServerIcon />}>
               <DashboardDonut
+                ariaDesc="Node count by readiness"
+                ariaTitle="Node status chart"
                 label="Nodes"
                 value="11 / 12"
                 segments={[
@@ -264,6 +270,8 @@ export function HubClusterDashboardPageSurface({
             </DashboardWidget>
             <DashboardWidget adminOnly title="Pods" icon={<CubesIcon />}>
               <DashboardDonut
+                ariaDesc="Pod count by phase"
+                ariaTitle="Pod status chart"
                 label="Pods"
                 value="184"
                 segments={[

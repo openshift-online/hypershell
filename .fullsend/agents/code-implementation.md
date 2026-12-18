@@ -21,9 +21,16 @@ Write exactly one JSON object to `$FULLSEND_OUTPUT_DIR/agent-result.json`:
   "head_sha": "<40-hex head commit you pushed>",
   "comment": "optional markdown to post on the issue",
   "human_review_required": false,
-  "human_review_reason": "required when human_review_required is true"
+  "human_review_reason": "required when human_review_required is true",
+  "human_review_checklist": {
+    "app": [{ "path": "real navigation path", "verify": "concrete observable check" }],
+    "storybook": [{ "story_path": "real story title path", "story_name": "real story name", "verify": "concrete observable check" }]
+  }
 }
 ```
+
+`human_review_checklist` is required when `human_review_required` is true and
+omitted otherwise; see "Determine human UI review" in ui-change-flow.
 
 Use `completed` when the code is pushed and the PR is ready for code review;
 `pr_number` and `head_sha` are then REQUIRED and MUST identify the PR and the
@@ -199,8 +206,11 @@ completed prerequisite, and verifies the final state.
 
 Set `human_review_required` to `true` only when the work item's process requires
 a human design, pattern, accessibility, or other judgment call. Provide a
-specific `human_review_reason`. The trusted post-script adds
-`agent/human-review-required` and the same review explanation to both the work
-item and its pull request.
+specific `human_review_reason` and a `human_review_checklist` with the exact
+items to verify (see "Determine human UI review" in
+[ui-change-flow](../../skills/web-console/ui-change-flow/SKILL.md)). The trusted
+post-script adds `agent/human-review-required` and the same review explanation
+to both the work item and its pull request, and posts the checklist as a
+dedicated `Human UI review checklist` comment on the pull request.
 Automated code review continues in parallel; Mergify holds the pull request
 until a human manually removes that label from both places.

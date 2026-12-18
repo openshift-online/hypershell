@@ -23,7 +23,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { IntlProvider } from "react-intl";
+import { MemoryRouter } from "react-router";
 import { expect, spyOn, userEvent, within } from "storybook/test";
+import { SandboxServices } from "../sandbox-services/sandbox-services";
 
 const gateway: GatewayRecord = {
   activeSandboxCount: 3,
@@ -691,6 +693,81 @@ function withCiTrusts(
   };
 }
 
+type GatewayDetailStoryTab =
+  | "details"
+  | "connection"
+  | "services"
+  | "user-access"
+  | "service-accounts"
+  | "policies"
+  | "ci-trusts";
+
+/**
+ * The read of the active tab never settles (`loading`) or fails (`error`), so
+ * the tab shows its heading block above the spinner or the load error alert
+ * with Retry (WEB-GLIS-07, WEB-GLIS-25.06).
+ */
+type TabLoadState = "error" | "loading";
+
+function tabRead(state: TabLoadState): Promise<never> {
+  return state === "loading"
+    ? new Promise<never>(() => undefined)
+    : Promise.reject(new GatewayOperationError("unknown"));
+}
+
+function withTabLoadState(
+  operations: GatewayOperations,
+  activeTab: GatewayDetailStoryTab,
+  state: TabLoadState | undefined,
+): GatewayOperations {
+  if (state === undefined) {
+    return operations;
+  }
+  const read = () => tabRead(state);
+  switch (activeTab) {
+    case "user-access":
+      return { ...operations, listGatewayAccess: read };
+    case "service-accounts":
+      return { ...operations, listOpenShellGatewayServiceAccounts: read };
+    case "policies":
+      return { ...operations, getGatewayEffectivePolicies: read };
+    case "ci-trusts":
+      return { ...operations, listCiTrusts: read };
+    default:
+      return operations;
+  }
+}
+
+/**
+ * The Services tab in the state that `GatewayServices` renders while the
+ * service list is loading or after it fails: the heading block stays, with a
+ * plain refresh button in place of the table toolbar refresh, and the
+ * inventory card shows the spinner or the danger alert with Retry.
+ */
+function ServicesTabPreview({ state }: { state: TabLoadState }) {
+  // The heading links to the service authentication article (WEB-GLIS-33),
+  // so the section needs a router.
+  return (
+    <MemoryRouter>
+      <SandboxServices
+        change={() => Promise.resolve({ applied: true })}
+        copy={() => Promise.resolve()}
+        error={state === "error" ? "unavailable" : undefined}
+        isRefreshing={state === "loading"}
+        onStateChange={() => undefined}
+        refresh={() => undefined}
+        state={{
+          page: 1,
+          pageSize: 20,
+          query: "",
+          sortColumnId: "name",
+          sortDirection: "asc",
+        }}
+      />
+    </MemoryRouter>
+  );
+}
+
 const navigation: GatewayUiNavigation = {
   collectionHref: "/gateways",
   createHref: "/gateways/new",
@@ -716,14 +793,9 @@ function GatewayDetailProductionPreview({
   initialPolicyName,
   repositoryLinks,
   serviceAccountDefaultWorkspace,
+  tabLoadState,
 }: {
-  activeTab:
-    | "details"
-    | "connection"
-    | "user-access"
-    | "service-accounts"
-    | "policies"
-    | "ci-trusts";
+  activeTab: GatewayDetailStoryTab;
   /** What the CI trust options of the gateway allow (WEB-CIT-06, WEB-CIT-07). */
   ciTrusts?: CiTrustStoryState;
   createdByServiceAccount?: boolean;
@@ -738,6 +810,8 @@ function GatewayDetailProductionPreview({
    * after its creation answers `pending`.
    */
   serviceAccountDefaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
+  /** The active tab's read never settles or fails (WEB-GLIS-25.06). */
+  tabLoadState?: TabLoadState;
 }) {
   // A fresh client per story keeps one story's policy data out of another.
   const [queryClient] = useState(
@@ -764,16 +838,22 @@ function GatewayDetailProductionPreview({
       defaultWorkspace === undefined
         ? base
         : withDanaGrant(base, defaultWorkspace);
-    return serviceAccountDefaultWorkspace === undefined
-      ? granted
-      : withReleaseBot(granted, serviceAccountDefaultWorkspace);
+    const created =
+      serviceAccountDefaultWorkspace === undefined
+        ? granted
+        : withReleaseBot(granted, serviceAccountDefaultWorkspace);
+    return withTabLoadState(created, activeTab, tabLoadState);
   }, [
+    activeTab,
     ciTrusts,
     defaultWorkspace,
     globalMode,
     repositoryLinks,
     serviceAccountDefaultWorkspace,
+    tabLoadState,
   ]);
+  // Only the Services tab stories show the Services tab, in its load state.
+  const servicesLoadState = activeTab === "services" ? tabLoadState : undefined;
   return (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
@@ -785,12 +865,19 @@ function GatewayDetailProductionPreview({
           <GatewayPage
             activeTab={activeTab}
             gateway={
-              createdByServiceAccount
-                ? { ...gateway, ...serviceAccountCreator }
-                : gateway
+              servicesLoadState
+                ? { ...gateway, canManageServices: true }
+                : createdByServiceAccount
+                  ? { ...gateway, ...serviceAccountCreator }
+                  : gateway
             }
             gatewayId={gateway.id}
             initialPolicyName={initialPolicyName}
+            services={
+              servicesLoadState ? (
+                <ServicesTabPreview state={servicesLoadState} />
+              ) : undefined
+            }
           />
         </GatewayUiProvider>
       </QueryClientProvider>
@@ -820,6 +907,31 @@ export const Connection: Story = {
 
 export const UserAccess: Story = {
   args: { activeTab: "user-access" },
+};
+
+export const UserAccessSelfRoleChange: Story = {
+  args: { activeTab: "user-access" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: "Change gateway role: Ada Lovelace",
+      }),
+    );
+    await userEvent.click(await body.findByRole("option", { name: /Admin/u }));
+    const dialog = await body.findByRole("dialog", {
+      name: "Change your own gateway role?",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Change my gateway role",
+    });
+    await expect(confirm.className).toContain("pf-m-primary");
+    await expect(confirm.className).not.toContain("pf-m-danger");
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).toBeNull();
+  },
 };
 
 /**
@@ -1100,11 +1212,13 @@ export const GrantAccessDefaultWorkspaceFailed: Story = {
 async function createReleaseBot({ canvasElement }: PlayContext) {
   const canvas = within(canvasElement);
   const body = within(canvasElement.ownerDocument.body);
-  await userEvent.click(
-    await canvas.findByRole("button", {
-      name: "Create gateway service account",
-    }),
-  );
+  const [createButton] = await canvas.findAllByRole("button", {
+    name: "Create gateway service account",
+  });
+  if (!createButton) {
+    throw new Error("Create gateway service account button was not found");
+  }
+  await userEvent.click(createButton);
   const dialog = within(
     await body.findByRole("dialog", {
       name: "Create gateway service account",
@@ -1134,6 +1248,28 @@ export const ServiceAccountDefaultWorkspacePending: Story = {
         "Service account created. Adding it to the default workspace... The default workspace is shared with other gateway users.",
       ),
     ).toBeVisible();
+  },
+};
+
+export const ServiceAccountSecretLeave: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "ready",
+  },
+  name: "Service account secret leave confirmation",
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await userEvent.click(setup.getByRole("button", { name: "Close" }));
+    const body = within(context.canvasElement.ownerDocument.body);
+    const dialog = await body.findByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
+    await expect(
+      within(dialog).getByRole("button", { name: "Leave setup" }).className,
+    ).toContain("pf-m-danger");
   },
 };
 
@@ -1229,7 +1365,9 @@ export const RemoveServiceAccountAccess: Story = {
       await canvas.findByRole("button", { name: "Remove access: fleet-bot" }),
     );
     await expect(
-      await body.findByRole("dialog", { name: "Remove access for fleet-bot?" }),
+      await body.findByRole("dialog", {
+        name: /Remove access for fleet-bot\?/u,
+      }),
     ).toBeVisible();
   },
 };
@@ -1303,4 +1441,95 @@ export const NotFound: Story = {
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
   render: () => <GatewayDetailLoadStatePreview kind="not-found" />,
+};
+
+// The Details and Connection tabs show the gateway record, so the page-level
+// Loading and Load error stories cover them. Every other tab has its own
+// Loading and Load error stories (WEB-GLIS-25.06).
+
+/** The tab keeps its heading above the loading spinner (WEB-GLIS-07). */
+function expectTabLoading(heading: string, loadingLabel: string) {
+  return async ({ canvasElement }: PlayContext) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", { level: 2, name: heading }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("progressbar", { name: loadingLabel }),
+    ).toBeInTheDocument();
+  };
+}
+
+/** The tab keeps its heading above the danger alert with Retry (WEB-GLIS-07). */
+function expectTabLoadError(heading: string) {
+  return async ({ canvasElement }: PlayContext) => {
+    const canvas = within(canvasElement);
+    // CI trusts retry a failed read once before they show the error.
+    await expect(
+      await canvas.findByRole("button", { name: "Retry" }, { timeout: 5000 }),
+    ).toBeEnabled();
+    await expect(
+      canvas.getByRole("heading", { level: 2, name: heading }),
+    ).toBeVisible();
+  };
+}
+
+export const ServicesTabLoading: Story = {
+  args: { activeTab: "services", tabLoadState: "loading" },
+  name: "Services tab loading",
+  play: expectTabLoading("Sandbox services", "Loading services"),
+};
+
+export const ServicesTabLoadError: Story = {
+  args: { activeTab: "services", tabLoadState: "error" },
+  name: "Services tab load error",
+  play: expectTabLoadError("Sandbox services"),
+};
+
+export const UserAccessTabLoading: Story = {
+  args: { activeTab: "user-access", tabLoadState: "loading" },
+  name: "User access tab loading",
+  play: expectTabLoading("Gateway access", "Loading access"),
+};
+
+export const UserAccessTabLoadError: Story = {
+  args: { activeTab: "user-access", tabLoadState: "error" },
+  name: "User access tab load error",
+  play: expectTabLoadError("Gateway access"),
+};
+
+export const ServiceAccountsTabLoading: Story = {
+  args: { activeTab: "service-accounts", tabLoadState: "loading" },
+  name: "Gateway service accounts tab loading",
+  play: expectTabLoading("Gateway service accounts", "Loading service account"),
+};
+
+export const ServiceAccountsTabLoadError: Story = {
+  args: { activeTab: "service-accounts", tabLoadState: "error" },
+  name: "Gateway service accounts tab load error",
+  play: expectTabLoadError("Gateway service accounts"),
+};
+
+export const PoliciesTabLoading: Story = {
+  args: { activeTab: "policies", tabLoadState: "loading" },
+  name: "Policies tab loading",
+  play: expectTabLoading("Policies", "Loading policies"),
+};
+
+export const PoliciesTabLoadError: Story = {
+  args: { activeTab: "policies", tabLoadState: "error" },
+  name: "Policies tab load error",
+  play: expectTabLoadError("Policies"),
+};
+
+export const CiTrustsTabLoading: Story = {
+  args: { activeTab: "ci-trusts", tabLoadState: "loading" },
+  name: "CI trusts tab loading",
+  play: expectTabLoading("CI trusts", "Loading CI trusts"),
+};
+
+export const CiTrustsTabLoadError: Story = {
+  args: { activeTab: "ci-trusts", tabLoadState: "error" },
+  name: "CI trusts tab load error",
+  play: expectTabLoadError("CI trusts"),
 };

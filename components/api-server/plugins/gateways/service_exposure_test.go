@@ -148,3 +148,27 @@ func TestServiceQueryParameters(t *testing.T) {
 		}
 	}
 }
+
+// Verifies: OSG-SVCX-14
+// applied reports whether the desired policy equals the access the controller
+// last reported, also when an unapplied change is switched back.
+func TestSwitchPolicyApplied(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		access      string
+		applied     bool
+		to          string
+		wantApplied bool
+	}{
+		{"new installation to public", "authenticated", true, "public", false},
+		{"unapplied public switched back", "public", false, "authenticated", true},
+		{"applied public to sso", "public", true, "authenticated", false},
+		{"unapplied revocation switched back", "authenticated", false, "public", true},
+		{"same policy keeps applied", "public", false, "public", false},
+	} {
+		got := switchPolicy(serviceItem{Access: tc.access, Applied: tc.applied}, tc.to)
+		if got.Access != tc.to || got.Applied != tc.wantApplied {
+			t.Errorf("%s: got access %q applied %v, want %q %v", tc.name, got.Access, got.Applied, tc.to, tc.wantApplied)
+		}
+	}
+}

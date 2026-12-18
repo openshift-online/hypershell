@@ -5,7 +5,7 @@
 **Date:** 2026-11-20
 **Status:** Draft
 **Design reference:** `specs/web-console/mockups/admin/` (`platform-policies.tsx`, `platform-policy-detail.tsx`, and `platform-policy-form.tsx`, with `Mockups/Administration/...` stories) and `specs/web-console/mockups/common/policy-rules.tsx` (shared rendered-rule presentation); design intent, not a contract. The mockup Cedar editor uses a monospace text area as a stand-in for the PatternFly code editor required by UIS-PFLY-11.
-**Related:** [`../platform/platform-gateway-policy.spec.md`](../platform/platform-gateway-policy.spec.md) (policy behavior, validation, enforcement mode, defaults, denial text, the Cedar display renderer, the gateways sub-collection, and the enforcement impact summary PLAT-PGP-01..24), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31), [`gateway-list-detail.spec.md`](./gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/ui/patternfly.spec.md`](../standards/ui/patternfly.spec.md) (code-editor admission UIS-PFLY-11), [`../standards/ui/hexagonal-architecture.spec.md`](../standards/ui/hexagonal-architecture.spec.md), [`../standards/ui/domain-observability.spec.md`](../standards/ui/domain-observability.spec.md), [`../standards/ui/content-localization.spec.md`](../standards/ui/content-localization.spec.md), [`../standards/ui/verification.spec.md`](../standards/ui/verification.spec.md), [`../standards/ui/trust-performance.spec.md`](../standards/ui/trust-performance.spec.md) (bounded requests and server-computed summaries UIS-PERF-02), [`architecture.spec.md`](./architecture.spec.md) (console shell, routing, BFF, SDK boundary), [`user-documentation.spec.md`](./user-documentation.spec.md) (resource limit help page WEB-UDOC-09)
+**Related:** [`../platform/platform-gateway-policy.spec.md`](../platform/platform-gateway-policy.spec.md) (policy behavior, validation, enforcement mode, defaults, denial text, the Cedar display renderer, the gateways sub-collection, and the enforcement impact summary PLAT-PGP-01..24), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31), [`gateway-list-detail.spec.md`](./gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/ui/patternfly.spec.md`](../standards/ui/patternfly.spec.md) (code-editor admission UIS-PFLY-11), [`../standards/ui/hexagonal-architecture.spec.md`](../standards/ui/hexagonal-architecture.spec.md), [`../standards/ui/domain-observability.spec.md`](../standards/ui/domain-observability.spec.md), [`../standards/ui/content-localization.spec.md`](../standards/ui/content-localization.spec.md), [`../standards/ui/verification.spec.md`](../standards/ui/verification.spec.md), [`../standards/ui/trust-performance.spec.md`](../standards/ui/trust-performance.spec.md) (bounded requests and server-computed summaries UIS-PERF-02), [`architecture.spec.md`](./architecture.spec.md) (console shell, routing, BFF, SDK boundary), [`user-documentation.spec.md`](./user-documentation.spec.md) (resource limit help page WEB-UDOC-09), [`architecture.spec.md`](./architecture.spec.md) (shared typed URL state WEB-DATA-05), pattern library [`patterns/`](./patterns/) (`collection-table`, `url-state-persistence`, `inline-status`, `detail-tab-section`, `form-section`, `error-recovery`)
 
 ## Purpose
 
@@ -19,6 +19,19 @@ express. All policy semantics (forbid-only, write-time validation, effective mod
 defaults, denial text, and the plain-words renderer) are defined in
 [`../platform/platform-gateway-policy.spec.md`](../platform/platform-gateway-policy.spec.md);
 this spec defines the console surface over that behavior.
+
+## Approved Departures
+
+These departures from the pattern library are part of the contract below. Each one
+has a technical or semantic reason.
+
+| Departure | Rule it departs from | Requirement |
+| --- | --- | --- |
+| The policies list does not sort the **Applies to** and **Rules** columns. **Rules** is a set of rule labels, and **Applies to** combines a target kind with a gateway count (all gateways, all except some, or selected gateways), so neither has one scalar order. | `patterns/collection-table.md` (sort every column) | WEB-PADM-02 |
+| The policy **Gateways** tab does not sort the **Revision**, **Enforcement**, and **Detail** columns, because the gateways sub-collection orders only by `gateway_name`, `gateway_id`, `condition`, `would_reject_24h`, and `updated_at` (PLAT-PGP-23). Sorting one page in the browser would give a wrong order across pages. | `patterns/collection-table.md` (sort every column) | WEB-PADM-04 |
+| The **Audit findings** tab sorts only the **Time** column, because the findings sub-collection accepts `occurred_at` as its only order field (PLAT-PGP-21). | `patterns/collection-table.md` (sort every column) | WEB-PADM-04 |
+| The effective mode (**Enforced**, **Audit only**) and the finding outcome (**Would reject**, **Would add defaults**) show as compact labels, not as inline status. They classify a policy or a finding; they are not a lifecycle status. | `patterns/inline-status.md` (no chip around a status) | WEB-PADM-15 |
+| The policy detail view reads the **Audit findings** sub-collection whichever tab is open, because the **Audit findings** tab title shows the findings count. A count in a tab title is standard in Red Hat product UIs and tells the admin, before they open the tab, whether the policy has findings to review. The **Gateways** tab still queries only while it is active. | `patterns/detail-tab-section.md` (query only when the tab is active; tabs mount only while active) | WEB-PADM-04 |
 
 ## Requirements
 
@@ -70,9 +83,48 @@ policy, and edit policy) SHALL use the gate with these values:
 The admin panel SHALL list every `PlatformGatewayPolicy` with, per row: name, target
 (all gateways or a summarized selector), effective mode (**Enforced** or **Audit
 only**), rollout status across targeted gateways (for example "Applied on 7 of 13"),
-and a findings summary for the last 24 hours. The list SHALL support the console's
-standard table state (sort, filter, and URL-addressable state) and SHALL open a
-policy's detail view from its row.
+and a findings summary for the last 24 hours. The list SHALL open a policy's
+detail view from its row. The effective mode SHALL show its reason in visible text
+next to it: **By platform enforcement** while the global enforcement setting
+(WEB-PADM-03) is `enforce`, and **Policy setting** otherwise.
+
+The list SHALL use the shared `ResourceTable` (`patterns/collection-table.md`): the
+compact table, a search input that matches the policy name, the result count while a
+search is active, pagination above and below the table with page sizes 10, 20, 50, and
+100 (default 20), the filtered and initial empty states, and the row action menu in the
+final unlabeled column. These columns SHALL be sortable, and a sort SHALL return to
+page 1:
+
+| Column | Sort key | Ascending order |
+| --- | --- | --- |
+| Policy | Policy name | Locale order of the name |
+| Enforcement | Effective mode | Audit only, then Enforced |
+| Applied | The applied count of `status.rollout` | Fewest applied gateways first |
+| Would reject | `status.findings_last_24h` would-reject count | Lowest count first. A row that shows the count as not applicable (the policy is enforced) sorts after every counted row, in both directions |
+
+Rows with an equal sort key SHALL be ordered by policy name, ascending. The **Applies
+to** and **Rules** columns SHALL NOT be sortable (see Approved Departures). The default
+order SHALL be Policy, ascending.
+
+The list reads every page of the policy list endpoint before it renders, because
+policies are written by administrators and their number does not grow with the fleet.
+Search, sort, and paging SHALL therefore run in the browser over the loaded list, and
+SHALL send no request.
+
+The list SHALL keep its table state in validated URL search parameters, read and
+written through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05):
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `q` | Text of at most 128 characters | Empty |
+| `sort` | `name`, `enforcement`, `applied`, `would_reject` | `name` |
+| `order` | `asc`, `desc` | `asc` |
+| `page` | Integer from 1 to 999999999 | `1` |
+| `size` | `10`, `20`, `50`, `100` | `20` |
+
+The search input SHALL accept at most 128 characters. When the selected page is past
+the last page of the matching policies, for example after a delete or from a shared
+URL with a large `page`, the list SHALL replace the URL state with the last page.
 
 Data sources (UIS-PERF-02):
 
@@ -99,6 +151,22 @@ Data sources (UIS-PERF-02):
 - WHEN the admin opens the policies list cold
 - THEN the page SHALL render the policy's rollout counts and the fleet-wide findings summary
 - AND it SHALL send no request to a gateway or rollout endpoint, and every request URL SHALL be shorter than 2 KiB
+
+#### Scenario: WEB-PADM-02.03 -- Sorting and paging run on the loaded list
+
+- GIVEN 25 policies, of which 5 are enforced
+- WHEN the admin sorts the list by Would reject, descending, and sets the page size to 10
+- THEN the first page SHALL show the 10 audit-only policies with the most would-reject findings
+- AND the enforced policies SHALL appear after every audit-only policy
+- AND the URL SHALL contain `sort=would_reject`, `order=desc`, and `size=10`
+- AND the console SHALL send no request for the sort or the page change
+
+#### Scenario: WEB-PADM-02.04 -- Unsortable columns and invalid URL values
+
+- GIVEN the admin opens `/admin/platform-policies?sort=rules&size=7&q=` followed by 3000 characters
+- WHEN the list renders
+- THEN it SHALL sort by Policy, ascending, show 20 rows per page, and apply no search
+- AND the Applies to and Rules column headers SHALL NOT offer a sort control
 
 ---
 
@@ -139,18 +207,90 @@ Data sources (UIS-PERF-02):
 
 - The overview's rollout status SHALL use the policy's `status.rollout` counts.
 - The **Gateways** tab SHALL read the policy's gateways sub-collection
-  (PLAT-PGP-23) one page at a time, with a PatternFly `Pagination` whose page-size
-  options are 10, 20, 50, and 100 (default 20). Search by gateway name or id
-  (debounced 250 milliseconds), the condition filter, and column sort SHALL run on
-  the server, and their state SHALL be part of the URL and of the query identity.
-  Gateway names SHALL come from the sub-collection rows; a row without
-  `gateway_name` SHALL show its gateway id.
+  (PLAT-PGP-23) one page at a time, with page-size options 10, 20, 50, and 100
+  (default 20). Search by gateway name or id (debounced 250 milliseconds, at most
+  50 characters), the condition filter, and column sort SHALL run on the server,
+  and their state SHALL be part of the URL and of the query identity. Gateway names
+  SHALL come from the sub-collection rows; a row without `gateway_name` SHALL show
+  its gateway id.
 - The **Audit findings** tab SHALL read the per-policy findings sub-collection
-  (PLAT-PGP-21) one page at a time and SHALL show each finding's server-joined
-  `gateway_name`, or its gateway id when the name is omitted. Its gateway filter
-  SHALL be a typeahead that searches the gateways sub-collection (page size 10,
-  debounced 250 milliseconds), not a list of every targeted gateway.
+  (PLAT-PGP-21) one page at a time, with page-size options 10, 20, 50, and 100
+  (default 20), and SHALL show each finding's server-joined `gateway_name`, or its
+  gateway id when the name is omitted. Its gateway filter SHALL be a typeahead that
+  searches the gateways sub-collection (page size 10, debounced 250 milliseconds),
+  not a list of every targeted gateway.
 - The detail view SHALL send no separate gateway or gateway-name lookup.
+
+Both tabs SHALL use the shared `ResourceTable` (`patterns/collection-table.md`),
+with pagination above and below the table, the filtered and initial empty states,
+and the load states of the shared table.
+
+- **Gateways tab.** The **Gateway**, **Applied** (condition), and **Would reject**
+  columns SHALL be sortable, through the sub-collection's `orderBy` fields
+  `gateway_name`, `condition`, and `would_reject_24h`. The default order SHALL be
+  Gateway, ascending. The **Revision**, **Enforcement**, and **Detail** columns
+  SHALL NOT be sortable (see Approved Departures).
+- **Audit findings tab.** The tab SHALL have no search input, because the findings
+  sub-collection declares no `search` field; its toolbar SHALL hold the gateway
+  typeahead and the outcome filter. The **Time** column SHALL be sortable through
+  `orderBy=occurred_at`, with the default `occurred_at desc` (newest first). The
+  **Gateway**, **User**, **Outcome**, and **Detail** columns SHALL NOT be sortable
+  (see Approved Departures).
+
+Both tabs SHALL follow `patterns/detail-tab-section.md`. Each tab SHALL begin with
+a section heading, a short description of what the tab lists for this policy, and a
+refresh action that refetches only that tab's query. The heading block SHALL stay
+visible in every state of the tab: loaded, loading, empty, filtered empty, and load
+error. While a tab's first page loads, the shared table SHALL show a spinner with a
+localized accessible label in place of its rows. When a tab's query fails, the tab
+SHALL show an inline danger alert in place of its rows, with a **Retry** action that
+refetches that tab's query, and SHALL keep its heading block and toolbar
+(`patterns/error-recovery.md`). While the refetch is in flight, **Retry** SHALL be
+disabled and show progress; when it fails again, the alert SHALL stay.
+
+The detail view SHALL show the Loading, Not found, and Load error states of the
+policy request that the WEB-PADM-17 table lists, chosen from the typed policy
+failure kind, with the same presentation: Not found has no **Retry**, Load error
+keeps its **Retry** disabled and in progress until the refetch settles, and both
+link back to the platform policies list.
+
+The **Audit findings** tab title SHALL show the findings count: the `total` that the
+findings sub-collection reports for the tab's current gateway and outcome filters.
+The count is a server-computed total (UIS-PERF-02), never a tally of loaded rows. To
+show it, the detail view SHALL read the first findings page whichever tab is open,
+while the **Gateways** tab sub-collection SHALL be read only while the **Gateways**
+tab is active (see Approved Departures). While the findings count is not known, the
+tab title SHALL show no count; it SHALL NOT show zero.
+
+The detail view SHALL keep its selected tab and the state of both tabs in validated
+URL search parameters, read and written through the shared URL-state module
+(`architecture.spec.md`, WEB-DATA-05). The two collections SHALL use the prefixes
+`gateways-` and `findings-`:
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `tab` | `overview`, `gateways`, `findings` | `overview` |
+| `gateways-search` | Text of at most 50 characters | Empty |
+| `gateways-condition` | `applied`, `pending`, `unsupported` | All conditions |
+| `gateways-sort` | `gateway_name`, `condition`, `would_reject_24h` | `gateway_name` |
+| `gateways-order` | `asc`, `desc` | `asc` |
+| `gateways-page` | Integer from 1 to 999999999 | `1` |
+| `gateways-size` | `10`, `20`, `50`, `100` | `20` |
+| `findings-gateway` | A gateway id: text of at most 64 characters | All gateways |
+| `findings-outcome` | `would-reject`, `would-add-defaults` | All outcomes |
+| `findings-order` | `asc`, `desc` (the Time sort) | `desc` |
+| `findings-page` | Integer from 1 to 999999999 | `1` |
+| `findings-size` | `10`, `20`, `50`, `100` | `20` |
+
+A change to a search or a filter SHALL replace the current history entry. A change of
+tab, sort, page, or page size SHALL add a history entry (WEB-DATA-05).
+
+When the `gateways-page` or `findings-page` value is past the last page of its tab,
+for example from a shared URL with a large page or after the matching rows change,
+that tab SHALL show its loading state and then replace the URL state with the last
+page, without adding a history entry. This is the page-past-end rule of the policies
+list (WEB-PADM-02) and of the platform service accounts list
+(`platform-service-accounts.spec.md`, WEB-PSA-06.05, WEB-PSA-20).
 
 #### Scenario: WEB-PADM-04.01 -- Detail Shows Rendered Rules, Source, and Per-Gateway Rollout
 
@@ -172,6 +312,56 @@ Data sources (UIS-PERF-02):
 - WHEN the **Gateways** tab renders the row
 - THEN the row SHALL show the gateway id in the gateway column
 - AND the console SHALL NOT send a request to resolve the name
+
+#### Scenario: WEB-PADM-04.04 -- Findings sort by time on the server
+
+- GIVEN a policy with 60 findings and the **Audit findings** tab open with the default order
+- WHEN the admin sorts the **Time** column ascending
+- THEN the console SHALL request one findings page with `orderBy=occurred_at asc`
+- AND the URL SHALL contain `findings-order=asc`
+- AND the **Gateway**, **User**, **Outcome**, and **Detail** column headers SHALL NOT offer a sort control
+
+#### Scenario: WEB-PADM-04.05 -- Paging adds history and filtering replaces it
+
+- GIVEN the admin is on page 1 of the policy **Gateways** tab
+- WHEN the admin opens page 2 and then selects browser Back
+- THEN the tab SHALL show page 1
+- WHEN the admin types a gateway search
+- THEN the URL SHALL contain `gateways-search` and the browser history SHALL contain no new entry
+
+#### Scenario: WEB-PADM-04.06 -- A page past the end moves to the last page
+
+- GIVEN a policy targets 45 gateways and the admin opens a shared URL with `tab=gateways` and `gateways-page=40`
+- WHEN the gateways sub-collection response has no rows and a total of 45
+- THEN the **Gateways** tab SHALL show its loading state
+- AND the URL SHALL be replaced with `gateways-page=3`, with no new history entry
+- AND the same SHALL hold for a `findings-page` past the last page of the **Audit findings** tab
+
+#### Scenario: WEB-PADM-04.07 -- A tab load error keeps the section and offers Retry
+
+- GIVEN the admin opens the **Gateways** tab of a policy
+- WHEN the gateways sub-collection request fails
+- THEN the tab heading, description, refresh action, and toolbar SHALL stay visible
+- AND an inline danger alert with an enabled **Retry** action SHALL take the place of the rows
+- WHEN the admin activates **Retry** and the request succeeds
+- THEN the gateway rows SHALL replace the alert
+- AND the same SHALL hold for a failed findings request on the **Audit findings** tab
+
+#### Scenario: WEB-PADM-04.08 -- The findings count shows on every tab
+
+- GIVEN a policy with 37 audit findings
+- WHEN the admin opens the policy detail view on the **Overview** tab
+- THEN the console SHALL request one findings page
+- AND the **Audit findings** tab title SHALL show the count 37
+- AND the console SHALL NOT request the gateways sub-collection until the **Gateways** tab is active
+
+#### Scenario: WEB-PADM-04.09 -- A failed policy load offers Retry and a way back
+
+- GIVEN the admin opens the detail view of a policy
+- WHEN the policy request fails with a kind other than `not-found`
+- THEN the view SHALL show the load error state with an enabled **Retry** action and a link back to the platform policies list
+- WHEN the admin activates **Retry**
+- THEN the load error state SHALL stay on screen, with **Retry** disabled and showing progress, until the refetch settles
 
 ---
 
@@ -338,13 +528,17 @@ same formatter and values.
 ### Requirement: WEB-PADM-12 -- Verification
 
 The admin panel's production pages SHALL be covered by production Storybook
-stories and SHALL pass the web-console checks, including accessibility. The
+stories and SHALL pass the web-console checks, including accessibility. Tests SHALL
+cover the list sort keys, paging, and URL state (WEB-PADM-02), the detail URL state
+and history entries, the **Gateways** tab sort, and the **Audit findings** Time sort
+(WEB-PADM-04), the tab heading blocks and load error Retry (WEB-PADM-04), the
+policy form focus move (WEB-PADM-16), and the edit route load states (WEB-PADM-17). The
 policies list, the
 enforcement-toggle confirmation, the policy detail, and the Cedar editor states
 (default, validation problems, add-a-rule snippet, and test request) SHALL each have
 a governing story state. The policies list and the policy detail SHALL also each
 have stories for the Loading, Load error (with Retry), and No access states, and
-the policy detail SHALL have a Not found story (`patterns/foundations/state-coverage.md`). The list, the detail **Gateways** tab, the detail
+the policy detail SHALL have a Not found story (`patterns/foundations/state-coverage.md`). The policy detail **Gateways** and **Audit findings** tabs SHALL each have a Loading story and a Load error story that show the tab heading block (WEB-PADM-04). The policy edit route SHALL have Loading, Load error, and Not found stories (WEB-PADM-17), and the policy form SHALL have a validation failure story (WEB-PADM-16). The list, the detail **Gateways** tab, the detail
 **Audit findings** tab, and the enforcement confirmation SHALL each have a
 high-volume test with a fixture of at least 500 gateways that asserts the cold-load
 request count, the rows transferred, and a longest request URL shorter than 2 KiB
@@ -363,6 +557,8 @@ request count, the rows transferred, and a longest request URL shorter than 2 Ki
 - WHEN a reviewer opens them
 - THEN each page SHALL have a Loading, a Load error, and a No access story
 - AND the policy detail SHALL have a Not found story
+- AND the policy detail **Gateways** and **Audit findings** tabs SHALL each have a Loading and a Load error story
+- AND the policy edit route SHALL have a Loading, a Load error, and a Not found story
 
 ---
 
@@ -441,3 +637,116 @@ pass the result to the list through navigation state, not through the URL.
 - WHEN the admin confirms Delete and the API denies the delete
 - THEN the console SHALL stay on the detail view and show the denied write failure
 - AND no success toast SHALL be shown
+
+---
+
+### Requirement: WEB-PADM-15 -- Policy Classification Labels
+
+The console SHALL show a policy's effective mode and a finding's outcome as compact
+PatternFly labels with an icon or a distinct outline and visible text, not with the
+inline status treatment (`patterns/inline-status.md`). These values classify a policy
+or a finding: **Enforced** and **Audit only** say how a policy acts, and **Would
+reject** and **Would add defaults** say what a finding found. They are not the
+lifecycle status of a resource, so the shared status mapping does not apply to them.
+
+- The labels SHALL come from the shared policy presentation of the gateway management
+  UI package, so the admin panel and the gateway Policies tab
+  (`gateway-list-detail.spec.md`, WEB-GLIS-26) show the same values the same way.
+- Each label SHALL carry its meaning in visible text, never in color alone
+  (`standards/ui/accessibility.spec.md`).
+- The effective mode SHALL keep its visible reason next to the label (WEB-PADM-02).
+- The rollout condition of a policy or of a gateway (**Applied**, **Pending**,
+  **Unsupported**) is a status, and SHALL keep the shared inline status treatment.
+
+#### Scenario: WEB-PADM-15.01 -- Mode and outcome use labels, rollout uses inline status
+
+- GIVEN an enforced policy with a would-reject finding and one `Unsupported` gateway
+- WHEN the admin opens the policy's **Gateways** and **Audit findings** tabs
+- THEN the effective mode SHALL show as a compact label with the visible text Enforced
+- AND the finding outcome SHALL show as a compact label with the visible text Would reject
+- AND the `Unsupported` rollout condition SHALL use the inline status treatment with an icon and visible text
+
+---
+
+### Requirement: WEB-PADM-16 -- Policy Form Validation Focus
+
+When the author submits the create or edit form and a required detail is missing, the
+form SHALL NOT save. It SHALL mark each missing field with its error text, as it does
+today, and SHALL move focus to the first invalid field in form order: **Name**, then
+**User message**, then the gateway input of **Applies to** when the scope is selected
+gateways and none is selected (`patterns/form-section.md`, Accessibility: move focus to
+the first invalid field). Focus SHALL NOT move when the only reason the save is blocked
+is the Cedar draft (invalid, still evaluating, or forbidding the defaults); that reason
+keeps its visible text next to the save action (WEB-PADM-05, WEB-PADM-09). Entered
+values SHALL be kept. When the Cedar draft blocks the save and a required detail is
+missing at the same time, the save action SHALL stay disabled (`aria-disabled`) with the
+Cedar reason next to it, so no submit occurs and focus does not move; the field errors
+SHALL show when the author submits after the Cedar draft is valid (from WEB-PADM-05,
+WEB-PADM-09, and the current `saveBlocked` order in `platform-policy-form-page.tsx`).
+
+#### Scenario: WEB-PADM-16.01 -- Focus moves to the first missing field
+
+- GIVEN an author on the new policy form entered a valid Cedar draft and a name
+- AND left **User message** empty
+- WHEN the author activates **Create policy**
+- THEN no create request SHALL be sent
+- AND **User message** SHALL show its error text
+- AND focus SHALL move to the **User message** field
+
+#### Scenario: WEB-PADM-16.02 -- The Cedar draft blocks without moving focus
+
+- GIVEN an author's Cedar draft has a validation problem
+- AND every detail field is filled
+- WHEN the author views the form
+- THEN the save action SHALL be disabled with the visible reason next to it
+- AND focus SHALL stay where the author left it
+
+#### Scenario: WEB-PADM-16.03 -- The Cedar draft blocks before the missing details
+
+- GIVEN an author's Cedar draft has a validation problem
+- AND left **Name** empty
+- WHEN the author tries to submit the form
+- THEN the save action SHALL be disabled with the Cedar reason next to it
+- AND no request SHALL be sent, no field error SHALL show, and focus SHALL NOT move
+- WHEN the author fixes the Cedar draft and activates **Create policy**
+- THEN **Name** SHALL show its error text
+- AND focus SHALL move to the **Name** field
+
+---
+
+### Requirement: WEB-PADM-17 -- Policy Edit Load States
+
+The policy edit route SHALL follow the load states of the policy detail view
+(`patterns/error-recovery.md`, `patterns/detail-page.md` Required states). It SHALL
+choose the state from the typed policy failure kind that the adapter maps, never from
+the transport status or the error text:
+
+| State | When | Presentation |
+| --- | --- | --- |
+| Loading | The policy request has not settled | A spinner with a localized accessible label |
+| Not found | The policy request failed with kind `not-found` (`404`) | A not found state that says the policy may have been deleted, with no **Retry** and a link back to the platform policies list |
+| Load error | The policy request failed with any other kind | A load error state with a **Retry** action that refetches the policy, staying on screen with **Retry** disabled and showing progress until the refetch settles, and a link back to the platform policies list |
+
+The not found and load error states SHALL use the titles and bodies of the policy
+detail view's not found and load error states, so the two routes say the same thing.
+The page SHALL NOT show the editor in these states. A user without
+`platform-policy:admin` keeps the no-access state of WEB-PADM-01.
+
+#### Scenario: WEB-PADM-17.01 -- A deleted policy shows not found with a way back
+
+- GIVEN a policy was deleted
+- WHEN an admin opens its edit route
+- THEN the page SHALL show the not found state with no **Retry**
+- AND it SHALL show a link to the platform policies list
+
+#### Scenario: WEB-PADM-17.02 -- A failed load offers Retry and a way back
+
+- GIVEN the policy request for the edit route fails with kind `unavailable`
+- WHEN the page renders
+- THEN it SHALL show the load error state with an enabled **Retry** action
+- AND it SHALL show a link to the platform policies list
+- WHEN the admin activates **Retry**
+- THEN the load error state SHALL stay on screen, with **Retry** disabled and
+  showing progress, until the request settles (error-recovery)
+- WHEN the request succeeds
+- THEN the editor SHALL render with the policy values

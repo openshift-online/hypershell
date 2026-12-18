@@ -496,6 +496,13 @@ func (f *importedKeycloak) addBuiltInScopes(relinkRemovals int) {
 
 func assertImportedClientConfiguration(t *testing.T, f *importedKeycloak, client *importedFakeClient, enabled bool) {
 	t.Helper()
+	// The spec of the fake leaves AccessTokenLifespanSeconds zero, so the
+	// client gets the default of PLAT-PSA-29.
+	assertImportedClientConfigurationWithLifespan(t, f, client, enabled, "175")
+}
+
+func assertImportedClientConfigurationWithLifespan(t *testing.T, f *importedKeycloak, client *importedFakeClient, enabled bool, lifespan string) {
+	t.Helper()
 	rep := client.rep
 	if rep.ClientID != importedTestClientID || rep.ClientAuthenticatorType != FederatedJWTAuthenticator || rep.Enabled != enabled {
 		t.Errorf("client = clientId %q authenticator %q enabled %v", rep.ClientID, rep.ClientAuthenticatorType, rep.Enabled)
@@ -507,7 +514,7 @@ func assertImportedClientConfiguration(t *testing.T, f *importedKeycloak, client
 	want := map[string]string{
 		jwtCredentialIssuerAttribute: "kubernetes", jwtCredentialSubAttribute: importedTestSubject,
 		ImportedOriginAttribute: "imported", platformManagedAttribute: "true",
-		platformServiceAccountIDAttribute: importedTestAccountID, accessTokenLifespanAttribute: "180",
+		platformServiceAccountIDAttribute: importedTestAccountID, accessTokenLifespanAttribute: lifespan,
 	}
 	for key, value := range want {
 		if rep.Attributes[key] != value {

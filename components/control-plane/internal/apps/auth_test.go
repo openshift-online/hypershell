@@ -33,14 +33,21 @@ func TestAccessPolicy(t *testing.T) {
 	c.public[host] = "previous"
 	denied(tp.StatusCode_Unauthorized)
 	c.public[host] = r.Version
+	// Application-managed authentication rejects a scheme other than Bearer
+	// before forwarding (OSG-SVCX-13.13).
+	denied(tp.StatusCode_BadRequest)
+	req.Headers["authorization"] = "Bearer application-token"
 	ok := check().GetOkResponse()
 	if ok == nil || len(ok.Headers) > 0 {
 		t.Fatal("public requests must never receive identity")
 	}
-	for _, k := range []string{"authorization", "cookie", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"} {
+	for _, k := range []string{"cookie", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"} {
 		if !slices.Contains(ok.HeadersToRemove, k) {
 			t.Errorf("missing removal of %s", k)
 		}
+	}
+	if slices.Contains(ok.HeadersToRemove, "authorization") {
+		t.Error("the application Bearer credential was removed")
 	}
 	attrs.ContextExtensions["installation"] = "stale"
 	denied(tp.StatusCode_NotFound)
@@ -70,14 +77,19 @@ func TestGatewayAuthorizationMetadata(t *testing.T) {
 	}
 }
 
-// Verifies: OSG-SVCX-12
-func TestBrokeredSession(t *testing.T) {
-	for _, i := range []identity{{}, {Broker: "hub"}, {DirectoryID: "linked"}, {Broker: "kubernetes", DirectoryID: "linked"}} {
-		if i.brokered() {
-			t.Fatal("accepted a session without broker and directory evidence")
+// Verifies: OSG-SVCX-08.03
+func TestMisdirectedApplicationRequest(t *testing.T) {
+	const host = "second.apps.example.test"
+	r := route{Host: host, Version: "live", Until: time.Now().Add(time.Minute)}
+	c := &controller{appGateway: true, index: map[string]route{host: r}, public: map[string]string{host: r.Version}, served: map[string]bool{host: true}}
+	for _, authority := range []string{host, "unknown.apps.example.test"} {
+		for _, path := range []string{"/", "/oauth2/start", "/oauth2/callback"} {
+			req := &auth.AttributeContext_HttpRequest{Host: authority, Method: "GET", Path: path, Protocol: "HTTP/2"}
+			attrs := &auth.AttributeContext{Request: &auth.AttributeContext_Request{Http: req}, TlsSession: &auth.AttributeContext_TLSSession{Sni: "first.apps.example.test"}}
+			resp, err := c.Check(t.Context(), &auth.CheckRequest{Attributes: attrs})
+			if err != nil || resp.GetDeniedResponse().GetStatus().GetCode() != tp.StatusCode_MisdirectedRequest || !resp.GetDynamicMetadata().GetFields()["denied"].GetBoolValue() || len(resp.GetDynamicMetadata().GetFields()) != 1 || resp.GetOkResponse() != nil {
+				t.Fatalf("mismatched authority %s on %s was not rejected with 421", authority, path)
+			}
 		}
-	}
-	if !(identity{Broker: "hub", DirectoryID: "linked"}).brokered() {
-		t.Fatal("rejected brokered login")
 	}
 }

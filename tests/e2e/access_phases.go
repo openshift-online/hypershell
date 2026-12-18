@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +16,18 @@ import (
 	"github.com/openshift-online/hypershell/tests/e2e/driver"
 	"github.com/openshift-online/hypershell/tests/e2e/harness"
 )
+
+// A deleted directory user with a gateway:user grant makes the shared
+// access list report workspace visibility unavailable for every subject.
+// Revoke first, with a fresh deadline if the test timed out.
+func (s *E2ESuite) revokeTemporaryUserAccess(t *testing.T, gatewayID, userID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := s.admin.GatewayAccesses().Delete(ctx, gatewayID, userID); err != nil {
+		t.Errorf("revoke temporary gateway access before deleting directory user (HTTP status %d)", apiStatus(err))
+	}
+}
 
 // Verifies: GTW-ACC-04.02, GTW-ACC-05.03, GTW-ACC-08.01
 func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
@@ -64,6 +75,8 @@ func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 	})
 	s.Require().NoError(err, "owner grants runtime user gateway user access")
 	s.Require().NotEmpty(runtimeGrant.UserID)
+	// Registered after DeleteTestUser so this runs first, even on FailNow.
+	defer s.revokeTemporaryUserAccess(t, gatewayID, runtimeGrant.UserID)
 
 	devAPI := s.apiClientForCreds(t, s.devCreds())
 	devList, err := devAPI.GatewayAccesses().List(ctx, gatewayID, nil)
@@ -115,24 +128,29 @@ func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 		&sdktypes.GatewayAccessChangeRoleRequest{Role: sdktypes.GatewayAccessRoleUser})
 	s.Require().NoError(err, "owner restores runtime user role")
 
-	s.Require().NoError(s.driver.AssignRealmRole(ctx, s.platformAdminCreds().Username, "platform:admin"), "grant platform:admin")
-	platformAPI := s.apiClientForCreds(t, s.platformAdminCreds())
-	crossGateway := s.createGateway(t, "e2e-access-"+s.runID)
-	crossGateway = s.waitGatewayRunning(t, crossGateway.ID)
-	s.trackGateway(crossGateway.ID)
-	crossGrant, err := platformAPI.GatewayAccesses().Create(ctx, crossGateway.ID, &sdktypes.GatewayAccessGrantRequest{
-		Username: devUsername,
-		Role:     sdktypes.GatewayAccessRoleUser,
-	})
-	s.Require().NoError(err, "platform admin grants access on a gateway it does not own")
-	_, err = platformAPI.GatewayAccesses().Delete(ctx, crossGateway.ID, crossGrant.UserID)
-	s.Require().NoError(err, "platform admin revokes access on a gateway it does not own")
-
 	_, err = access.Delete(ctx, gatewayID, devGrant.UserID)
 	s.Require().NoError(err, "owner revokes developer access")
 	finalList, err := access.List(ctx, gatewayID, nil)
 	s.Require().NoError(err, "list access after revoke")
 	s.Assert().False(accessListContains(finalList.Items, devUsername), "revoked developer absent from access list")
+
+	// The primary belongs to the suite owner. Use the separate platform
+	// administrator on that running gateway after removing the owner's grant
+	// to the developer. This exercises both operations without provisioning
+	// another gateway solely for an access check.
+	s.Assert().False(accessListContains(finalList.Items, s.platformAdminCreds().Username), "platform admin has no gateway binding")
+	s.Require().NoError(s.driver.AssignRealmRole(ctx, s.platformAdminCreds().Username, "platform:admin"), "grant platform:admin")
+	platformAPI := s.apiClientForCreds(t, s.platformAdminCreds())
+	platformGrant, err := platformAPI.GatewayAccesses().Create(ctx, gatewayID, &sdktypes.GatewayAccessGrantRequest{
+		Username: devUsername,
+		Role:     sdktypes.GatewayAccessRoleUser,
+	})
+	s.Require().NoError(err, "platform admin grants access on a gateway it does not own")
+	_, err = platformAPI.GatewayAccesses().Delete(ctx, gatewayID, platformGrant.UserID)
+	s.Require().NoError(err, "platform admin revokes access on a gateway it does not own")
+	finalList, err = access.List(ctx, gatewayID, nil)
+	s.Require().NoError(err, "list access after platform admin revoke")
+	s.Assert().False(accessListContains(finalList.Items, devUsername), "developer absent after platform admin revoke")
 }
 
 // Verifies: E2E-CORE-15.01, GTW-BOOT-03.01, OSG-KCLK-05.03
@@ -163,29 +181,35 @@ func (s *E2ESuite) exerciseDeveloperSandbox(t *testing.T) {
 	s.deleteSandboxAndWaitForCount(t, developerLocal, name, s.primary.ID, 0)
 }
 
+// readyGateway rejects create and role changes before any writes while the
+// gateway is unhealthy. Retry only that precise conflict. A transport failure
+// may have committed, and a degraded response already accepted the change.
+func provisionWhenHealthy[T any](ctx context.Context, call func(context.Context) (*T, error)) (*T, error) {
+	var result *T
+	err := harness.Poll(ctx, 2*time.Second, 90*time.Second, func(ctx context.Context) (bool, error) {
+		v, err := call(ctx)
+		if isGatewayStatusNotReady(err) {
+			return false, nil
+		}
+		result = v
+		return true, err
+	})
+	return result, err
+}
+
 // Verifies: GTW-BOOT-04.01, OSG-SACC-04.01, OSG-SACC-18.01, OSG-SACC-18.02, OSG-SACC-18.03
 func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 	s.ensurePrimaryGateway(t)
 	ctx := t.Context()
 	expires := time.Now().UTC().Add(2 * time.Hour)
-	var created *sdktypes.OpenShellGatewayServiceAccountCreateResponse
-	createErr := harness.Poll(ctx, 2*time.Second, 90*time.Second, func(ctx context.Context) (bool, error) {
-		account, err := s.admin.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
+	created, createErr := provisionWhenHealthy(ctx, func(ctx context.Context) (*sdktypes.OpenShellGatewayServiceAccountCreateResponse, error) {
+		return s.admin.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
 			&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
 				Name:           "e2e-service-account-" + s.runID,
 				Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellAdmin,
 				CredentialType: "client_secret",
 				ExpiresAt:      &expires,
 			})
-		if err != nil {
-			var apiErr *sdktypes.APIError
-			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "gateway_not_ready" {
-				return false, nil
-			}
-			return false, err
-		}
-		created = account
-		return true, nil
 	})
 	s.Require().NoError(createErr, "create gateway service account")
 	s.Require().Equal(s.primary.ID, created.GatewayID)
@@ -218,14 +242,33 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 	s.Require().NoError(tokenErr, "mint token before the role update")
 	s.Require().Equal(http.StatusOK, status)
 	description := "e2e role-update " + s.runID
-	updated, err := s.admin.OpenShellGatewayServiceAccounts().UpdateRole(ctx, s.primary.ID, created.ID,
-		&sdktypes.OpenShellGatewayServiceAccountRoleUpdateRequest{
-			Role:        sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
-			Description: &description,
-		})
+	updated, err := provisionWhenHealthy(ctx, func(ctx context.Context) (*sdktypes.OpenShellGatewayServiceAccountListItem, error) {
+		return s.admin.OpenShellGatewayServiceAccounts().UpdateRole(ctx, s.primary.ID, created.ID,
+			&sdktypes.OpenShellGatewayServiceAccountRoleUpdateRequest{
+				Role:        sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
+				Description: &description,
+			})
+	})
 	s.Require().NoError(err, "update gateway service-account role in place")
 	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser, updated.Role)
-	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, updated.Status)
+	// UpdateRole also accepts a pending Keycloak projection (HTTP 202).
+	// Wait for the reconciler without replaying the role change. Keep the
+	// token checks below as independent proof of the effective permissions.
+	statusAfterUpdate := updated.Status
+	if statusAfterUpdate == sdktypes.OpenShellGatewayServiceAccountStatusDegraded {
+		s.Require().NoError(harness.Poll(ctx, 3*time.Second, 90*time.Second, func(ctx context.Context) (bool, error) {
+			current, err := s.admin.OpenShellGatewayServiceAccounts().Get(ctx, s.primary.ID, created.ID)
+			if err != nil {
+				return false, fmt.Errorf("read updated service account: %w", err)
+			}
+			if current.Role != updated.Role {
+				return false, fmt.Errorf("service account role changed to %q during reconciliation", current.Role)
+			}
+			statusAfterUpdate = current.Status
+			return statusAfterUpdate != sdktypes.OpenShellGatewayServiceAccountStatusDegraded, nil
+		}), "Keycloak converges after the role update")
+	}
+	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, statusAfterUpdate)
 	s.Require().Equal(description, *updated.Description)
 
 	postUpdateToken, status, tokenErr := requestClientCredentialsToken(ctx, created.Credential)
@@ -286,18 +329,18 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 			Role:     sdktypes.GatewayAccessRoleUser,
 		})
 		s.Require().NoError(err, "owner grants the viewer user access")
-		defer func() {
-			_, _ = s.admin.GatewayAccesses().Delete(ctx, s.primary.ID, grant.UserID)
-		}()
+		defer s.revokeTemporaryUserAccess(subt, s.primary.ID, grant.UserID)
 
 		viewerAPI := s.apiClientForCreds(subt, driver.Credentials{Username: viewerUsername, Password: viewerPassword})
-		viewerAccount, err := viewerAPI.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
-			&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
-				Name:           "e2e-sa-cap-" + s.runID,
-				Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
-				CredentialType: "client_secret",
-				ExpiresAt:      &expires,
-			})
+		viewerAccount, err := provisionWhenHealthy(ctx, func(ctx context.Context) (*sdktypes.OpenShellGatewayServiceAccountCreateResponse, error) {
+			return viewerAPI.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
+				&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
+					Name:           "e2e-sa-cap-" + s.runID,
+					Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
+					CredentialType: "client_secret",
+					ExpiresAt:      &expires,
+				})
+		})
 		s.Require().NoError(err, "viewer creates an openshell-user service account")
 		s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser, viewerAccount.Role)
 		defer func() {
@@ -335,13 +378,15 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 func (s *E2ESuite) exerciseDefaultWorkspaceServiceAccount(t *testing.T) {
 	ctx := t.Context()
 	expires := time.Now().UTC().Add(2 * time.Hour)
-	created, err := s.admin.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
-		&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
-			Name:           "e2e-default-workspace-" + s.runID,
-			Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
-			CredentialType: "client_secret",
-			ExpiresAt:      &expires,
-		})
+	created, err := provisionWhenHealthy(ctx, func(ctx context.Context) (*sdktypes.OpenShellGatewayServiceAccountCreateResponse, error) {
+		return s.admin.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
+			&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
+				Name:           "e2e-default-workspace-" + s.runID,
+				Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
+				CredentialType: "client_secret",
+				ExpiresAt:      &expires,
+			})
+	})
 	s.Require().NoError(err, "create an openshell-user gateway service account")
 	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser, created.Role)
 	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, created.Status)

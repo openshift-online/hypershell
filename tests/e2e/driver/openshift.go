@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 
+	sdkclient "github.com/openshift-online/hypershell/components/sdk-go/client"
 	"github.com/openshift-online/hypershell/tests/e2e/apiclient"
 	"github.com/openshift-online/hypershell/tests/e2e/harness"
 )
@@ -71,6 +72,10 @@ func newOpenShiftDriver(clients *harness.Clients) (*openshiftDriver, error) {
 		return nil, fmt.Errorf("OPENSHIFT_NAMESPACE is unset and the KUBECONFIG context has no namespace; set OPENSHIFT_NAMESPACE to the HyperShell project")
 	}
 
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("OpenShift default transport is not *http.Transport")
+	}
 	d := &openshiftDriver{
 		clients:         clients,
 		dyn:             dyn,
@@ -80,7 +85,7 @@ func newOpenShiftDriver(clients *harness.Clients) (*openshiftDriver, error) {
 		kcAdminUser:     envOr("E2E_KC_ADMIN_USER", "admin"),
 		kcAdminPassword: envOr("E2E_KC_ADMIN_PASSWORD", "admin"),
 		// ROSA Routes present valid certificates; the system roots trust them.
-		httpClient: &http.Client{Timeout: 30 * time.Second},
+		httpClient: &http.Client{Transport: newRouteTransport(base), Timeout: 30 * time.Second},
 	}
 
 	// Derive the OIDC issuer from the Keycloak Route, unless pinned.
@@ -253,7 +258,7 @@ func (d *openshiftDriver) APIClient(ctx context.Context, tok Token) (*apiclient.
 		}
 		host = h
 	}
-	return apiclient.New(host, tok.AccessToken, d.httpClient)
+	return apiclient.New(host, tok.AccessToken, d.httpClient, sdkclient.WithHTTPClient(d.httpClient))
 }
 
 func (d *openshiftDriver) DeSeedTestUsers(ctx context.Context) error { return nil }

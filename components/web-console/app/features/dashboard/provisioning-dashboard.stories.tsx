@@ -36,6 +36,8 @@ const dashboard = createDashboardOperations({
 
 const provisioningMetrics = {
   ...mockOperationalDashboardMetrics,
+  // FR-025: the toolbar says the data is two minutes old.
+  lastSuccessfulRefresh: new Date(Date.now() - 2 * 60 * 1000),
   metrics: mockOperationalDashboardMetrics.metrics.map((metric) => {
     switch (metric.id) {
       case "provisioned-gateways":
@@ -138,7 +140,16 @@ const partialProvisioningMetrics = {
   ),
 };
 
-export const Default: Story = { args: storyArgs };
+export const Default: Story = {
+  args: storyArgs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText("Updated 2 minutes ago"),
+    ).toBeVisible();
+  },
+};
 
 // FR-021: the initial request is still in flight.
 export const Loading: Story = {
@@ -152,7 +163,8 @@ export const Loading: Story = {
   },
 };
 
-// FR-019: one widget is in the metric-unavailable state.
+// FR-019, WEB-OPS-35: one widget is in the metric-unavailable state and the
+// page shows the partial-load warning for the failed source.
 export const PartialLoad: Story = {
   args: { ...storyArgs, metrics: partialProvisioningMetrics },
   play: async ({ canvasElement }) => {
@@ -160,6 +172,9 @@ export const PartialLoad: Story = {
 
     await expect(
       await canvas.findByText("This metric couldn't be loaded."),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("Some dashboard metrics are unavailable"),
     ).toBeVisible();
   },
 };

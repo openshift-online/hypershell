@@ -267,6 +267,13 @@ with no in-memory state.
 - THEN the control plane SHALL NOT re-provision it
 - AND the tombstone SHALL be preserved
 
+#### Scenario: GTW-DEL-05.03 -- A stale write cannot restore a deleted Gateway
+
+- GIVEN a writer read a live Gateway and deletion committed before its update
+- WHEN the writer tries to replace the Gateway
+- THEN the API SHALL report the Gateway as not found
+- AND the write SHALL leave the tombstone unchanged and emit no update event
+
 ### Requirement: GTW-DEL-06 -- Finalization Gates Record Removal on Required Cleanup or a Recovery Path
 
 A Gateway SHALL NOT be considered finalized until each owned resource class is

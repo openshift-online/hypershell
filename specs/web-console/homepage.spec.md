@@ -3,7 +3,7 @@
 > **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
 
 **Status:** Active
-**Version:** 1.2.0
+**Version:** 1.3.0
 **Applies to:** `components/web-console` SPA and BFF, `packages/gateway-management-ui`, `packages/operational-dashboard-ui`, `components/api-server` placement contract
 **Tracks:** [GitHub issue 662](https://github.com/openshift-online/hypershell/issues/662), [HYPERSHELL-358](https://redhat.atlassian.net/browse/HYPERSHELL-358)
 
@@ -72,6 +72,8 @@ The page-owned surface SHALL begin with a default PatternFly page-section header
 When an announcement is configured, the homepage SHALL render an inline PatternFly info alert above the two-column grid. When no announcement is configured, the homepage SHALL render no alert.
 
 The production page SHALL keep its established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
+
+The Gateway health card header icon is a status icon, not a product icon: it SHALL be the shared status icon of the card's summary tone (WEB-HOME-06, `patterns/status-summary.md`). The other card header icons keep their established product icons.
 
 #### Scenario: WEB-HOME-03.01 -- Cards follow the defined hierarchy
 
@@ -156,9 +158,30 @@ The Gateway health card SHALL show a status alert, a healthy-count progress bar,
 
 Each attention entry SHALL show its status with the shared `GatewayStatus` component, passing the entry's status, the same way as the gateway list Status column (WEB-GLIS-03, `patterns/foundations/icon-status-tokens.md`). The shared status mapping SHALL choose the icon and color. An unrecognized status SHALL use the unknown appearance and SHALL NOT appear healthy. A warning or danger status SHALL show the shared localized **Attention required** label. The entry SHALL show the status once: it SHALL NOT render the raw status as a second text, and the status icon SHALL NOT carry a tooltip or `title` that repeats the status, so a screen reader announces it once. The homepage SHALL NOT keep its own status-to-icon mapping.
 
-When no gateway needs attention, the card SHALL show an all-healthy state and omit the attention list. When the summary source fails, only that card SHALL show a localized unavailable state with a Retry action (WEB-HOME-10).
+The card is a status summary (`patterns/status-summary.md`). It SHALL compute one summary tone from the summary response, using the shared status mapping for each attention entry's status (`patterns/foundations/icon-status-tokens.md`), with this precedence:
 
-The all-healthy message SHALL use localized plurals: no gateways yet, one healthy gateway, or all healthy gateways.
+| Tone | When |
+| --- | --- |
+| Danger | At least one attention entry has a status with the danger appearance. |
+| Warning | No attention entry has the danger appearance, and at least one has the warning appearance. |
+| Good | There are no attention entries and `healthy` equals `total`. |
+| Unknown | Every other case: attention entries exist but none has the danger or warning appearance (for example, only provisioning, pending, or unrecognized statuses), or there are no attention entries and `healthy` is less than `total`. |
+
+An attention entry never makes the tone Good, because the gateway in it is not healthy. The homepage SHALL NOT keep its own status-to-tone mapping; it SHALL derive each entry's appearance from the shared mapping.
+
+The tone SHALL drive every severity signal of the card:
+
+- The card header icon SHALL be the shared status icon of the tone: danger, warning, success for Good, and the gray unknown icon for Unknown. While the summary is loading or unavailable, the header icon SHALL be the unknown icon. The icon sits next to the card title and the status message, so it SHALL be hidden from assistive technology.
+- The status message SHALL be an inline alert. For Danger, Warning, and Good it SHALL use the danger, warning, and success alert variants. For Unknown it SHALL use the shared unknown appearance (the gray unknown icon) and SHALL NOT use a success, warning, or danger color.
+- The healthy-count progress bar SHALL use the danger, warning, or success variant for those tones, and the default variant, with no status color, for Unknown.
+
+The status message SHALL say:
+
+- when attention entries exist, how many gateways need attention;
+- when the tone is Good, that all gateways are healthy, with localized plurals: no gateways yet, one healthy gateway, or all healthy gateways;
+- when there are no attention entries and `healthy` is less than `total`, how many of the gateways are healthy (for example, `3 of 5 gateways are healthy`), with localized plurals. It SHALL NOT say that the gateways are healthy.
+
+The all-healthy message SHALL appear only when `healthy` equals `total`. When there are no attention entries, the card SHALL omit the attention list. When the summary source fails, only that card SHALL show a localized unavailable state with a Retry action (WEB-HOME-10).
 
 #### Scenario: WEB-HOME-06.01 -- Attention entries are data driven
 
@@ -169,9 +192,10 @@ The all-healthy message SHALL use localized plurals: no gateways yet, one health
 
 #### Scenario: WEB-HOME-06.02 -- All gateways are healthy
 
-- GIVEN the summary response contains five gateways and no attention entries
+- GIVEN the summary response contains five gateways, five healthy gateways, and no attention entries
 - WHEN the homepage renders
 - THEN the card SHALL report that all five gateways are healthy
+- AND the status message, progress bar, and header icon SHALL use the success tone
 - AND no attention entry SHALL be rendered
 
 #### Scenario: WEB-HOME-06.04 -- Healthy-message plurals match the count
@@ -193,18 +217,67 @@ The all-healthy message SHALL use localized plurals: no gateways yet, one health
 - AND the `Initializing` entry SHALL show the gray unknown icon, not a success icon
 - AND no entry SHALL repeat its status as a second text or as an icon `title`
 
+#### Scenario: WEB-HOME-06.06 -- Degraded-only attention shows the warning tone
+
+- GIVEN the summary response contains five gateways, three healthy, and two attention entries whose statuses are `Degraded`
+- WHEN the homepage renders
+- THEN the status message SHALL be a warning alert that says two gateways need attention
+- AND the progress bar SHALL use the warning variant
+- AND the card header icon SHALL be the shared warning status icon
+- AND the card SHALL NOT use the danger tone
+
+#### Scenario: WEB-HOME-06.07 -- A failed gateway takes precedence
+
+- GIVEN the summary response contains attention entries with the statuses `Degraded` and `Failed`
+- WHEN the homepage renders
+- THEN the status message, progress bar, and card header icon SHALL use the danger tone
+
+#### Scenario: WEB-HOME-06.08 -- Fewer healthy gateways and no attention entries is unknown
+
+- GIVEN the summary response contains five gateways, three healthy, and no attention entries
+- WHEN the homepage renders
+- THEN the status message SHALL say that three of five gateways are healthy
+- AND it SHALL use the shared unknown appearance, not a success, warning, or danger color
+- AND the progress bar SHALL use the default variant
+- AND the card header icon SHALL be the shared unknown status icon
+- AND the card SHALL NOT say that all gateways are healthy
+
+#### Scenario: WEB-HOME-06.09 -- Only in-progress or unrecognized attention is unknown
+
+- GIVEN the summary response contains attention entries whose statuses are `Provisioning` and `Initializing`
+- WHEN the homepage renders
+- THEN the status message SHALL say that two gateways need attention
+- AND the status message, progress bar, and card header icon SHALL use the Unknown tone
+
 #### Scenario: WEB-HOME-06.03 -- Gateway source failure is isolated
 
 - GIVEN `GET /api/homepage/summary` fails
 - WHEN the homepage renders
 - THEN Gateway health SHALL show a localized unavailable state
+- AND the card header icon SHALL be the shared unknown status icon
 - AND the CTA, Learn and explore, and role-dependent card behavior SHALL remain usable
 
 ### Requirement: WEB-HOME-07 -- Platform Overview
 
-Platform overview SHALL show a gateway status donut and an active-sandbox status donut. Each donut SHALL show the total in its center, status labels and counts in its legend, and colors aligned with the approved status treatment. Running gateways and active sandboxes SHALL use the PatternFly success color. The BFF SHALL derive gateway and sandbox counts from authorized aggregate sources; the browser SHALL NOT combine paginated list pages to synthesize platform totals. The active-sandbox total SHALL be the replica-safe fleet total of `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04, the same value that the operational dashboard shows (`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-10). The idle sandbox count SHALL come from the control-plane attention gauges, read from the metrics source for control-plane and gateway series (OBS-GMD-09).
+Platform overview SHALL show a gateway status donut and an active-sandbox status donut. Each donut SHALL show the total in its center and status labels and counts in its legend. The BFF SHALL derive gateway and sandbox counts from authorized aggregate sources; the browser SHALL NOT combine paginated list pages to synthesize platform totals. The active-sandbox total SHALL be the replica-safe fleet total of `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04, the same value that the operational dashboard shows (`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-10). The idle sandbox count SHALL come from the control-plane attention gauges, read from the metrics source for control-plane and gateway series (OBS-GMD-09).
 
-Each donut SHALL omit legend entries whose count is zero. When a donut total is zero, it SHALL show only the zero total and no legend. Legend text SHALL remain normal body-text size and SHALL NOT scale as the card or window grows.
+Each donut SHALL use the shared `StatusDonutChart` that `packages/operational-dashboard-ui` exports (WEB-OPS-16, `patterns/status-chart.md`), at its compact size. The homepage SHALL NOT keep its own chart component, a fixed chart size, or its own chart color map. Through the shared chart, each donut SHALL:
+
+- measure its container with a resize observer and keep the legend inside the card without clipping;
+- take each segment color from the shared chart status colors (`chartStatusColor`, `patterns/foundations/icon-status-tokens.md`) of the bucket's appearance, with no hex value;
+- have a localized accessible title and a localized accessible description that names the chart and says that it shows the count by status;
+- keep the PatternFly dark-mode chart text treatment, so the center total, subtitle, and legend text stay readable in the light and dark themes.
+
+Each bucket SHALL take its appearance from the status vocabulary that the operational dashboard uses for the same resource:
+
+- **Gateway status** buckets are gateway statuses, so they SHALL use the shared status mapping (`gatewayStatusAppearance`): for example `Running` is success, `Degraded` is warning, `Failed` is danger, `Pending` and `Provisioning` are info, and an unrecognized status is gray (the chart neutral color).
+- **Active-sandbox status** buckets are sandbox lifecycle groups, so they SHALL use the Sandbox status appearances of WEB-OPS-16: `active` is success, `expiring` is warning, `orphaned` is danger, and `idle` is info. The homepage SHALL build the donut with the Sandbox status builder that `packages/operational-dashboard-ui` exports for its Sandbox status donut (`buildSandboxStatusData`) and SHALL NOT keep a second copy of the buckets, their appearances, or their labels.
+
+Expiring, idle, and orphaned sandboxes are part of the active-sandbox total, so the `active` bucket SHALL be the total minus the expiring, idle, and orphaned counts, and never less than zero. The BFF SHALL send the `active` count that way, and the homepage SHALL compute it from the total and the lifecycle counts in the same way as the operational dashboard. The sum of the sandbox legend counts SHALL equal the center total (`patterns/status-chart.md`, "Keep the center total consistent with legend values"). When the lifecycle gauges are scraped at a different moment from the total and their sum is larger than the total, the `active` bucket is zero.
+
+Each legend entry SHALL use the localized status donut legend text, for example `Running: 35` or `Expiring soon: 9`, and SHALL NOT show a raw response key. A gateway legend label is the API-supplied gateway status, as the gateway lists show it. A sandbox legend label is the localized lifecycle label of the operational dashboard: **Active**, **Expiring soon**, **Idle**, or **Orphaned**.
+
+Each donut SHALL omit legend entries whose count is zero. When a donut total is zero, the section SHALL NOT draw a chart: it SHALL show the localized zero count in text, for example `0 gateways` or `0 active sandboxes`, and no legend. Legend text SHALL remain normal body-text size and SHALL NOT scale as the card or window grows.
 
 When one platform-overview source fails, the affected chart or cluster section SHALL show a localized unavailable state while unaffected sections remain visible.
 
@@ -227,8 +300,26 @@ When one platform-overview source fails, the affected chart or cluster section S
 
 - GIVEN the platform-overview response reports a total of zero gateways and active sandboxes
 - WHEN an administrator opens the homepage
-- THEN both donuts SHALL show zero in their centers
-- AND no gateway or active-sandbox status legend SHALL be rendered
+- THEN the gateway and active-sandbox sections SHALL each show their localized zero count in text
+- AND no donut chart and no gateway or active-sandbox status legend SHALL be rendered
+
+#### Scenario: WEB-HOME-07.05 -- Donuts use the shared chart and status colors
+
+- GIVEN the platform-overview response contains gateway counts for `Running`, `Provisioning`, `Degraded`, and `Failed`, and sandbox counts for `active`, `expiring`, `idle`, and `orphaned`
+- WHEN an administrator opens the homepage in the light theme and then in the dark theme
+- THEN both donuts SHALL render through the shared `StatusDonutChart`
+- AND the `Running` and `active` segments SHALL use the success chart color, `Degraded` and `expiring` the warning color, `Failed` and `orphaned` the danger color, and `Provisioning` and `idle` the info color
+- AND no segment color SHALL be a hex value
+- AND each donut SHALL have a localized accessible title and description
+- AND the center total and legend text SHALL be readable in both themes
+
+#### Scenario: WEB-HOME-07.06 -- Sandbox legend counts add up to the center total
+
+- GIVEN the active-sandbox total is 128, with 9 expiring, 5 idle, and 2 orphaned sandboxes
+- WHEN an administrator opens the homepage
+- THEN the sandbox donut SHALL show 128 in its center
+- AND its legend SHALL show `Active: 112`, `Expiring soon: 9`, `Idle: 5`, and `Orphaned: 2`
+- AND the BFF SHALL send the `active` count as 112
 
 #### Scenario: WEB-HOME-07.04 -- Active sandboxes count every gateway
 
@@ -283,7 +374,7 @@ One platform-overview refetch reloads every platform-overview section. When the 
 
 The warning severity is an approved departure from the danger alert that `patterns/error-recovery.md` uses for API errors. One unavailable homepage section does not stop the user's task: the rest of the homepage stays usable, and each section summarizes data that the user can also open on its own page. Issue #1356 (implementation clarification 5) keeps the existing warning treatment for this reason.
 
-The production Storybook stories for the homepage SHALL cover the loaded data, the loading state of the summary and platform-overview queries, the Gateway health unavailable state (summary query failed, with Retry), and partial platform data (`patterns/foundations/state-coverage.md`).
+The production Storybook stories for the homepage SHALL cover the loaded data, the loading state of the summary and platform-overview queries, the Gateway health unavailable state (summary query failed, with Retry), partial platform data, and the Gateway health Warning (degraded-only attention) and Unknown (fewer healthy gateways than the total, with no attention entries) tones (`patterns/foundations/state-coverage.md`, `patterns/status-summary.md`).
 
 #### Scenario: WEB-HOME-10.01 -- Independent source failures
 
@@ -321,6 +412,13 @@ The production Storybook stories for the homepage SHALL cover the loaded data, t
 - WHEN a reviewer opens them
 - THEN a Loading story SHALL show the stable loading state of every data-backed card
 - AND a Gateway health unavailable story SHALL show the Gateway health warning alert with Retry while the other cards render
+
+#### Scenario: WEB-HOME-10.06 -- Stories cover the Gateway health tones
+
+- GIVEN the production homepage Storybook stories
+- WHEN a reviewer opens them
+- THEN a Gateway health warning story SHALL show degraded-only attention entries with the warning alert, progress bar, and header icon
+- AND a Gateway health unknown story SHALL show fewer healthy gateways than the total, with no attention entries, in the shared unknown appearance and without the all-healthy message
 
 ### Requirement: WEB-HOME-11 -- Homepage Actions
 

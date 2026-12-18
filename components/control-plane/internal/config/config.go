@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -285,6 +286,12 @@ type Config struct {
 	// helm.DefaultMutationAdmissionLimitPerCaller (50000, OSG-CORE-20).
 	MutationAdmissionLimitPerCaller uint32
 
+	// EnableSandboxUpdates turns on OpenShell's stopped-sandbox updates
+	// (SandboxUpdates/UpdateSandbox) in every gateway's [openshell.gateway]
+	// config. Sourced from GATEWAY_ENABLE_SANDBOX_UPDATES; unset uses
+	// helm.DefaultEnableSandboxUpdates (true, OSG-CORE-23).
+	EnableSandboxUpdates bool
+
 	// CITrustEnabled toggles the CI trust reconciler that realizes CIProvider
 	// and CITrust resources as Keycloak IdPs, claim mappers, and token-exchange
 	// permissions. OFF by default: the reconciler requires a Keycloak admin
@@ -368,6 +375,13 @@ type Config struct {
 	// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER; the default is
 	// system:serviceaccount:<HYPERSHELL_NAMESPACE>:hypershell-api-server.
 	PlatformServiceAccountAPIServerUser string
+	// PlatformServiceAccountAccessTokenLifespanSeconds is the
+	// access.token.lifespan of the Keycloak client of every imported account,
+	// from 1 to 180 seconds inclusive. Sourced from
+	// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS; the
+	// default is 175, which keeps a token whose iat and exp cross a second
+	// boundary within the 180-second CI token broker cap (PLAT-CITR-24).
+	PlatformServiceAccountAccessTokenLifespanSeconds int
 }
 
 // DefaultAPIServerServiceAccountName is the API server ServiceAccount of the
@@ -377,6 +391,19 @@ const DefaultAPIServerServiceAccountName = "hypershell-api-server"
 // DefaultPlatformServiceAccountResyncInterval is the default full-pass interval
 // of the per-account identity reconciler (PLAT-PSA-29).
 const DefaultPlatformServiceAccountResyncInterval = 10 * time.Minute
+
+// PlatformServiceAccountAccessTokenLifespanSetting names the access token
+// lifespan of the client of every imported account (PLAT-PSA-29).
+const PlatformServiceAccountAccessTokenLifespanSetting = "HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS"
+
+// DefaultPlatformServiceAccountAccessTokenLifespanSeconds and
+// MaxPlatformServiceAccountAccessTokenLifespanSeconds are the default and the
+// largest accepted value of PlatformServiceAccountAccessTokenLifespanSetting.
+// The maximum is the CI token broker cap (PLAT-CITR-24).
+const (
+	DefaultPlatformServiceAccountAccessTokenLifespanSeconds = serviceaccountkeycloak.DefaultImportedAccessTokenLifespanSeconds
+	MaxPlatformServiceAccountAccessTokenLifespanSeconds     = serviceaccountkeycloak.MaxImportedAccessTokenLifespanSeconds
+)
 
 func Load() (*Config, error) {
 	cfg := &Config{
@@ -508,6 +535,14 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER: %w", err)
 	}
 	cfg.MutationAdmissionLimitPerCaller = limit
+
+	// A value that is not a boolean fails startup rather than silently turning
+	// sandbox updates off (OSG-CORE-23.03).
+	sandboxUpdates, err := helm.ParseEnableSandboxUpdates(os.Getenv("GATEWAY_ENABLE_SANDBOX_UPDATES"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid GATEWAY_ENABLE_SANDBOX_UPDATES: %w", err)
+	}
+	cfg.EnableSandboxUpdates = sandboxUpdates
 
 	if v := os.Getenv("GATEWAY_OPERATOR_WORKSPACE"); v != "" {
 		workspace, err := helm.ParseOperatorWorkspace(v)
@@ -666,7 +701,35 @@ func loadPlatformServiceAccountIdentity(cfg *Config) error {
 		}
 		cfg.PlatformServiceAccountAPIServerUser = raw
 	}
+	lifespan, err := parseAccessTokenLifespan(os.Getenv(PlatformServiceAccountAccessTokenLifespanSetting))
+	if err != nil {
+		return err
+	}
+	cfg.PlatformServiceAccountAccessTokenLifespanSeconds = lifespan
 	return nil
+}
+
+// parseAccessTokenLifespan reads
+// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS: an empty
+// value is the default, any other value is a decimal integer number of seconds
+// from 1 to 180 inclusive, with no sign and no unit.
+func parseAccessTokenLifespan(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultPlatformServiceAccountAccessTokenLifespanSeconds, nil
+	}
+	invalid := fmt.Errorf("invalid %s %q: must be a whole number of seconds from 1 to %d inclusive, with no unit",
+		PlatformServiceAccountAccessTokenLifespanSetting, raw, MaxPlatformServiceAccountAccessTokenLifespanSeconds)
+	for _, r := range raw {
+		if r < '0' || r > '9' {
+			return 0, invalid
+		}
+	}
+	seconds, err := strconv.Atoi(raw)
+	if err != nil || seconds < 1 || seconds > MaxPlatformServiceAccountAccessTokenLifespanSeconds {
+		return 0, invalid
+	}
+	return seconds, nil
 }
 
 // validateServiceAccountUser requires system:serviceaccount:<namespace>:<name>,

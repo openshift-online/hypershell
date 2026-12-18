@@ -244,7 +244,7 @@ func TestProbeGrantAndScope(t *testing.T) {
 	host := "web-demo." + testDomain
 	r := route{Host: host, IP: "10.0.0.5", PodName: p.Name, PodUID: string(p.UID), Gateway: g}
 
-	if services, _ := c.probedServices(t.Context(), in, g, []route{r}, true, time.Now()); len(services) != 0 {
+	if services, _, err := c.probeAndRelease(t.Context(), in, g, []route{r}, true, time.Now()); err != nil || len(services) != 0 {
 		t.Fatal("served before the check")
 	}
 	writes := k.writes()
@@ -270,7 +270,7 @@ func TestProbeGrantAndScope(t *testing.T) {
 	}
 	next := r
 	next.PodUID = "new"
-	if services, _ := c.probedServices(t.Context(), in, g, []route{next}, true, time.Now()); len(services) != 0 {
+	if services, _, err := c.probeAndRelease(t.Context(), in, g, []route{next}, true, time.Now()); err != nil || len(services) != 0 {
 		t.Fatal("replacement served on the old pod's result")
 	}
 	waitListener(t, c, "new", listenerCurrent)
@@ -283,9 +283,11 @@ func TestProbeGrantAndScope(t *testing.T) {
 		{Host: "helper-demo." + testDomain, IP: "10.0.0.6", PodName: plain.Name, PodUID: string(plain.UID), Gateway: g},
 		{Host: "other-demo." + testDomain, IP: "10.0.0.7", PodName: op.Name, PodUID: string(op.UID), Gateway: g},
 	} {
-		c.probedServices(t.Context(), in, g, []route{next, bad}, true, time.Now())
+		if _, _, err := c.probeAndRelease(t.Context(), in, g, []route{next, bad}, true, time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		waitListener(t, c, types.UID(bad.PodUID), listenerUnknown)
-		if services, withheld := c.probedServices(t.Context(), in, g, []route{next, bad}, true, time.Now()); len(services) != 1 || withheld[bad.Host] != ReasonListenerCertificate {
+		if services, withheld, err := c.probeAndRelease(t.Context(), in, g, []route{next, bad}, true, time.Now()); err != nil || len(services) != 1 || withheld[bad.Host] != ReasonListenerCertificate {
 			t.Fatalf("pod %s not withheld: %v %v", bad.PodName, services, withheld)
 		}
 	}
@@ -305,7 +307,9 @@ func TestProbeGrantAndScope(t *testing.T) {
 	count := len(probed)
 	mu.Unlock()
 	recheckListener(c, "new")
-	c.probedServices(t.Context(), in, g, []route{next}, true, time.Now())
+	if _, _, err := c.probeAndRelease(t.Context(), in, g, []route{next}, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(50 * time.Millisecond)
 	waitListener(t, c, "new", listenerUnknown)
 	mu.Lock()
@@ -315,7 +319,7 @@ func TestProbeGrantAndScope(t *testing.T) {
 	mu.Unlock()
 
 	// Not serving: the grant and every result are dropped.
-	if services, withheld := c.probedServices(t.Context(), in, g, []route{next}, false, time.Now()); len(services) != 0 || len(withheld) != 0 {
+	if services, withheld, err := c.probeAndRelease(t.Context(), in, g, []route{next}, false, time.Now()); err != nil || len(services) != 0 || len(withheld) != 0 {
 		t.Fatal("probed while not serving")
 	}
 	if grantFor(t, k, g.Namespace, ProbeGrantRole) != nil {
@@ -340,7 +344,7 @@ func TestProbeGrantFailureWithholds(t *testing.T) {
 	in := &ingress{cfg: testConfig(), d: k}
 	host := "web-demo." + testDomain
 	r := route{Host: host, IP: "10.0.0.5", PodName: p.Name, PodUID: string(p.UID), Gateway: g}
-	services, withheld := c.probedServices(t.Context(), in, g, []route{r}, true, time.Now())
+	services, withheld, _ := c.probeAndRelease(t.Context(), in, g, []route{r}, true, time.Now())
 	time.Sleep(50 * time.Millisecond)
 	if len(services) != 0 || withheld[host] != ReasonListenerCertificate || called {
 		t.Fatalf("checked or served without the grant: %v %v", services, withheld)

@@ -5,16 +5,21 @@ import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  defaultOpenShellGatewayServiceAccountListRequest,
   GatewayOperationError,
   type GatewayAccessGrantRecord,
   type GatewayOperations,
+  type OpenShellGatewayServiceAccountListRequest,
   type OpenShellGatewayServiceAccountRecord,
 } from "../application/gateway-types";
 import {
   GatewayUiProvider,
   type GatewayUiCurrentUser,
 } from "../gateway-ui-provider";
-import { ServiceAccountsPage } from "./service-accounts-page";
+import {
+  ServiceAccountsPage,
+  type ServiceAccountsPageProps,
+} from "./service-accounts-page";
 
 const account: OpenShellGatewayServiceAccountRecord = {
   clientId: "service-client",
@@ -100,7 +105,10 @@ function page(
   };
 }
 
-function renderPage(currentUser?: GatewayUiCurrentUser) {
+function renderPage(
+  currentUser?: GatewayUiCurrentUser,
+  props: Partial<ServiceAccountsPageProps> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       mutations: { retry: false },
@@ -121,7 +129,7 @@ function renderPage(currentUser?: GatewayUiCurrentUser) {
               navigate: vi.fn(),
             }}
           >
-            <ServiceAccountsPage gatewayId="gateway-1" />
+            <ServiceAccountsPage gatewayId="gateway-1" {...props} />
           </GatewayUiProvider>
         </QueryClientProvider>
       </IntlProvider>,
@@ -144,6 +152,22 @@ async function openCreateDialog(user: ReturnType<typeof userEvent.setup>) {
     "release-bot",
   );
   return createDialog;
+}
+
+// A destructive confirmation shows the warning icon beside its title and a
+// danger confirming button; Cancel stays a link button (WEB-GLIS-20).
+function expectDestructiveTreatment(dialog: HTMLElement, confirmName: string) {
+  const title = dialog.querySelector(".pf-v6-c-modal-box__title");
+  expect(title?.className).toContain("pf-m-warning");
+  expect(
+    title?.querySelector(".pf-v6-c-modal-box__title-icon svg"),
+  ).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: confirmName }).className,
+  ).toContain("pf-m-danger");
+  expect(
+    within(dialog).getByRole("button", { name: "Cancel" }).className,
+  ).toContain("pf-m-link");
 }
 
 describe("ServiceAccountsPage", () => {
@@ -241,6 +265,47 @@ describe("ServiceAccountsPage", () => {
   });
 
   // Verifies: GTW-BOOT-08.03
+  // Verifies: WEB-ACC-03.05, WEB-GLIS-34
+  it("asks the host to replace a page past the last page with the last page", async () => {
+    const onCollectionStateChange =
+      vi.fn<NonNullable<ServiceAccountsPageProps["onCollectionStateChange"]>>();
+    const collectionState: OpenShellGatewayServiceAccountListRequest = {
+      ...defaultOpenShellGatewayServiceAccountListRequest,
+      page: 5,
+      search: "bot",
+    };
+    mocks.list.mockResolvedValue({ ...page([]), page: 5, total: 25 });
+    renderPage(undefined, { collectionState, onCollectionStateChange });
+
+    await waitFor(() => {
+      expect(onCollectionStateChange).toHaveBeenCalledWith(
+        { ...collectionState, page: 2 },
+        "page-correction",
+      );
+    });
+    // The empty page past the end shows loading, not the empty state.
+    expect(
+      screen.getByRole("progressbar", { name: "Loading service account" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("No matching gateway service accounts"),
+    ).toBeNull();
+  });
+
+  it("does not offer a sort on the Workspaces column", async () => {
+    renderPage();
+    await screen.findByText("deploy-bot");
+
+    const workspacesHeader = screen.getByRole("columnheader", {
+      name: "Workspaces",
+    });
+    expect(within(workspacesHeader).queryByRole("button")).toBeNull();
+    const expirationHeader = screen.getByRole("columnheader", {
+      name: "Expiration",
+    });
+    expect(within(expirationHeader).getByRole("button")).toBeTruthy();
+  });
+
   it("shows service accounts with a warning when workspace memberships are unavailable", async () => {
     mocks.list.mockResolvedValue({
       ...page([
@@ -638,8 +703,11 @@ describe("ServiceAccountsPage", () => {
       within(setupDialog).getByRole("button", { name: "Close" }),
     );
     const lossDialog = screen.getByRole("dialog", {
-      name: "Leave without saving the client secret?",
+      name: /Leave without saving the client secret\?$/u,
     });
+    expect(
+      lossDialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
     expect(lossDialog.textContent).toContain("create a replacement");
     await user.click(
       within(lossDialog).getByRole("button", { name: "Return to setup" }),
@@ -736,6 +804,68 @@ describe("ServiceAccountsPage", () => {
     ).toBeTruthy();
     expect(within(dialog).getByDisplayValue("release-bot")).toBeTruthy();
     expect(dialog.textContent).toContain("delete it and create a replacement");
+    expect(mocks.create).toHaveBeenCalledOnce();
+  });
+
+  it("disables create until the required name is complete", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("deploy-bot");
+
+    await user.click(
+      screen.getByRole("button", { name: "Create gateway service account" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Create gateway service account",
+    });
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    const name = within(dialog).getByRole("textbox", {
+      name: "Service account name",
+    });
+
+    expect(submit.disabled).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+    await user.type(name, "release-bot");
+    expect(submit.disabled).toBe(false);
+    await user.clear(name);
+    expect(submit.disabled).toBe(true);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  // Verifies: OSG-SACC-11
+  it("explains a denied create and keeps create disabled", async () => {
+    mocks.create.mockRejectedValue(new GatewayOperationError("denied"));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("deploy-bot");
+
+    await user.click(
+      screen.getByRole("button", { name: "Create gateway service account" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Create gateway service account",
+    });
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Service account name" }),
+      "release-bot",
+    );
+    await user.click(submit);
+
+    expect(
+      await within(dialog).findByText(
+        "You don't have permission to create a gateway service account for this gateway.",
+      ),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toContain(
+      "Review the values and try again.",
+    );
+    expect(submit.disabled).toBe(true);
+    expect(within(dialog).getByDisplayValue("release-bot")).toBeTruthy();
     expect(mocks.create).toHaveBeenCalledOnce();
   });
 
@@ -841,7 +971,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.queryByRole("menuitem", { name: "Edit role" })).toBeNull();
   });
 
-  // Verifies: OSG-SACC-11.04, WEB-GLIS-29.06
+  // Verifies: OSG-SACC-11.04, WEB-GLIS-29.06, WEB-GLIS-20.02, WEB-GLIS-20.03, WEB-GLIS-25.04
   it("loads repeatable setup and confirms revoke and delete separately", async () => {
     const user = userEvent.setup();
     const userAccount: OpenShellGatewayServiceAccountRecord = {
@@ -921,9 +1051,10 @@ describe("ServiceAccountsPage", () => {
       screen.getByRole("menuitem", { name: "Revoke service account" }),
     );
     const revokeDialog = screen.getByRole("dialog", {
-      name: "Revoke deploy-bot?",
+      name: "Warning alert:Revoke deploy-bot?",
     });
     expect(revokeDialog.textContent).toContain("Tokens already issued");
+    expectDestructiveTreatment(revokeDialog, "Revoke");
     await user.click(
       within(revokeDialog).getByRole("button", { name: "Revoke" }),
     );
@@ -936,9 +1067,10 @@ describe("ServiceAccountsPage", () => {
       screen.getByRole("menuitem", { name: "Delete service account" }),
     );
     const deleteDialog = screen.getByRole("dialog", {
-      name: "Permanently delete deploy-bot?",
+      name: "Warning alert:Permanently delete deploy-bot?",
     });
     expect(deleteDialog.textContent).toContain("removes the Keycloak identity");
+    expectDestructiveTreatment(deleteDialog, "Delete");
     await user.click(
       within(deleteDialog).getByRole("button", { name: "Delete" }),
     );

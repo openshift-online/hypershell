@@ -41,6 +41,9 @@ import (
 )
 
 type Config struct {
+	// LocalAuthorization is a deployment setting, never a gateway input.
+	LocalAuthorization bool `json:"-"`
+
 	SystemNamespace, PodCIDR, ProxyImage, IssuerIP string
 	AdminID, AdminSecretFile                       string
 	Domain, Issuer, IssuerCA                       string
@@ -63,6 +66,7 @@ type Config struct {
 	ServiceAccountName string
 }
 type Gateway struct {
+	allWorkspaces                                                      bool // only set by managed fleet admission
 	InlineCA, AuthName, AuthIP                                         string
 	AuthClient                                                         *http.Client `json:"-"`
 	GatewayNamespace                                                   string
@@ -70,6 +74,7 @@ type Gateway struct {
 	AuthPort                                                           int
 }
 type route struct {
+	workspaceUID                types.UID
 	Generation                  string
 	PodName, PodUID, SandboxID  string
 	Host, IP, Version           string
@@ -78,9 +83,15 @@ type route struct {
 	Until                       time.Time
 }
 type controller struct {
-	podReads   supervisorReads
-	restart    RestartSandbox
-	syncExpiry map[string]time.Time
+	edgeChanged              chan struct{}
+	edgeApplied              map[string]string
+	edgePods, edgeNamespaces *edgeWatch
+	readyWorkspaces          map[string]map[string]types.UID
+	pending                  map[string]*gatewayEvents
+	routeSlots, manageSlots  chan struct{}
+	podReads                 supervisorReads
+	restart                  RestartSandbox
+	syncExpiry               map[string]time.Time
 	auth.UnimplementedAuthorizationServer
 	mu        sync.RWMutex
 	health    map[string]*discoveryHealth
@@ -96,13 +107,16 @@ type controller struct {
 	domain    string
 	kube      kubernetes.Interface
 	// Application Gateway runtime (OSG-SVCX-21 to OSG-SVCX-25).
-	appGateway     bool
-	clusterChecked bool
-	clusterReason  string
-	records        map[string]routingRecord
-	exposure       map[string][2]string
-	served         map[string]bool
-	servedBy       map[string]string
+	appGateway        bool
+	inspection        *activeConfirmer
+	ingress           *ingress
+	clusterGeneration uint64
+	clusterChecked    bool
+	clusterReason     string
+	records           map[string]routingRecord
+	exposure          map[string][2]string
+	served            map[string]bool
+	servedBy          map[string]string
 	// Served supervisor listener certificates (OSG-SVCX-26), by pod UID.
 	listenerProbe  ListenerProbe
 	listenerChecks map[types.UID]*listenerCheck
@@ -134,38 +148,83 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 		return errors.New("missing discovery snapshot")
 	}
 	var next []route
-	var allowed map[string]observedSupervisor
+	allowed := map[string]map[string]observedSupervisor{}
+	uids := map[string]types.UID{}
 	for _, r := range s.Routes {
 		ep := r.GetEndpoint()
 		ip, err := netip.ParseAddr(ep.GetHost())
-		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) {
+		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || !g.allWorkspaces && g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) {
 			continue
 		}
 		if !reportableNames(r.Workspace, r.Sandbox, r.Name) {
 			c.logUnreportable(ctx, g.Name, r.Workspace, r.Sandbox)
 			continue
 		}
-		if allowed == nil {
-			allowed, err = c.supervisorIPs(ctx, g)
-			if err != nil {
-				return err
+		scoped := g
+		if g.allWorkspaces {
+			var ok bool
+			scoped, ok = workspaceGateway(g, r.Workspace)
+			if !ok {
+				continue
 			}
 		}
-		owner := allowed[ip.String()]
+		if _, seen := allowed[scoped.Namespace]; !seen {
+			allowed[scoped.Namespace] = nil
+			if g.allWorkspaces {
+				ns, err := c.kube.CoreV1().Namespaces().Get(ctx, scoped.Namespace, meta.GetOptions{})
+				if err != nil || !ownsWorkspace(scoped, ns) {
+					continue
+				}
+				uids[scoped.Namespace] = ns.UID
+			}
+			allowed[scoped.Namespace], err = c.supervisorIPs(ctx, scoped)
+			if err != nil {
+				if !g.allWorkspaces {
+					return err
+				}
+				slog.WarnContext(ctx, "Could not verify workspace supervisors", "gateway", g.Name, "workspace", r.Workspace, "error", err)
+				continue
+			}
+		}
+		owner := allowed[scoped.Namespace][ip.String()]
 		if owner.name != r.Sandbox || !owner.listener {
 			continue
 		}
-		next = append(next, route{Host: r.Hostname, IP: ip.String(), PodName: owner.pod, PodUID: owner.version, SandboxID: owner.id, Version: fmt.Sprintf("%s-%d", r.InstallationVersion, r.DeclarationRevision), Gateway: g, Until: r.ExpiresAt.AsTime(), Workspace: r.Workspace, Sandbox: r.Sandbox, Service: r.Name})
+		next = append(next, route{workspaceUID: uids[scoped.Namespace], Host: r.Hostname, IP: ip.String(), PodName: owner.pod, PodUID: owner.version, SandboxID: owner.id, Version: fmt.Sprintf("%s-%d", r.InstallationVersion, r.DeclarationRevision), Gateway: scoped, Until: r.ExpiresAt.AsTime(), Workspace: r.Workspace, Sandbox: r.Sandbox, Service: r.Name})
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.managed {
 		h := c.healthLocked(g.Name)
+		if h.disconnected || c.connected[g.Name] != c.enabled[g.Name] {
+			c.inventoryChangedLocked(g.Name)
+		}
 		h.disconnected, h.last = false, time.Now()
+		if ev := c.pending[g.Name]; ev != nil {
+			if len(s.Routes) != 0 || !c.enabled[g.Name] {
+				ev.emptySince = time.Time{}
+			} else if ev.emptySince.IsZero() || !c.connected[g.Name] {
+				ev.emptySince = h.last
+				notify(ev.manage)
+			}
+		}
 		c.connected[g.Name] = c.enabled[g.Name]
 		if !c.enabled[g.Name] {
 			next = nil
 		}
+	}
+	now := time.Now()
+	live := func(rs []route) bool {
+		for _, r := range rs {
+			if now.Before(r.Until) {
+				return true
+			}
+		}
+		return false
+	}
+	if e := c.pending[g.Name]; e != nil && live(c.views[g.Name]) != live(next) {
+		notify(e.manage)
+		notify(e.inventory)
 	}
 	c.views[g.Name] = next
 	c.reindexLocked(time.Now())
@@ -190,10 +249,17 @@ func (c *controller) reindexLocked(now time.Time) {
 			// Discovery establishes demand. Only publish after the installation's
 			// authentication proxy and verifier are ready.
 			if c.managed && r.Gateway.Credentials == "" {
+				if r.Gateway.allWorkspaces {
+					uid, prepared := c.readyWorkspaces[r.Gateway.Name][r.Gateway.Namespace]
+					if !prepared || uid != r.workspaceUID {
+						continue
+					}
+				}
 				g, ready := c.proxies[r.Gateway.Name]
 				if !ready {
 					continue
 				}
+				g.Namespace, g.Workspace = r.Gateway.Namespace, r.Workspace
 				r.Gateway = g
 			}
 			previous := c.index[r.Host]
@@ -208,6 +274,22 @@ func (c *controller) reindexLocked(now time.Time) {
 	for host, version := range c.public {
 		if index[host].Version != version || index[host].Generation != c.index[host].Generation || !now.Before(c.index[host].Until) {
 			delete(c.public, host)
+		}
+	}
+	for host, r := range c.index {
+		if index[host].Generation != r.Generation {
+			c.signalLocked(r.Gateway.Name)
+			delete(c.served, host)
+			delete(c.servedBy, host)
+		}
+	}
+	for host, r := range index {
+		if old := c.index[host]; old.Generation != r.Generation {
+			c.signalLocked(r.Gateway.Name)
+		} else if !old.Until.Equal(r.Until) {
+			// A late renewal can arrive after the advertised refresh deadline.
+			// This only wakes the in-memory diff, never Kubernetes reconciliation.
+			c.inventoryChangedLocked(r.Gateway.Name)
 		}
 	}
 	c.index = index
@@ -234,11 +316,26 @@ func (c *controller) lookup(host string) (route, bool, bool) {
 
 func (c *controller) watch(ctx context.Context, g Gateway) error {
 	if c.managed {
-		defer func() { c.mu.Lock(); c.connected[g.Name] = false; c.mu.Unlock() }()
+		defer func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.connected[g.Name] {
+				c.connected[g.Name] = false
+				c.inventoryChangedLocked(g.Name)
+			}
+		}()
 	}
 	return rotateDiscovery(ctx, func(ctx context.Context, send func(*pb.ServiceRouteSnapshot) error) error {
 		return c.readDiscovery(ctx, g, send)
 	}, func(s *pb.ServiceRouteSnapshot) error { return c.replace(ctx, g, s) })
+}
+
+func discoveryScope(g Gateway) *dm.WorkspaceSelector {
+	scope := &dm.WorkspaceSelector{Selection: &dm.WorkspaceSelector_AllWorkspaces{AllWorkspaces: &dm.AllWorkspaces{}}}
+	if !g.allWorkspaces && g.Workspace != "" {
+		scope.Selection = &dm.WorkspaceSelector_Workspace{Workspace: g.Workspace}
+	}
+	return scope
 }
 
 func (c *controller) readDiscovery(ctx context.Context, g Gateway, send func(*pb.ServiceRouteSnapshot) error) error {
@@ -262,11 +359,7 @@ func (c *controller) readDiscovery(ctx context.Context, g Gateway, send func(*pb
 		return fmt.Errorf("connect to gateway %s discovery: %w", g.Name, err)
 	}
 	defer func() { _ = conn.Close() }()
-	scope := &dm.WorkspaceSelector{Selection: &dm.WorkspaceSelector_AllWorkspaces{AllWorkspaces: &dm.AllWorkspaces{}}}
-	if g.Workspace != "" {
-		scope.Selection = &dm.WorkspaceSelector_Workspace{Workspace: g.Workspace}
-	}
-	stream, err := pb.NewServiceDiscoveryClient(conn).WatchServiceRoutes(ctx, &pb.WatchServiceRoutesRequest{WorkspaceScope: scope})
+	stream, err := pb.NewServiceDiscoveryClient(conn).WatchServiceRoutes(ctx, &pb.WatchServiceRoutesRequest{WorkspaceScope: discoveryScope(g)})
 	if err != nil {
 		return fmt.Errorf("watch service routes of gateway %s: %w", g.Name, err)
 	}
@@ -300,6 +393,9 @@ func RunWithReadiness(ctx context.Context, kube kubernetes.Interface, path strin
 		return err
 	}
 	cfg.applyIngressDefaults()
+	if err := cfg.configureLocalAuthorization(conn != nil); err != nil {
+		return err
+	}
 	if conn != nil {
 		return runManaged(ctx, kube, cfg, conn, &ingress{cfg: cfg, d: d, readiness: readiness}, clusterID, restart)
 	}
@@ -413,12 +509,21 @@ func (c *controller) supervisorIPs(ctx context.Context, g Gateway) (map[string]o
 // A fresh snapshot alone cannot protect against IP reuse between renewals.
 // Verify the live owner at authorization, including the pod incarnation.
 func (c *controller) currentSupervisor(ctx context.Context, r route) bool {
-	if r.PodName == "" || r.PodUID == "" || r.SandboxID == "" || r.Gateway.Namespace != r.Gateway.GatewayNamespace+"-default" || r.Workspace != "default" {
+	if r.PodName == "" || r.PodUID == "" || r.SandboxID == "" || r.Gateway.Namespace != r.Gateway.GatewayNamespace+"-"+r.Workspace || r.Workspace != r.Gateway.Workspace || (!r.Gateway.allWorkspaces && r.Workspace != "default") || (r.Gateway.allWorkspaces && workspaceOwner(r.Gateway.Namespace) != r.Gateway.GatewayNamespace) {
 		return false
 	}
 	p := c.livePod(ctx, r.Gateway.Namespace, r.PodName)
 	if p == nil || p.Status.PodIP != r.IP {
 		return false
+	}
+	if c.verificationMode() == "enforce" {
+		c.mu.RLock()
+		proof := c.listenerChecks[c.listenerKey(r)]
+		current := proof != nil && proof.state.serves() && proof.containerID != "" && proof.containerID == workload(p, "supervisor").ContainerID
+		c.mu.RUnlock()
+		if !current {
+			return false
+		}
 	}
 	owner, ok := identifySupervisor(p, r.Gateway)
 	return ok && owner.listener && owner.id == r.SandboxID && owner.name == r.Sandbox && owner.version == r.PodUID
@@ -444,4 +549,19 @@ func newController(ctx context.Context, kube kubernetes.Interface, cfg Config, c
 	admin := keycloak.NewAppsClient(serverURL, realm, cfg.AdminID, strings.TrimSpace(string(secret)), client)
 	c := &controller{restart: restart, managed: conn != nil, proxies: map[string]Gateway{}, disabled: map[string]bool{}, connected: map[string]bool{}, enabled: map[string]bool{}, public: map[string]string{}, kube: kube, domain: cfg.Domain, views: map[string][]route{}, verifiers: map[string]*oidc.IDTokenVerifier{}, records: map[string]routingRecord{}, exposure: map[string][2]string{}, served: map[string]bool{}, servedBy: map[string]string{}, listenerProbe: newListenerProbe(kube), listenerChecks: map[types.UID]*listenerCheck{}}
 	return c, admin, keys, nil
+}
+
+func (cfg *Config) configureLocalAuthorization(managed bool) error {
+	switch os.Getenv("HYPERSHELL_APPS_LOCAL_AUTHORIZATION") {
+	case "", "false":
+		cfg.LocalAuthorization = false
+	case "true":
+		if !managed || os.Getenv("HYPERSHELL_APPS_VERIFIER_MODE") != "enforce" {
+			return errors.New("local authorization requires managed verifier enforcement")
+		}
+		cfg.LocalAuthorization = true
+	default:
+		return errors.New("invalid application local authorization setting")
+	}
+	return nil
 }

@@ -85,7 +85,9 @@ export {
   defaultOpenShellGatewayServiceAccountListRequest,
   defaultGatewayListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   GatewayOperationError,
   grantablePlatformServiceAccountPageSize,
   grantablePlatformServiceAccountStatuses,
@@ -127,6 +129,7 @@ export type { GatewayConnection } from "./gateways/gateway-connections";
 export {
   GatewayPage,
   GatewaysPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,
@@ -245,6 +248,7 @@ export {
 // platform service accounts (WEB-PKG-04, WEB-PSA-22).
 export {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
@@ -258,6 +262,7 @@ export {
   type DialogTypeaheadOptionKind,
 } from "./shared/dialog-typeahead";
 export { useDebouncedValue } from "./shared/use-debounced-value";
+export { useRetry, type RetryAction } from "./shared/use-retry";
 export { SecretValueField } from "./shared/secret-value-field";
 
 // Shared connection commands and presentation reused by the console docs

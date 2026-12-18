@@ -106,6 +106,7 @@ export function AdoptionDashboardPageSurface({
         <DashboardNavigation
           current="Adoption"
           destinations={futureDashboards}
+          updatedLabel="Updated 2 minutes ago"
         />
         <DashboardPurpose>
           Are people adopting HyperShell? Are registrations, active use,
@@ -158,6 +159,8 @@ export function AdoptionDashboardPageSurface({
               title="Registration to first resource"
             >
               <DashboardDonut
+                ariaDesc="Registered users who have and haven't created a first gateway."
+                ariaTitle="First-gateway conversion chart"
                 label="Conversion"
                 value="68%"
                 segments={[

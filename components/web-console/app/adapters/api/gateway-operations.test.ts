@@ -1,4 +1,7 @@
-import { GatewayOperationError } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  gatewayListSearchMaxLength,
+  GatewayOperationError,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   SDKAPIError,
   type Gateway,
@@ -670,6 +673,40 @@ describe("gateway API operations adapter", () => {
     );
   });
 
+  // Verifies: WEB-GLIS-06.04, UIS-PERF-02
+  it.each(["a", "_", "'", "\\", "é", "界", "😀"])(
+    "keeps a maximum-length %s gateway search URL shorter than 2 KiB",
+    async (character) => {
+      const page = 999999999;
+      // The adapter rejects a response for a different page, so echo it.
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, page));
+      const search = character.repeat(
+        Math.floor(gatewayListSearchMaxLength / character.length),
+      );
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          onlyMine: true,
+          page,
+          search,
+          searchCreatedBy: true,
+          size: 100,
+          sortField: "activeSandboxes",
+        },
+        context,
+      );
+
+      const [[request]] = gatewayApi.list.mock.calls as [
+        [Record<string, boolean | number | string>],
+      ];
+      const url = `/api/hypershell/v1/gateways?${new URLSearchParams(
+        Object.entries(request).map(([key, value]) => [key, String(value)]),
+      ).toString()}`;
+      expect(url.length).toBeLessThan(2048);
+    },
+  );
+
   it("sorts gateway creators by the API created-by field", async () => {
     gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
 
@@ -708,6 +745,62 @@ describe("gateway API operations adapter", () => {
       expect.objectContaining({ orderBy: "active_sandbox_count desc" }),
       { signal: undefined },
     );
+  });
+
+  // Verifies: WEB-GLIS-02.12, OSG-SVCX-16
+  it.each(["asc", "desc"] as const)(
+    "sorts the Services column by the server-computed count (%s)",
+    async (sortDirection) => {
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          page: 1,
+          search: "",
+          sortDirection,
+          sortField: "exposedServices",
+        },
+        context,
+      );
+
+      expect(gatewayApi.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: `exposed_service_count ${sortDirection}`,
+        }),
+        { signal: undefined },
+      );
+    },
+  );
+
+  // Verifies: WEB-GLIS-02.17
+  it("maps an API that rejects the Services sort to a typed list failure", async () => {
+    gatewayApi.list.mockRejectedValue(
+      new SDKAPIError({
+        code: "",
+        href: "",
+        id: "",
+        kind: "Error",
+        operation_id: "operation-1",
+        reason: "invalid orderBy field: exposed_service_count",
+        status_code: 400,
+      }),
+    );
+
+    const failure = await controlPlane
+      .listGateways(
+        {
+          ...listRequest,
+          sortDirection: "desc",
+          sortField: "exposedServices",
+        },
+        context,
+      )
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(GatewayOperationError);
+    expect(failure).toMatchObject({ kind: "unknown" });
+    expect(gatewayApi.list).toHaveBeenCalledOnce();
   });
 
   it("maps explicit OIDC connection values from the gateway response", async () => {

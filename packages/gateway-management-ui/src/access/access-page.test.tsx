@@ -5,14 +5,17 @@ import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  defaultGatewayAccessListRequest,
   GatewayOperationError,
   type GatewayAccessCapabilities,
   type GatewayAccessGrantRecord,
+  type GatewayAccessListRequest,
   type GatewayAccessPage,
   type GatewayOperations,
 } from "../application/gateway-types";
 import { GatewayUiProvider } from "../gateway-ui-provider";
-import { AccessPage } from "./access-page";
+import type { GatewayCollectionStateChangeReason } from "../shared/resource-table";
+import { AccessPage, type AccessPageProps } from "./access-page";
 
 const creator: GatewayAccessGrantRecord = {
   grantedAt: "2026-08-21T12:00:00Z",
@@ -92,6 +95,39 @@ const viewerCapabilities: GatewayAccessCapabilities = {
   canManageOwners: false,
 };
 
+type AccessCollectionStateChange = (
+  state: GatewayAccessListRequest,
+  reason: GatewayCollectionStateChangeReason,
+) => void;
+
+// One page of the access list as the server returns it for a request, with
+// `total` grants in all.
+function serverAccessPage(
+  request: { page: number; size: number },
+  total: number,
+): GatewayAccessPage {
+  const start = (request.page - 1) * request.size;
+  const count = Math.max(0, Math.min(request.size, total - start));
+  return {
+    ...accessPage(
+      Array.from({ length: count }, (_unused, index) => {
+        const id = `${String(request.page)}-${String(index)}`;
+        return {
+          ...admin,
+          name: `Person ${id}`,
+          roleBindingId: `rb-${id}`,
+          userId: `u-${id}`,
+          username: `person-${id}`,
+        };
+      }),
+      ownerCapabilities,
+    ),
+    page: request.page,
+    size: request.size,
+    total,
+  };
+}
+
 function accessPage(
   items: readonly GatewayAccessGrantRecord[],
   capabilities: GatewayAccessCapabilities,
@@ -144,14 +180,18 @@ const operations: GatewayOperations = {
   getPlatformServiceAccountSubject: mocks.accountSubject,
 };
 
-function renderPage(currentUser?: { username?: string }) {
+function renderPage(
+  currentUser?: { username?: string },
+  accessProps: Omit<AccessPageProps, "gatewayId"> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       mutations: { retry: false },
       queries: { retry: false },
     },
   });
-  const view = render(
+  const navigate = vi.fn();
+  const tree = (props: Omit<AccessPageProps, "gatewayId">) => (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
@@ -161,18 +201,31 @@ function renderPage(currentUser?: { username?: string }) {
             collectionHref: "/",
             createHref: "/gateways/new",
             detailHref: (id) => `/gateways/${id}`,
-            navigate: vi.fn(),
+            navigate,
             platformServiceAccountDetailHref: (id) =>
               `/platform-service-accounts/${id}`,
             platformServiceAccountsHref: "/platform-service-accounts",
           }}
         >
-          <AccessPage gatewayId="gateway-1" />
+          <AccessPage gatewayId="gateway-1" {...props} />
         </GatewayUiProvider>
       </QueryClientProvider>
-    </IntlProvider>,
+    </IntlProvider>
   );
-  return { ...view, queryClient };
+  const view = render(tree(accessProps));
+  /** Renders the page with new props, as the host does after a URL change. */
+  const rerenderPage = (props: Omit<AccessPageProps, "gatewayId">) => {
+    view.rerender(tree(props));
+  };
+  return { ...view, queryClient, rerenderPage };
+}
+
+/** The header's sort state; a header without `aria-sort` is not sorted. */
+function columnSortState(name: string): string {
+  return (
+    screen.getByRole("columnheader", { name }).getAttribute("aria-sort") ??
+    "none"
+  );
 }
 
 describe("AccessPage", () => {
@@ -278,6 +331,77 @@ describe("AccessPage", () => {
     ).toBeNull();
   });
 
+  // Verifies: WEB-ACC-03.06
+  it("keeps a workspace filter from the URL visible when workspace memberships are unavailable", async () => {
+    const user1 = userEvent.setup();
+    const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
+    const collectionState: GatewayAccessListRequest = {
+      ...defaultGatewayAccessListRequest,
+      workspace: "team-a",
+    };
+    mocks.list.mockResolvedValue({
+      ...accessPage([creator, user], ownerCapabilities, []),
+      items: [creator, { ...user, workspaces: [] }],
+      workspaceVisibility: { status: "unavailable" },
+    });
+    const { rerenderPage } = renderPage(undefined, {
+      collectionState,
+      onCollectionStateChange,
+    });
+    await screen.findByText("Uma User");
+
+    expect(mocks.list).toHaveBeenCalledWith(
+      "gateway-1",
+      collectionState,
+      expect.any(AbortSignal),
+    );
+    const workspaceFilter = screen.getByRole("button", {
+      name: "Filter by workspace",
+    });
+    expect(workspaceFilter.textContent).toContain("team-a");
+
+    await user1.click(workspaceFilter);
+    await user1.click(screen.getByRole("option", { name: "All workspaces" }));
+    const cleared: GatewayAccessListRequest = {
+      ...collectionState,
+      page: 1,
+      workspace: undefined,
+    };
+    expect(onCollectionStateChange).toHaveBeenLastCalledWith(cleared, "filter");
+
+    rerenderPage({ collectionState: cleared, onCollectionStateChange });
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        cleared,
+        expect.any(AbortSignal),
+      );
+    });
+    expect(await screen.findByText("Uma User")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Filter by workspace" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-ACC-03.06
+  it("keeps a workspace filter from the URL visible when the gateway has one workspace", async () => {
+    mocks.list.mockResolvedValue(
+      accessPage([user], ownerCapabilities, ["default"]),
+    );
+    renderPage(undefined, {
+      collectionState: {
+        ...defaultGatewayAccessListRequest,
+        workspace: "default",
+      },
+      onCollectionStateChange: vi.fn<AccessCollectionStateChange>(),
+    });
+    await screen.findByText("Uma User");
+
+    expect(
+      screen.getByRole("button", { name: "Filter by workspace" }).textContent,
+    ).toContain("default");
+  });
+
   // Verifies: WEB-ACC-08.01
   it("disables the sole owner's controls", async () => {
     mocks.list.mockResolvedValue(accessPage([creator], ownerCapabilities));
@@ -351,6 +475,182 @@ describe("AccessPage", () => {
     });
   });
 
+  // Verifies: WEB-ACC-03, WEB-GLIS-34
+  it("accepts at most 128 search characters", async () => {
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    expect(
+      screen
+        .getByRole("textbox", { name: "Find people or service accounts" })
+        .getAttribute("maxlength"),
+    ).toBe("128");
+  });
+
+  // Verifies: WEB-GLIS-34, WEB-ACC-03
+  it("sorts by name, user ID, and role on the server", async () => {
+    const user1 = userEvent.setup();
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    // The default sort, newest grant first, has no column, so no column header
+    // is the active sort. Workspaces cannot be sorted (WEB-ACC-03).
+    for (const name of ["Name", "User ID", "Gateway role"]) {
+      expect(columnSortState(name)).toBe("none");
+    }
+    const workspacesHeader = screen.getByRole("columnheader", {
+      name: "Workspaces",
+    });
+    expect(within(workspacesHeader).queryByRole("button")).toBeNull();
+
+    const sortBy = async (name: string) => {
+      const header = screen.getByRole("columnheader", { name });
+      await user1.click(within(header).getByRole("button"));
+    };
+    await sortBy("Name");
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ order: "asc", page: 1, sort: "name" }),
+        expect.any(AbortSignal),
+      );
+    });
+    expect(
+      screen
+        .getByRole("columnheader", { name: "Name" })
+        .getAttribute("aria-sort"),
+    ).toBe("ascending");
+
+    await sortBy("Name");
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ order: "desc", sort: "name" }),
+        expect.any(AbortSignal),
+      );
+    });
+
+    await sortBy("User ID");
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ order: "asc", sort: "username" }),
+        expect.any(AbortSignal),
+      );
+    });
+
+    await sortBy("Gateway role");
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ order: "asc", sort: "role" }),
+        expect.any(AbortSignal),
+      );
+    });
+  });
+
+  // Verifies: WEB-GLIS-34.01
+  it("shows the host's table state and reports a sort change on the first page", async () => {
+    const user1 = userEvent.setup();
+    const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
+    const collectionState: GatewayAccessListRequest = {
+      ...defaultGatewayAccessListRequest,
+      order: "asc",
+      page: 2,
+      role: "admin",
+      search: "dana",
+      sort: "name",
+    };
+    mocks.list.mockImplementation(
+      (_gatewayId: string, request: GatewayAccessListRequest) =>
+        Promise.resolve(serverAccessPage(request, 21)),
+    );
+    renderPage(undefined, { collectionState, onCollectionStateChange });
+    await screen.findByText("Person 2-0");
+
+    expect(mocks.list).toHaveBeenCalledWith(
+      "gateway-1",
+      collectionState,
+      expect.any(AbortSignal),
+    );
+    expect(
+      screen
+        .getByRole("columnheader", { name: "Name" })
+        .getAttribute("aria-sort"),
+    ).toBe("ascending");
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Find people or service accounts",
+    });
+    expect(search.value).toBe("dana");
+
+    const userIdHeader = screen.getByRole("columnheader", { name: "User ID" });
+    await user1.click(within(userIdHeader).getByRole("button"));
+    expect(onCollectionStateChange).toHaveBeenLastCalledWith(
+      { ...collectionState, order: "asc", page: 1, sort: "username" },
+      "sort",
+    );
+  });
+
+  // Verifies: WEB-GLIS-34
+  it("asks the host to replace a page past the last page with the last page", async () => {
+    const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
+    const collectionState: GatewayAccessListRequest = {
+      ...defaultGatewayAccessListRequest,
+      page: 5,
+      role: "admin",
+    };
+    mocks.list.mockImplementation(
+      (_gatewayId: string, request: GatewayAccessListRequest) =>
+        Promise.resolve(serverAccessPage(request, 25)),
+    );
+    renderPage(undefined, { collectionState, onCollectionStateChange });
+
+    await waitFor(() => {
+      expect(onCollectionStateChange).toHaveBeenCalledWith(
+        { ...collectionState, page: 2 },
+        "page-correction",
+      );
+    });
+    // The empty page past the end shows loading, not the empty state.
+    expect(
+      screen.getByRole("progressbar", { name: "Loading access" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No matching people")).toBeNull();
+    expect(screen.queryByText("No access grants")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-34
+  it("moves to the last page when the current page no longer has rows", async () => {
+    const user1 = userEvent.setup();
+    // 21 grants over a page size of 20: page 2 holds one grant until the
+    // server reports that it was removed.
+    let total = 21;
+    mocks.list.mockImplementation(
+      (_gatewayId: string, request: GatewayAccessListRequest) =>
+        Promise.resolve(serverAccessPage(request, total)),
+    );
+    renderPage();
+    await screen.findByText("Person 1-0");
+
+    const nextPageButton = screen.getAllByRole("button", {
+      name: "Go to next page",
+    })[0];
+    if (!nextPageButton) {
+      throw new Error("Expected the next-page button");
+    }
+    await user1.click(nextPageButton);
+    await screen.findByText("Person 2-0");
+
+    total = 20;
+    await user1.click(
+      screen.getByRole("button", { name: "Refresh access list" }),
+    );
+
+    expect(await screen.findByText("Person 1-0")).toBeTruthy();
+    expect(screen.queryByText("Person 2-0")).toBeNull();
+    expect(screen.queryByText("No access grants")).toBeNull();
+  });
+
   it("changes a role inline", async () => {
     const user1 = userEvent.setup();
     mocks.list.mockResolvedValue(accessPage([user], ownerCapabilities));
@@ -366,7 +666,7 @@ describe("AccessPage", () => {
     });
   });
 
-  // Verifies: WEB-ACC-05.03
+  // Verifies: WEB-ACC-05.03, WEB-GLIS-20.05, WEB-GLIS-25.04
   it("confirms before a user changes their own role", async () => {
     const user1 = userEvent.setup();
     // Two owners so the self owner row is editable (not the last owner), and the
@@ -387,10 +687,22 @@ describe("AccessPage", () => {
       name: "Change your own gateway role?",
     });
     expect(mocks.change).not.toHaveBeenCalled();
+    // Change your own gateway role: a primary confirming button and a plain
+    // title with no warning icon (WEB-GLIS-20.05).
+    const confirm = within(dialog).getByRole("button", {
+      name: "Change my gateway role",
+    });
+    expect(confirm.className).toContain("pf-m-primary");
+    expect(confirm.className).not.toContain("pf-m-danger");
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }).className,
+    ).toContain("pf-m-link");
+    expect(dialog.querySelector(".pf-v6-c-modal-box__title-icon")).toBeNull();
+    expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title")?.className,
+    ).not.toContain("pf-m-warning");
 
-    await user1.click(
-      within(dialog).getByRole("button", { name: "Change my gateway role" }),
-    );
+    await user1.click(confirm);
     await waitFor(() => {
       expect(mocks.change).toHaveBeenCalledWith(
         "gateway-1",
@@ -420,6 +732,7 @@ describe("AccessPage", () => {
     ).toBeNull();
   });
 
+  // Verifies: WEB-ACC-06.01, WEB-GLIS-20.04, WEB-GLIS-25.04
   it("removes access with confirmation", async () => {
     const user1 = userEvent.setup();
     mocks.list.mockResolvedValue(accessPage([user], ownerCapabilities));
@@ -430,14 +743,21 @@ describe("AccessPage", () => {
       screen.getByRole("button", { name: "Remove access: Uma User" }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "Remove access for Uma User?",
+      name: "Warning alert:Remove access for Uma User?",
     });
-    // Remove access: danger treatment, no warning icon.
-    // Verifies: WEB-GLIS-20.04
+    // Remove access: a danger confirming button and a warning icon beside the
+    // title, because the subject loses access at once (WEB-GLIS-20.04).
     expect(
       within(dialog).getByRole("button", { name: "Remove access" }).className,
     ).toContain("pf-m-danger");
-    expect(dialog.querySelector(".pf-v6-c-modal-box__title-icon")).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }).className,
+    ).toContain("pf-m-link");
+    const title = dialog.querySelector(".pf-v6-c-modal-box__title");
+    expect(title?.className).toContain("pf-m-warning");
+    expect(
+      title?.querySelector(".pf-v6-c-modal-box__title-icon svg"),
+    ).toBeTruthy();
     await user1.click(
       within(dialog).getByRole("button", { name: "Remove access" }),
     );
@@ -480,6 +800,40 @@ describe("AccessPage", () => {
         username: "dana",
       });
     });
+  });
+
+  // Verifies: WEB-ACC-04.04
+  it("says that a person is missing while Grant access is disabled", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([{ name: "Dana Scully", username: "dana" }]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Search the identity directory",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Grant access",
+    });
+    const label = dialog.querySelector('label[for="gateway-access-directory"]');
+    // The required marker of the form group label.
+    expect(label?.textContent).toContain("*");
+    expect(picker.getAttribute("aria-required")).toBe("true");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Select a person.")).toBeTruthy();
+    const describedBy = picker.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "Select a person.",
+    );
+
+    await user1.click(picker);
+    await user1.click(await screen.findByText(/Dana Scully/u));
+    expect(within(dialog).queryByText("Select a person.")).toBeNull();
+    expect(picker.getAttribute("aria-describedby")).toBeNull();
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    expect(mocks.grant).not.toHaveBeenCalled();
   });
 
   /** Types into the Person picker and waits for the people it lists. */
@@ -1651,6 +2005,66 @@ describe("AccessPage", () => {
       ).toBe(true);
     });
 
+    // Verifies: WEB-ACC-04.04
+    it("says that an account is missing while Grant access is disabled", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Pc2",
+        name: "payments-ci",
+        status: "disabled",
+      });
+      const { dialog, finder, user1 } = await openAccountChoice();
+      const required = "Select or paste a platform service account.";
+      const confirm = within(dialog).getByRole("button", {
+        name: "Grant access",
+      });
+      const label = dialog.querySelector(
+        'label[for="gateway-access-service-account"]',
+      );
+      // The required marker of the form group label.
+      expect(label?.textContent).toContain("*");
+      expect(finder.getAttribute("aria-required")).toBe("true");
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+      expect(within(dialog).getByText(required)).toBeTruthy();
+      const describedBy = finder.getAttribute("aria-describedby") ?? "";
+      expect(document.getElementById(describedBy)?.textContent).toContain(
+        required,
+      );
+
+      // The lookup result is the reason; the missing-account text goes away.
+      await user1.click(finder);
+      await user1.paste("hs-psa-Pc2");
+      expect(
+        await within(dialog).findByText(
+          "Found payments-ci. Disabled - enable it before granting access",
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText(required)).toBeNull();
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Rp1",
+        name: "release-pipeline",
+        status: "ready",
+      });
+      await user1.click(
+        within(dialog).getByRole("button", {
+          name: "Clear platform service account search",
+        }),
+      );
+      expect(within(dialog).getByText(required)).toBeTruthy();
+      await user1.click(finder);
+      await user1.click(
+        await screen.findByRole("option", { name: /release-pipeline/u }),
+      );
+      expect(
+        await within(dialog).findByText("Client ID hs-psa-Rp1"),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText(required)).toBeNull();
+      expect(confirm.hasAttribute("disabled")).toBe(false);
+    });
+
     // Verifies: WEB-ACC-12.05
     it("checks a selected owned account on this gateway", async () => {
       mocks.findAccounts.mockResolvedValue({
@@ -1898,7 +2312,7 @@ describe("AccessPage", () => {
         screen.getByRole("button", { name: "Remove access: fleet-bot" }),
       );
       const dialog = screen.getByRole("dialog", {
-        name: "Remove access for fleet-bot?",
+        name: "Warning alert:Remove access for fleet-bot?",
       });
       expect(
         within(dialog).getByText(

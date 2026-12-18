@@ -4,10 +4,8 @@ import {
   baselinePolicy,
   globalEnforcementImpact,
   gpuPolicy,
-  platformPolicies,
 } from "./fixtures/platform-policy-fixtures";
 import {
-  filterAndSortPolicies,
   gatewayLabel,
   impactRows,
   policyTargetSummary,
@@ -85,12 +83,7 @@ describe("platform policy summaries", () => {
     );
   });
 
-  it("filters, sorts, and maps write failures", () => {
-    const policies = platformPolicies();
-    expect(
-      filterAndSortPolicies(policies, "", "desc").map(({ name }) => name),
-    ).toEqual(["sandbox-resource-baseline", "gpu-sandbox-cap"]);
-    expect(filterAndSortPolicies(policies, "GPU", "asc")).toHaveLength(1);
+  it("maps write failures", () => {
     expect(writeFailureFor("denied")).toBe("denied");
     expect(writeFailureFor("conflicted")).toBe("conflicted");
     expect(writeFailureFor("unavailable")).toBe("failed");

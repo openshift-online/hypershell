@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { GatewayOperationError } from "../application/gateway-types";
 import { GatewayUiProvider } from "../gateway-ui-provider";
 import { GatewayCreatePage } from "./gateway-create";
 
@@ -101,6 +102,13 @@ function renderPage() {
   );
 }
 
+const networkQuestion =
+  "Does the gateway need to reach GitLab or other internal Red Hat services?";
+
+async function waitForChoices() {
+  return screen.findByRole("radiogroup", { name: networkQuestion });
+}
+
 async function enterNameAndSelectPublic(
   user: ReturnType<typeof userEvent.setup>,
 ) {
@@ -108,6 +116,7 @@ async function enterNameAndSelectPublic(
     screen.getByRole("textbox", { name: "Gateway name" }),
     "team-gateway",
   );
+  await waitForChoices();
   await user.click(screen.getByRole("radio", { name: "No" }));
 }
 
@@ -208,6 +217,7 @@ describe("GatewayCreatePage", () => {
       screen.getByRole("textbox", { name: "Gateway name" }),
       "team-gateway",
     );
+    await waitForChoices();
     await user.click(radio("Yes"));
 
     expect(radio("Amazon Web Services").checked).toBe(true);
@@ -236,6 +246,7 @@ describe("GatewayCreatePage", () => {
       screen.getByRole("textbox", { name: "Gateway name" }),
       "team-gateway",
     );
+    await waitForChoices();
     await user.click(radio("Yes"));
 
     expect(radio("IBM Cloud").disabled).toBe(false);
@@ -306,11 +317,7 @@ describe("GatewayCreatePage", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(
-      screen.getByRole("radiogroup", {
-        name: "Does the gateway need to reach GitLab or other internal Red Hat services?",
-      }),
-    ).toBeTruthy();
+    expect(await waitForChoices()).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "No" }));
     expect(radio("No").checked).toBe(true);
     await user.click(radio("Yes"));
@@ -319,14 +326,23 @@ describe("GatewayCreatePage", () => {
   });
 
   // Verifies: WEB-PLC-06.01
-  it("shows required placement and name errors without disabling submit", async () => {
+  it("disables submit until required fields are complete", async () => {
     const user = userEvent.setup();
     renderPage();
+    await waitFor(() => {
+      expect(radio("IBM Cloud").checked).toBe(true);
+    });
     const submit = screen.getByRole("button", { name: "Provision gateway" });
-    await user.click(submit);
+    const name = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Gateway name",
+    });
 
-    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByText("This field is required.")).toHaveLength(1);
+    await user.type(name, "team-gateway");
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    await user.clear(name);
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
     expect(provisionGateway).not.toHaveBeenCalled();
   });
 
@@ -446,6 +462,64 @@ describe("GatewayCreatePage", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
+  // Verifies: WEB-PLC-04.07
+  it("explains that availability could not be checked on each disabled choice", async () => {
+    operations.getGatewayPlacementAvailability.mockRejectedValue(
+      new Error("unavailable"),
+    );
+    renderPage();
+
+    await screen.findByText(
+      "Couldn't load placement availability. Cloud placement is disabled until availability can be verified.",
+    );
+    const reasons = screen.getAllByText("Availability could not be checked.");
+    expect(reasons).toHaveLength(2);
+    expect(reasons.map((reason) => reason.id)).toEqual([
+      "internal-services-no-description",
+      "internal-services-yes-description",
+    ]);
+    expect(radio("No").getAttribute("aria-describedby")).toBe(
+      "internal-services-no-description internal-services-error",
+    );
+    expect(radio("Yes").getAttribute("aria-describedby")).toBe(
+      "internal-services-yes-description internal-services-error",
+    );
+    expect(
+      screen.queryByText(
+        "This option isn't available for the selected placement.",
+      ),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-PLC-04.06, WEB-PLC-10
+  it("shows skeleton choices while availability loads", async () => {
+    let resolveAvailability:
+      ((value: ReturnType<typeof placementAvailability>) => void) | undefined;
+    operations.getGatewayPlacementAvailability.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAvailability = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(screen.getByText("Loading placement availability")).toBeTruthy();
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    const name = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Gateway name",
+    });
+    await user.type(name, "team-gateway");
+    expect(name.value).toBe("team-gateway");
+    const submit = screen.getByRole("button", { name: "Provision gateway" });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+
+    resolveAvailability?.(availablePlacement);
+    expect(await waitForChoices()).toBeTruthy();
+    expect(screen.queryByText("Loading placement availability")).toBeNull();
+  });
+
   // Verifies: WEB-PLC-10.01
   it("uses network-specific availability and explains the backend reason", async () => {
     operations.getGatewayPlacementAvailability.mockResolvedValue(
@@ -453,7 +527,9 @@ describe("GatewayCreatePage", () => {
     );
     const user = userEvent.setup();
     renderPage();
-    const vpn = radio("Yes");
+    const vpn = await screen.findByRole<HTMLInputElement>("radio", {
+      name: "Yes (requires Red Hat VPN)",
+    });
     expect(vpn.disabled).toBe(true);
     expect(vpn.getAttribute("aria-describedby")).toBe(
       "internal-services-yes-description",
@@ -461,7 +537,11 @@ describe("GatewayCreatePage", () => {
     const vpnReason = await screen.findByText(
       "VPN is unavailable: no eligible managed cluster is connected.",
     );
-    expect(vpnReason.className).toContain("visuallyHidden");
+    // WEB-PLC-04.08: the reason is visible text beside the choice, not a
+    // tooltip or visually hidden text.
+    expect(vpnReason.className).not.toContain("visuallyHidden");
+    expect(vpn.closest(".pf-v6-c-radio")?.contains(vpnReason)).toBe(true);
+    expect(screen.queryByRole("tooltip")).toBeNull();
     expect(vpnReason.id).toBe("internal-services-yes-description");
     expect(vpn.getAttribute("aria-describedby")).toBe(
       "internal-services-yes-description",
@@ -475,7 +555,117 @@ describe("GatewayCreatePage", () => {
     const ibmReason = screen.getByText(
       "IBM Cloud is unavailable: no eligible managed cluster is connected.",
     );
-    expect(ibmReason.className).toContain("visuallyHidden");
+    expect(ibmReason.id).toBe("cloud-provider-ibm-description");
+    expect(
+      radio("IBM Cloud").closest(".pf-v6-c-radio")?.contains(ibmReason),
+    ).toBe(true);
+  });
+
+  // Verifies: WEB-PLC-06.01, WEB-PLC-06.03
+  it("shows visible required helpers while submit is disabled", async () => {
+    operations.getGatewayPlacementAvailability.mockResolvedValue(
+      placementAvailability([false, false, false, false]),
+    );
+    renderPage();
+    await screen.findByText("No managed placement is currently available.");
+
+    const submit = screen.getByRole("button", { name: "Provision gateway" });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    expect(provisionGateway).not.toHaveBeenCalled();
+    expect(screen.getAllByText("This field is required.")).toHaveLength(2);
+  });
+
+  // Verifies: WEB-PLC-06.04
+  it("trims the name and requires a non-blank value", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(radio("IBM Cloud").checked).toBe(true);
+    });
+    await user.type(
+      screen.getByRole("textbox", { name: "Gateway name" }),
+      "   ",
+    );
+    expect(screen.getByText("This field is required.")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Provision gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(provisionGateway).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PLC-13.01
+  it("shows the permission-limited alert when the create is denied", async () => {
+    provisionGateway.mockRejectedValue(new GatewayOperationError("denied"));
+    const user = userEvent.setup();
+    renderPage();
+    await enterNameAndSelectPublic(user);
+    await user.click(screen.getByRole("button", { name: "Provision gateway" }));
+
+    expect(
+      await screen.findByText(
+        "You don't have permission to provision gateways",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "You do not have permission to do this. Ask a platform admin for help.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Check the values and try again.")).toBeNull();
+    const nameInput = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Gateway name",
+    });
+    expect(nameInput.value).toBe("team-gateway");
+    expect(radio("IBM Cloud").checked).toBe(true);
+    expect(document.activeElement).not.toBe(nameInput);
+    expect(
+      screen
+        .getByRole("button", { name: "Provision gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  // Verifies: WEB-PLC-13.02
+  it("keeps the generic alert for other create failures", async () => {
+    provisionGateway.mockRejectedValue(
+      new GatewayOperationError("unavailable"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await enterNameAndSelectPublic(user);
+    await user.click(screen.getByRole("button", { name: "Provision gateway" }));
+
+    expect(await screen.findByText("Gateway not provisioned")).toBeTruthy();
+    expect(screen.getByText("Check the values and try again.")).toBeTruthy();
+    expect(
+      screen.queryByText("You don't have permission to provision gateways"),
+    ).toBeNull();
+    const submit = screen.getByRole("button", { name: "Provision gateway" });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    const nameInput = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Gateway name",
+    });
+    expect(nameInput.value).toBe("team-gateway");
+  });
+
+  // Verifies: WEB-PLC-12.01, WEB-PLC-12.02
+  it("stacks the preview card below the form under the md breakpoint", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await enterNameAndSelectPublic(user);
+
+    const form = screen.getByRole("form", { name: "Provision gateway" });
+    const formClasses = form.parentElement?.className.split(" ") ?? [];
+    const preview = screen.getByText("Public IBM Cloud");
+    const previewColumn = preview.closest(".pf-v6-l-grid__item");
+    const previewClasses = previewColumn?.className.split(" ") ?? [];
+    // Below md each column takes the full width, so the preview stacks.
+    expect(formClasses).toContain("pf-m-7-col-on-md");
+    expect(formClasses).not.toContain("pf-m-7-col");
+    expect(previewClasses).toContain("pf-m-5-col-on-md");
+    expect(previewClasses).not.toContain("pf-m-5-col");
   });
 
   it("explains when neither managed nor local placement is available", async () => {

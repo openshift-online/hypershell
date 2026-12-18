@@ -333,6 +333,17 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage: "Clear filter",
     description: "Clears the policy name filter.",
   },
+  noMatchesBody: {
+    id: "app.platformPolicies.noMatches.body",
+    defaultMessage: "Change or clear the name filter.",
+    description: "Empty state body when the name filter matches nothing.",
+  },
+  resultsCountContext: {
+    id: "app.platformPolicies.resultsCountContext",
+    defaultMessage: "policies",
+    description:
+      "Screen reader context of the result count of the policy name filter.",
+  },
   dialogEnforceAllTitle: {
     id: "app.platformPolicies.dialog.enforceAllTitle",
     defaultMessage:
@@ -584,6 +595,12 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage: "Audit findings ({count})",
     description: "Policy detail tab with audit findings and their count.",
   },
+  tabFindingsNoCount: {
+    id: "app.platformPolicies.detail.tabFindingsNoCount",
+    defaultMessage: "Audit findings",
+    description:
+      "Policy detail tab with audit findings while their count is not known.",
+  },
   rulesTitle: {
     id: "app.platformPolicies.detail.rulesTitle",
     defaultMessage: "Rules",
@@ -609,6 +626,22 @@ export const platformPoliciesMessages = defineMessages({
     id: "app.platformPolicies.detail.lastUpdated",
     defaultMessage: "Last updated",
     description: "Term for when the policy last changed.",
+  },
+  gatewaysTitle: {
+    id: "app.platformPolicies.detail.gatewaysTitle",
+    defaultMessage: "Gateways",
+    description: "Heading of the policy Gateways tab section.",
+  },
+  gatewaysDescription: {
+    id: "app.platformPolicies.detail.gatewaysDescription",
+    defaultMessage:
+      "Gateways this policy applies to, with the rollout and enforcement of the policy on each one.",
+    description: "Description under the policy Gateways tab heading.",
+  },
+  gatewaysRefresh: {
+    id: "app.platformPolicies.detail.gatewaysRefresh",
+    defaultMessage: "Refresh gateways",
+    description: "Accessible name of the policy Gateways tab refresh control.",
   },
   gatewaysTableLabel: {
     id: "app.platformPolicies.detail.gatewaysTable",
@@ -690,18 +723,52 @@ export const platformPoliciesMessages = defineMessages({
   },
   gatewaysError: {
     id: "app.platformPolicies.detail.gatewaysError",
-    defaultMessage: "Couldn't load the gateways of this policy.",
-    description: "Text when the policy gateways could not be loaded.",
+    defaultMessage: "Couldn't load the gateways of this policy",
+    description:
+      "Title of the inline alert when the policy gateways could not be loaded.",
   },
   gatewaysNoMatches: {
     id: "app.platformPolicies.detail.gatewaysNoMatches",
-    defaultMessage: "No gateways match these filters.",
-    description: "Text when no policy gateway matches the search or filter.",
+    defaultMessage: "No gateways match these filters",
+    description: "Title when no policy gateway matches the search or filter.",
+  },
+  gatewaysNoMatchesBody: {
+    id: "app.platformPolicies.detail.gatewaysNoMatchesBody",
+    defaultMessage: "Change or clear the search and the condition filter.",
+    description: "Body when no policy gateway matches the search or filter.",
+  },
+  gatewaysEmptyTitle: {
+    id: "app.platformPolicies.detail.gatewaysEmptyTitle",
+    defaultMessage: "No gateways",
+    description: "Empty title when the policy applies to no gateway.",
+  },
+  gatewaysResultsCountContext: {
+    id: "app.platformPolicies.detail.gatewaysResultsCountContext",
+    defaultMessage: "gateways",
+    description:
+      "Screen reader context of the result count of the policy gateway search.",
   },
   gatewaysClearFilters: {
     id: "app.platformPolicies.detail.gatewaysClearFilters",
     defaultMessage: "Clear filters",
     description: "Clears the gateway search and condition filter.",
+  },
+  findingsTabTitle: {
+    id: "app.platformPolicies.detail.findingsTitle",
+    defaultMessage: "Audit findings",
+    description: "Heading of the policy Audit findings tab section.",
+  },
+  findingsDescription: {
+    id: "app.platformPolicies.detail.findingsDescription",
+    defaultMessage:
+      "Operations that this policy would have rejected, or given the fleet defaults, if it were enforced.",
+    description: "Description under the policy Audit findings tab heading.",
+  },
+  findingsRefresh: {
+    id: "app.platformPolicies.detail.findingsRefresh",
+    defaultMessage: "Refresh audit findings",
+    description:
+      "Accessible name of the policy Audit findings tab refresh control.",
   },
   findingsTableLabel: {
     id: "app.platformPolicies.detail.findingsTable",
@@ -754,6 +821,16 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage: "No operations match these filters.",
     description: "Empty body when no finding matches the filters.",
   },
+  findingsNoneBody: {
+    id: "app.platformPolicies.detail.findingsNoneBody",
+    defaultMessage: "This policy has no audit findings.",
+    description: "Empty body when the policy has no finding and no filter.",
+  },
+  findingsClearFilters: {
+    id: "app.platformPolicies.detail.findingsClearFilters",
+    defaultMessage: "Clear filters",
+    description: "Clears the findings gateway and outcome filters.",
+  },
   findingsLoading: {
     id: "app.platformPolicies.detail.findingsLoading",
     defaultMessage: "Loading audit findings",
@@ -761,8 +838,20 @@ export const platformPoliciesMessages = defineMessages({
   },
   findingsError: {
     id: "app.platformPolicies.detail.findingsError",
-    defaultMessage: "Couldn't load audit findings.",
-    description: "Text when findings could not be loaded.",
+    defaultMessage: "Couldn't load audit findings",
+    description: "Title of the inline alert when findings could not be loaded.",
+  },
+  policyLoading: {
+    id: "app.platformPolicies.detail.loading",
+    defaultMessage: "Loading policy",
+    description:
+      "Accessible label while the policy loads on its detail or edit page.",
+  },
+  policyLoadErrorTitle: {
+    id: "app.platformPolicies.detail.loadErrorTitle",
+    defaultMessage: "Couldn't load the policy",
+    description:
+      "Title when one platform policy could not be loaded on its detail or edit page.",
   },
   notFoundTitle: {
     id: "app.platformPolicies.detail.notFoundTitle",

@@ -168,6 +168,12 @@ func runProbe() {
 }
 
 func main() {
+	if runAppsVerifier() {
+		return
+	}
+	if runAppsInventory() {
+		return
+	}
 	installLogging()
 
 	// Subcommand dispatch (OBS-PRB-10): `hypershell-controller probe` runs ONLY
@@ -475,8 +481,9 @@ func main() {
 				ServiceAccounts: &psaidentity.ServiceAccounts{
 					Kube: clientset, Metadata: metadataClient, Namespace: cfg.PlatformServiceAccountNamespace,
 				},
-				Keycloak:       identityKeycloak,
-				ExpectedIssuer: cfg.OIDCIssuer,
+				Keycloak:                   identityKeycloak,
+				ExpectedIssuer:             cfg.OIDCIssuer,
+				AccessTokenLifespanSeconds: cfg.PlatformServiceAccountAccessTokenLifespanSeconds,
 			}
 			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedIdentity(identity))
 			// The namespace self-check (#1294 Decision 24) runs at the start of
@@ -507,7 +514,8 @@ func main() {
 			})
 			slog.InfoContext(ctx, "Platform service-account identity reconciler enabled (leader only)",
 				"namespace", cfg.PlatformServiceAccountNamespace, "lease", psaidentity.LeaseName,
-				"resync_interval", cfg.PlatformServiceAccountResyncInterval)
+				"resync_interval", cfg.PlatformServiceAccountResyncInterval,
+				"access_token_lifespan_seconds", cfg.PlatformServiceAccountAccessTokenLifespanSeconds)
 		} else if serviceAccountProvider != nil && cfg.PlatformServiceAccountNamespace == "" {
 			// Only a control plane that holds the Keycloak administrator
 			// credential reports NotConfigured; the reporter never replaces a
@@ -628,6 +636,7 @@ func main() {
 			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
 			gr.SetDeployedBundle(deployedBundle)
 			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
+			gr.SetEnableSandboxUpdates(cfg.EnableSandboxUpdates)
 			gr.SetWorkspaceStorageClass(cfg.WorkspaceStorageClass)
 			gr.SetCutoverReadiness(appReadiness.Unmet)
 			// A restarted controller reads each gateway's exposure activation
@@ -919,13 +928,22 @@ func main() {
 			}
 			// Inventory and access policy must never use the development plaintext
 			// transport or fall back to classical TLS (OSG-SVCX-15).
-			opts := append([]grpc.DialOption{grpc.WithTransportCredentials(grpctransport.ServiceCredentials())}, sharedOpts...)
+			opts := append([]grpc.DialOption{
+				grpc.WithTransportCredentials(grpctransport.ServiceCredentials()),
+				grpc.WithConnectParams(grpctransport.ServiceConnectParams()),
+			}, sharedOpts...)
 			serviceConn, err := grpc.NewClient(cfg.GRPCServerAddr, opts...)
 			if err != nil {
 				return fmt.Errorf("create service sync connection to %s: %w", cfg.GRPCServerAddr, err)
 			}
 			defer func() { _ = serviceConn.Close() }()
-			return apps.RunWithReadiness(ctx, appClient, path, serviceConn, dynamicClient, clusterID, restart, appReadiness)
+			// The dynamic client performs route and proxy writes. Give it its
+			// own budget, separate from fleet provisioning and gateway health.
+			appDynamic, err := dynamic.NewForConfig(appConfig)
+			if err != nil {
+				return fmt.Errorf("create application ingress client: %w", err)
+			}
+			return apps.RunWithReadiness(ctx, appClient, path, serviceConn, appDynamic, clusterID, restart, appReadiness)
 		})
 	}
 

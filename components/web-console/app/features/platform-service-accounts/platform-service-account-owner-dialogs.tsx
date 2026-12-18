@@ -129,10 +129,13 @@ function addOwnerFailure(intl: IntlShape, error: unknown): OwnerFailure {
 
 function DirectoryTypeahead({
   accountId,
+  helperTextId,
   onSelect,
   selected,
 }: {
   accountId: string;
+  /** The id of the helper text that describes the input. */
+  helperTextId: string;
   onSelect: (user: PlatformServiceAccountDirectoryUser | undefined) => void;
   selected: PlatformServiceAccountDirectoryUser | undefined;
 }) {
@@ -198,6 +201,8 @@ function DirectoryTypeahead({
             ...typeahead.inputProps,
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || query.isFetching,
+            "aria-describedby": helperTextId,
+            "aria-required": true,
             autoComplete: "off",
             maxLength: platformServiceAccountSearchMaxLength,
           }}
@@ -310,6 +315,7 @@ export function AddPlatformServiceAccountOwnerDialog({
 }) {
   const intl = useIntl();
   const titleId = useId();
+  const personHelperId = useId();
   const queryClient = useQueryClient();
   const pushToast = usePlatformServiceAccountToasts();
   const { add } = usePlatformServiceAccountOwnerMutations(account.id);
@@ -395,6 +401,7 @@ export function AddPlatformServiceAccountOwnerDialog({
           >
             <DirectoryTypeahead
               accountId={account.id}
+              helperTextId={personHelperId}
               onSelect={(user) => {
                 setSelected(user);
                 add.reset();
@@ -402,7 +409,14 @@ export function AddPlatformServiceAccountOwnerDialog({
               selected={selected}
             />
             <FormHelperText>
-              <HelperText>
+              <HelperText id={personHelperId}>
+                {/* Add owner stays disabled until a person is selected; this
+                    says what is missing (WEB-PSA-19). */}
+                {selected ? null : (
+                  <HelperTextItem>
+                    {intl.formatMessage(messages.personRequired)}
+                  </HelperTextItem>
+                )}
                 <HelperTextItem>
                   {intl.formatMessage(messages.personHelp)}
                 </HelperTextItem>
@@ -589,7 +603,6 @@ export function RemovePlatformServiceAccountOwnerDialog({
           isSelf ? messages.removeSelfTitle : messages.removeTitle,
           values,
         )}
-        titleIconVariant={isSelf ? "warning" : undefined}
       />
       <ModalBody>
         <Stack hasGutter id={descriptionId}>

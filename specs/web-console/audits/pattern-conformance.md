@@ -75,7 +75,7 @@ rows and only that group's foundation and pattern IDs as columns.
 | Surface | `page-layout` | `status-vocabulary` | `icon-status-tokens` | `state-coverage` | `responsive-behavior` | `content-and-data` | `terminology` | `voice-and-tone` |
 |---|---|---|---|---|---|---|---|---|
 | shell | match | match | match | match | match | match | match | match |
-| homepage | match | match | mismatch [^icon-homepage] | match | match | match | match | match |
+| homepage | match | match | match | match | match | match | match | match |
 | gateways | match | match | match | match | match | match | match | match |
 | dashboard | match | match | match | match | match | match | match | match |
 | platform policies | match | match | match | match | match | match | match | match |
@@ -83,7 +83,7 @@ rows and only that group's foundation and pattern IDs as columns.
 | terminal | match | match | match | match | match | match | match | match |
 | docs | match | match | match | match | match | match | match | match |
 | `packages/gateway-management-ui` | match | match | match | match | match | match | match | match |
-| `packages/operational-dashboard-ui` | match | match | match | mismatch [^state-inventory] | match | match | match | match |
+| `packages/operational-dashboard-ui` | match | match | match | match | match | match | match | match |
 | mockups | match | match | exception [^icon-mockups] | match | exception [^responsive-mockups] | match | match | exception [^voice-mockups] |
 
 The issue #1353 pull request
@@ -94,23 +94,12 @@ on docs articles, the shared status mapping, icons, and chart color tokens in
 the dashboards and mockups, the required Storybook states, localized dates with
 the time zone, and `Unknown` or `Not applicable` instead of a bare hyphen.
 
-[^icon-homepage]: **Mismatch.** The homepage gateway and sandbox health cards
-    still color their donut segments and tone with hex values. Evidence:
-    `components/web-console/app/features/homepage/homepage.tsx` (the health-card
-    color maps), story `Production/Homepage`. Rule: `icon-status-tokens`
-    "Chart status colors" requires the shared PatternFly chart color tokens.
-    Fix: [#1357](https://github.com/openshift-online/hypershell/issues/1357),
-    which owns the homepage health-card tone and donut.
-
-[^state-inventory]: **Mismatch.** The Platform inventory dashboard page takes
-    no load-error flag and renders no danger or partial-warning `Alert`, so its
-    Load error story shows the failed query without the error alert and Retry
-    that PLAT-INV-09.02 and PLAT-INV-08.01 require. Evidence:
-    `packages/operational-dashboard-ui/src/pages/platform-inventory-dashboard-page.tsx`,
-    story `Production/Dashboards/Platform inventory`, Load error. Rule:
-    `state-coverage` and `error-recovery`. Fix:
-    [#1357](https://github.com/openshift-online/hypershell/issues/1357), which
-    adds the inventory failure alerts.
+The issue #1357 pull request
+([#1505](https://github.com/openshift-online/hypershell/pull/1505)) fixed the
+homepage `icon-status-tokens` cell (the Gateway health tone and donuts use the
+shared status icons and chart status colors) and the
+`packages/operational-dashboard-ui` `state-coverage` cell (the Platform
+inventory dashboard error and partial-load alerts).
 
 [^icon-mockups]: **Exception.** The delivery-pipeline mockup shows a static
     in-progress icon for a running stage instead of a Spinner. Evidence:
@@ -139,33 +128,190 @@ the time zone, and `Unknown` or `Not applicable` instead of a bare hyphen.
 
 | Surface | `collection-table` | `filter-toolbar` | `destructive-action` | `url-state-persistence` | `inline-status` | `application-shell` | `landing-card-grid` |
 |---|---|---|---|---|---|---|---|
-| shell |  |  |  |  |  |  |  |
-| homepage |  |  |  |  |  |  |  |
-| gateways |  |  |  |  |  |  |  |
-| dashboard |  |  |  |  |  |  |  |
-| platform policies |  |  |  |  |  |  |  |
-| platform service accounts |  |  |  |  |  |  |  |
-| terminal |  |  |  |  |  |  |  |
-| docs |  |  |  |  |  |  |  |
-| `packages/gateway-management-ui` |  |  |  |  |  |  |  |
-| `packages/operational-dashboard-ui` |  |  |  |  |  |  |  |
-| mockups |  |  |  |  |  |  |  |
+| shell | n/a | n/a | n/a | n/a | n/a | match | n/a |
+| homepage | n/a | n/a | n/a | n/a | match | n/a | match |
+| gateways | match | match | match | match | exception [^is-policy-labels] | n/a | n/a |
+| dashboard | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| platform policies | exception [^ct-policies] | match | match | match | exception [^is-policy-labels] | n/a | n/a |
+| platform service accounts | exception [^ct-psa] | match | match | exception [^us-psa] | match | n/a | n/a |
+| terminal | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| docs | n/a | n/a | n/a | match | n/a | n/a | n/a |
+| `packages/gateway-management-ui` | match | match | match | match | exception [^is-policy-labels] | n/a | n/a |
+| `packages/operational-dashboard-ui` | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| mockups | match | match | match | n/a | exception [^is-policy-labels] | match | match |
+
+These columns were audited for #1354. The cells show the result after the #1354
+pull request, which makes these changes:
+
+- `collection-table`: the platform policies list and the policy Gateways and
+  Audit findings tabs, and the platform service account Owners and Gateways
+  tabs, use the shared `ResourceTable`. The policies mockup has sortable
+  columns and pagination.
+- `filter-toolbar`: the gateway list shows bulk Delete and Clear selection only
+  while a gateway is selected, in production and in the canonical mockup
+  (WEB-UIEX-08.10). The header selection control stays visible.
+- `destructive-action`: Revoke and Delete service account, Remove access, and
+  leaving setup without saving a one-time client secret use the warning icon
+  with a `danger` button. Reversible self role changes and self-owner removal
+  use the primary button without a warning icon. The gateway detail mockup's
+  Remove access and self role change dialogs follow the same rules.
+- `url-state-persistence`: every route reads and writes its collection and tab
+  state through the shared typed module
+  `components/web-console/app/lib/url-state.ts` (WEB-DATA-05). This adds the
+  User access table (`access-` parameters), the platform service account
+  Gateways tab (`gateways-page`, `gateways-size`), and the policy list and
+  detail parameters, and limits every search text.
+- `inline-status`: the platform service account status passes only the
+  `degraded` override to the shared `GatewayStatus`; the override is recorded
+  in WEB-PSA-07, as `patterns/inline-status.md` requires. The homepage gateway
+  summary renders the shared `GatewayStatus` with no route-local status mapper,
+  after the #1353 pull request
+  ([#1478](https://github.com/openshift-online/hypershell/pull/1478)).
+- `application-shell`: the mockup shell has no Gateway compare entry, lists
+  Documentation, shows the hsctl terminal trigger in the masthead, and names
+  its breadcrumb.
+
+The dashboard, terminal, and `packages/operational-dashboard-ui` surfaces have
+no resource collection, destructive action, URL state, or lifecycle status
+outside the dashboard patterns (`dashboard-section`, `status-summary`,
+`status-chart`), so these columns do not apply. The homepage gateway list is a
+short list without columns to compare. The docs home task cards are an article
+index inside the docs article layout, not a landing page; the docs install page
+keeps its OS tab in the shared module, and the runbook `name` value only
+prefills a form. Pages other than the shell own no shell regions; the mockups
+row covers `MockupShell`. The mockups have no routing, so their URL state does
+not apply.
+
+[^is-policy-labels]: **Exception.** The effective policy mode (**Enforced**,
+    **Audit only**) and the finding outcome (**Would reject**, **Would add
+    defaults**) show as compact labels from the shared policy presentation, not
+    as inline status, because they classify a policy or a finding and are not a
+    lifecycle status. The rollout condition keeps the inline status treatment.
+    Evidence:
+    `packages/gateway-management-ui/src/policies/policy-presentation.tsx`
+    (mode and outcome labels), used by the gateway Policies tab and the admin
+    panel; stories `Production/Gateways/Gateway detail` and
+    `Production/Administration/Platform policies`; mockup
+    `specs/web-console/mockups/admin/platform-policies.tsx` (`ModeLabel`).
+    Rule: `inline-status` (no chip around a status). Exception recorded in
+    [`platform-policy-admin.spec.md` WEB-PADM-15](../platform-policy-admin.spec.md)
+    and its Approved Departures.
+
+[^ct-policies]: **Exception.** The policies list does not sort **Applies to**
+    and **Rules**, which have no scalar order. The policy Gateways tab does not
+    sort **Revision**, **Enforcement**, and **Detail**, and the Audit findings
+    tab sorts only **Time**, because the sub-collections order only by the
+    fields PLAT-PGP-23 and PLAT-PGP-21 declare. Evidence:
+    `components/web-console/app/features/platform-policies/platform-policies-page.tsx`
+    and `platform-policy-detail-page.tsx` (`sortable: false` columns); stories
+    `Production/Administration/Platform policies` and
+    `Production/Administration/Platform policy detail`.
+    Rule: `collection-table` (sort every column). Exception recorded in
+    [`platform-policy-admin.spec.md` WEB-PADM-02 and WEB-PADM-04](../platform-policy-admin.spec.md)
+    and its Approved Departures.
+
+[^ct-psa]: **Exception.** The Gateways tab columns do not sort, because the
+    gateways list of a platform service account has a fixed order
+    (PLAT-PSA-19). The Owners tab is unpaged, because an account has at most 20
+    owners, and sorts in the browser. Evidence:
+    `components/web-console/app/features/platform-service-accounts/platform-service-account-gateways-tab.tsx`
+    and `platform-service-account-owners-tab.tsx`; story
+    `Production/Platform service accounts/Detail`. Rule: `collection-table`
+    (sort every column; pagination above and below). Exception recorded in
+    [`platform-service-accounts.spec.md` WEB-PSA-18 and WEB-PSA-20](../platform-service-accounts.spec.md).
+
+[^us-psa]: **Exception.** The Owners tab keeps its sort in component state, not
+    in the URL, because the list is bounded and unpaged. The Gateways tab keeps
+    its page and page size in the `gateways-page` and `gateways-size`
+    parameters. Evidence:
+    `components/web-console/app/features/platform-service-accounts/platform-service-account-owners-tab.tsx`;
+    story `Production/Platform service accounts/Detail`. Rule:
+    `url-state-persistence` (sort in the URL). Exception recorded in
+    [`platform-service-accounts.spec.md` WEB-PSA-18](../platform-service-accounts.spec.md).
 
 ### Detail pages and forms
 
 | Surface | `detail-page` | `detail-tab-section` | `create-flow` | `form-section` | `placement-choice` |
 |---|---|---|---|---|---|
-| shell |  |  |  |  |  |
-| homepage |  |  |  |  |  |
-| gateways |  |  |  |  |  |
-| dashboard |  |  |  |  |  |
-| platform policies |  |  |  |  |  |
-| platform service accounts |  |  |  |  |  |
-| terminal |  |  |  |  |  |
-| docs |  |  |  |  |  |
-| `packages/gateway-management-ui` |  |  |  |  |  |
-| `packages/operational-dashboard-ui` |  |  |  |  |  |
-| mockups |  |  |  |  |  |
+| shell | n/a | n/a | n/a | n/a | n/a |
+| homepage | n/a | n/a | n/a | n/a | n/a |
+| gateways | match | match | match | match | match |
+| dashboard | n/a | n/a | n/a | n/a | n/a |
+| platform policies | match | exception [^dts-findings-count] | match | match | n/a |
+| platform service accounts | match | match | match | match | n/a |
+| terminal | n/a | n/a | n/a | n/a | n/a |
+| docs | n/a | n/a | n/a | match | n/a |
+| `packages/gateway-management-ui` | match | match | match | match | match |
+| `packages/operational-dashboard-ui` | n/a | n/a | n/a | n/a | n/a |
+| mockups | match | match | match | match | match |
+
+These columns were audited for #1355. The cells show the result after the #1355
+pull request, which makes these changes:
+
+- `detail-page`: the gateway detail header, in production and in the detail
+  mockup, states what the user can do on the page. The platform policy edit route tells a missing policy apart from a
+  failed load and links back to the policies list. The gateway detail and
+  Provision gateway mockups show breadcrumbs, and the detail mockup has
+  Loading, Not found, Denied, and Error stories.
+- `detail-tab-section`: the gateway Policies tab and the platform policy
+  Gateways and Audit findings tabs keep their heading, description, and
+  refresh while they load or fail, and a failed load shows an inline danger
+  alert with Retry. This also fixes the `error-recovery` mismatch of the two
+  platform policy tabs, which showed a failed load as plain text.
+  `Production/Gateways/Gateway detail` has a loading story and a load-error
+  story for every tab. Once its table loads, the Services tab keeps its
+  refresh in the collection toolbar (WEB-GLIS-33); while the inventory loads
+  or after it fails to load, a plain refresh button in the heading block takes
+  its place, and Retry keeps the alert on screen until the read settles. The
+  limits and rules tables of the gateway Policies tab are small, fixed,
+  read-only tables, which `collection-table` now exempts from `ResourceTable`.
+- `create-flow` and `form-section`: Provision gateway keeps its submit button
+  disabled while a required value is missing, and each missing field states
+  the reason in visible helper text (WEB-PLC-06). The platform policy form
+  moves focus to the first invalid field. A denied create shows a
+  permission-limited alert; every other failure keeps the generic alert.
+  Rename (empty or unchanged name), Grant access, PSA Add owner, and the
+  gateway service account create dialog keep their submit button disabled and
+  state the missing input in visible helper text next to the field, and the
+  Grant access subject fields are marked required. The gateway detail mockup
+  shows the same disabled Rename and Create service account states.
+  `Production/Gateways/Create gateway` and `Mockups/Gateways/Provision gateway`
+  show availability loading, availability error, validation failure (required
+  helpers with the submit button disabled), submitting, API failure, and
+  permission-denied API failure.
+- `placement-choice`: while availability loads, Provision gateway shows
+  skeleton placeholders in the shape of the choices instead of disabled
+  radios. Disabled choices show their reason as visible text, also linked to
+  the radio for assistive technology, in production and in the mockup. The
+  recommendation card stacks below the form on narrow screens.
+
+The gateway name has no rule beyond being required on the REST create
+(`POST /api/hypershell/v1/gateways`) that the console calls. Only the gRPC
+handler limits a name to 255 bytes
+(`components/api-server/plugins/gateways/grpc_handler.go`,
+`ValidateStringField`), so Provision gateway states no name constraint and
+only reports a blank name.
+
+The shell, homepage, dashboard, terminal, and
+`packages/operational-dashboard-ui` surfaces have no resource detail page,
+create flow, or form. The docs runbook gateway step is a form inside a runbook
+cell: it keeps the name constraint visible before Run and keeps Run disabled,
+with the reason in the name helper text, until the input is valid; it has no
+detail page or create flow, and it shows placement as a status line, not as a
+choice. Platform policies and platform service accounts have no placement
+choice.
+
+[^dts-findings-count]: **Exception.** The platform policy detail view reads
+    the Audit findings sub-collection whichever tab is open, because the Audit
+    findings tab title shows the findings count. The Gateways tab still queries
+    only while it is active. Evidence:
+    `components/web-console/app/routes/admin-platform-policy.tsx`
+    (`usePlatformPolicyFindings` has no active-tab flag, unlike the Gateways
+    query); story `Production/Administration/Platform policy detail`. Rule:
+    `detail-tab-section` (query only when the tab is active). Exception
+    recorded in
+    [`platform-policy-admin.spec.md` WEB-PADM-04](../platform-policy-admin.spec.md)
+    and its Approved Departures.
 
 ### States and recovery
 
@@ -174,13 +320,13 @@ the time zone, and `Unknown` or `Not applicable` instead of a bare hyphen.
 | shell | n/a | match | match | n/a | n/a |
 | homepage | n/a | exception [^er-homepage] | n/a | n/a | n/a |
 | gateways | n/a | n/a | n/a | n/a | n/a |
-| dashboard | n/a | mismatch [^er-dashboard] | exception [^pg-dashboard] | n/a | n/a |
-| platform policies | mismatch [^es-policies] | mismatch [^er-policies] | match | n/a | match |
+| dashboard | n/a | match | exception [^pg-dashboard] | n/a | n/a |
+| platform policies | mismatch [^es-policies] | match | match | n/a | match |
 | platform service accounts | match | match | match | n/a | exception [^or-psa] |
 | terminal | n/a | match | n/a | n/a | n/a |
 | docs | n/a | mismatch [^er-docs] | n/a | n/a | n/a |
 | `packages/gateway-management-ui` | match | match | n/a | n/a | mismatch [^or-gmui] |
-| `packages/operational-dashboard-ui` | mismatch [^es-odui] | mismatch [^er-odui] | n/a | mismatch [^mu-odui] | n/a |
+| `packages/operational-dashboard-ui` | mismatch [^es-odui] | match | n/a | mismatch [^mu-odui] | n/a |
 | mockups | match | mismatch [^er-mockups] | n/a | n/a | n/a |
 
 [^pg-dashboard]: **Exception.** `/dashboard/provisioning` and
@@ -219,23 +365,11 @@ The cells above show the result after those fixes.
     `error-recovery` (danger inline alert for API errors). Exception recorded
     in [`homepage.spec.md` WEB-HOME-10](../homepage.spec.md).
 
-[^er-dashboard]: **Mismatch.** `/dashboard/inventory` has no error state: a
-    failed inventory query renders an empty page with no alert or Retry.
-    Evidence: `components/web-console/app/routes/dashboard-inventory.tsx:17-32`
-    (no `isError` branch). Rule: `error-recovery` (inline danger alert with
-    Retry). Fix: #1357.
-
 [^es-policies]: **Mismatch.** An empty policy gateways list on the policy
     detail page renders plain text with no EmptyState. Evidence:
     `components/web-console/app/features/platform-policies/platform-policy-detail-page.tsx:425`.
     Rule: `empty-state` (EmptyState with a title and the next action). Fix:
     #1441.
-
-[^er-policies]: **Mismatch.** Two policy detail sections show a failed load as
-    plain text with no alert and no Retry. Evidence:
-    `components/web-console/app/features/platform-policies/platform-policy-detail-page.tsx:398-402`
-    and `:739-743`. Rule: `error-recovery` (inline danger alert with Retry).
-    Fix: #1441.
 
 [^or-psa]: **Exception.** A failed enable on the platform service account row
     shows a danger toast, because it is a one-click row action with no dialog
@@ -267,18 +401,13 @@ The cells above show the result after those fixes.
     `Production/Dashboards/Cost`. Rule: `empty-state` (EmptyState with a title
     and the reason). Fix: #1441.
 
-[^er-odui]: **Mismatch.** The platform inventory dashboard page has no error
-    alert for a failed inventory load. Evidence:
-    `packages/operational-dashboard-ui/src/pages/platform-inventory-dashboard-page.tsx`.
-    Rule: `error-recovery` (inline danger alert with Retry). Fix: #1357.
-
 [^mu-odui]: **Mismatch.** Some summary counts show `0` when the metric is
     missing, instead of the metric-unavailable treatment. Evidence:
-    `AttentionRequiredCard` in
-    `packages/operational-dashboard-ui/src/pages/operational-dashboard-page.tsx`
-    (fix: #1357), and `ProvisioningSnapshotCard` and
-    `getResourceSummaryCounts` (`?? 0` fallbacks) in the same package (fix:
-    #1441). Rule: `metric-unavailable` (never show a missing value as zero).
+    `ProvisioningSnapshotCard` and `getResourceSummaryCounts` (`?? 0`
+    fallbacks) in `packages/operational-dashboard-ui/src/`. Rule:
+    `metric-unavailable` (never show a missing value as zero). Fix: #1441.
+    The #1357 pull request fixed `AttentionRequiredCard`, which now shows the
+    metric-unavailable state (WEB-OPS-30.03).
 
 [^er-mockups]: **Mismatch.** Two mockups other than the canonical gateway list
     still say to refresh the page and offer no Retry. Evidence:
@@ -292,17 +421,54 @@ The cells above show the result after those fixes.
 
 | Surface | `dashboard-page` | `dashboard-section` | `status-summary` | `status-chart` |
 |---|---|---|---|---|
-| shell |  |  |  |  |
-| homepage |  |  |  |  |
-| gateways |  |  |  |  |
-| dashboard |  |  |  |  |
-| platform policies |  |  |  |  |
-| platform service accounts |  |  |  |  |
-| terminal |  |  |  |  |
-| docs |  |  |  |  |
-| `packages/gateway-management-ui` |  |  |  |  |
-| `packages/operational-dashboard-ui` |  |  |  |  |
-| mockups |  |  |  |  |
+| shell | n/a | n/a | n/a | n/a |
+| homepage | n/a | n/a | match | match |
+| gateways | n/a | n/a | n/a | n/a |
+| dashboard | match | match | match | match |
+| platform policies | n/a | n/a | n/a | n/a |
+| platform service accounts | n/a | n/a | n/a | n/a |
+| terminal | n/a | n/a | n/a | n/a |
+| docs | n/a | n/a | n/a | n/a |
+| `packages/gateway-management-ui` | n/a | n/a | n/a | n/a |
+| `packages/operational-dashboard-ui` | match | match | match [^ss-odui] | match |
+| mockups | match | match | match | match |
+
+These columns were audited for #1357. The cells show the result after the
+#1357 pull request
+([#1505](https://github.com/openshift-online/hypershell/pull/1505)), which:
+
+- adds the total-failure danger alert with Retry, the partial-load warning,
+  and the data age to the Platform inventory dashboard
+  ([PLAT-INV-08 and PLAT-INV-09](../../platform/platform-inventory.spec.md)),
+  and the partial-load warning and data age to the Provisioning dashboard
+  ([FR-034](../provisioning-dashboard.spec.md)), so every production
+  dashboard follows `dashboard-page`;
+- shows the metric-unavailable state in the Attention required card and
+  derives its header icon from the highest severity present
+  ([WEB-OPS-30](../operational-dashboard.spec.md));
+- derives the homepage Gateway health tone from the shared status mapping,
+  with an unknown state, and uses the shared status icon in its header
+  ([WEB-HOME-06](../homepage.spec.md));
+- draws the homepage donuts with the shared `StatusDonutChart` and chart
+  status colors, with localized legend text and a sandbox legend whose counts
+  add up to the center total ([WEB-HOME-07](../homepage.spec.md)), and makes
+  the mockup `DashboardDonut`, the homepage mockup donuts, and the mockup
+  updated labels mirror production.
+
+The homepage is not a dashboard page: it uses `page-layout` and its own cards,
+so `dashboard-page` and `dashboard-section` do not apply. The gateway pages and
+`packages/gateway-management-ui` show status with the shared status component,
+not with a summary card or a status chart.
+
+[^ss-odui]: **Match, count-only example.** The Attention required card shows
+    counts with no link to a filtered list, because no filtered list of
+    resources that need attention exists yet. The `status-summary` pattern
+    allows a count-only summary in that case. Evidence:
+    `AttentionRequiredCard` in
+    `packages/operational-dashboard-ui/src/pages/dashboard-widget.tsx`, story
+    `Production/Dashboards/Operational`, `AttentionUnavailable`. Example
+    recorded in
+    [`operational-dashboard.spec.md` WEB-OPS-30](../operational-dashboard.spec.md).
 
 ### Commands and secrets
 

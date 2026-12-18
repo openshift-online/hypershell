@@ -204,6 +204,36 @@ describe("usePlatformPolicyEditor", () => {
     );
   });
 
+  // Verifies: WEB-PADM-17
+  it.each([
+    { isNotFound: true, kind: "not-found" },
+    { isNotFound: false, kind: "unavailable" },
+  ] as const)(
+    "reports a $kind policy load failure from its kind",
+    async ({ isNotFound, kind }) => {
+      const getPolicy = vi
+        .fn()
+        .mockRejectedValue(new PlatformPolicyOperationError(kind));
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { result } = renderHook(
+        () =>
+          usePlatformPolicyEditor({
+            onSaved: vi.fn(),
+            operations: operations({ getPolicy }),
+            policyId: "policy-1",
+          }),
+        { wrapper: wrapperFor(client) },
+      );
+      await waitFor(() => {
+        expect(result.current.load?.isError).toBe(true);
+      });
+      expect(result.current.load?.isNotFound).toBe(isNotFound);
+      expect(getPolicy).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("maps unknown and invalid failures", () => {
     expect(toPlatformPolicySaveFailure(new Error("x"))).toEqual({
       kind: "unknown",

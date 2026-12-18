@@ -21,6 +21,12 @@ import {
   type InstallOs,
 } from "../../application/docs/install-hsctl";
 import { readBrowserRuntimeConfig } from "../../composition/browser-runtime-config";
+import {
+  optionalEnumParameter,
+  readUrlState,
+  urlStateNavigateOptions,
+  writeUrlState,
+} from "../../lib/url-state";
 import { useTerminal } from "../terminal/terminal-context";
 import { DocsArticle } from "./docs-article";
 import { DocsCommand } from "./docs-command";
@@ -155,12 +161,18 @@ export function InstallHsctlSurface({
   );
 }
 
+// The selected OS tab; with no `os` parameter the detected OS is selected.
+const installHsctlUrlState = {
+  os: optionalEnumParameter("os", installOsValues),
+};
+
 export function InstallHsctlPage() {
   useDocsPageViewed("/docs/cli/install-hsctl", useDocsSession());
   const terminal = useTerminal();
   const [searchParameters, setSearchParameters] = useSearchParams();
   const detectedOs = useMemo(() => detectInstallOs(browserPlatformHints()), []);
-  const selectedOs = parseInstallOs(searchParameters.get("os")) ?? detectedOs;
+  const selectedOs =
+    readUrlState(installHsctlUrlState, searchParameters).os ?? detectedOs;
   const downloadBaseUrl = readBrowserRuntimeConfig().hsctlDownloadBaseUrl;
 
   return (
@@ -170,9 +182,10 @@ export function InstallHsctlPage() {
         terminal.open();
       }}
       onSelectOs={(os) => {
-        const next = new URLSearchParams(searchParameters);
-        next.set("os", os);
-        setSearchParameters(next);
+        setSearchParameters(
+          (previous) => writeUrlState(installHsctlUrlState, previous, { os }),
+          urlStateNavigateOptions("tab"),
+        );
       }}
       selectedOs={selectedOs}
     />

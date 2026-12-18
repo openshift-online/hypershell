@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -17,6 +18,45 @@ import (
 	"github.com/openshift-online/hypershell/tests/e2e/driver"
 	"github.com/openshift-online/hypershell/tests/e2e/harness"
 )
+
+type diagnosticDriver struct {
+	driver.E2EInfraDriver
+	instance string
+}
+
+func (d diagnosticDriver) PlatformNamespace() string { return d.instance }
+
+// Verifies: E2E-CORE-47
+func TestManagedNamespaceDiagnosticsIsolateInstallations(t *testing.T) {
+	const instance = "hypershell-ci-pr-100"
+	namespace := func(name, owner, managedBy, managed string) *corev1.Namespace {
+		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{
+			"hypershell.redhat.io/instance": owner,
+			"app.kubernetes.io/managed-by":  managedBy,
+			"hypershell.redhat.io/managed":  managed,
+		}}}
+	}
+	const manager = "hypershell-control-plane"
+	kube := fake.NewSimpleClientset(
+		namespace("correct", instance, manager, "true"),
+		namespace("other-pr", "hypershell-ci-pr-101", manager, "true"),
+		namespace("unowned", "", manager, "true"),
+		namespace("different-manager", instance, "someone-else", "true"),
+		namespace("not-managed", instance, manager, "false"),
+	)
+	s := &E2ESuite{clients: &harness.Clients{Kube: kube}, driver: diagnosticDriver{instance: instance}}
+	d := &failureDiagnostics{suite: s}
+	if got := d.managedNamespaces(t.Context(), io.Discard); len(got) != 1 || got[0] != "correct" {
+		t.Fatalf("managed namespaces = %q", got)
+	}
+	kube.ClearActions()
+	for _, instance := range []string{"", "invalid,selector"} {
+		s.driver = diagnosticDriver{instance: instance}
+		if got := d.managedNamespaces(t.Context(), io.Discard); len(got) != 0 || len(kube.Actions()) != 0 {
+			t.Fatalf("invalid instance %q triggered a namespace scan", instance)
+		}
+	}
+}
 
 func TestGitHubActionsDiagnosticGroup(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "true")
@@ -165,7 +205,7 @@ func TestPodDescriptionIncludesPreviousTermination(t *testing.T) {
 	}}}}
 	var out strings.Builder
 	writePodDescription(&out, pod)
-	if !strings.Contains(out.String(), `previous state=terminated exit=137 reason="OOMKilled"`) {
+	if !strings.Contains(out.String(), `previous termination reason="OOMKilled" exit=137`) {
 		t.Fatalf("pod description omitted previous termination: %s", out.String())
 	}
 }
@@ -176,5 +216,24 @@ func TestDiagnosticPathComponentIsFilesystemSafe(t *testing.T) {
 	}
 	if got := diagnosticPathComponent(""); got != "setup-failure" {
 		t.Fatalf("empty diagnosticPathComponent = %q", got)
+	}
+}
+
+func TestPreviousTerminationDoesNotExposeWorkloadOutput(t *testing.T) {
+	last := &corev1.ContainerStateTerminated{
+		ExitCode: 137, Signal: 9, Reason: "OOMKilled", Message: "private output", ContainerID: "private container",
+		StartedAt: metav1.NewTime(time.Unix(1, 0)), FinishedAt: metav1.NewTime(time.Unix(22, 0)),
+	}
+	pod := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{
+		{Name: "controller", RestartCount: 3, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}, LastTerminationState: corev1.ContainerState{Terminated: last}},
+		{Name: "sibling", Ready: true},
+	}}}
+	var out strings.Builder
+	writePodDescription(&out, pod)
+	if strings.Contains(out.String(), "private") {
+		t.Fatal("previous termination included workload data")
+	}
+	if strings.Count(out.String(), "previous termination") != 1 || !strings.Contains(out.String(), `previous termination reason="OOMKilled" exit=137 signal=9 started=1970-01-01T00:00:01Z finished=1970-01-01T00:00:22Z`) {
+		t.Fatal("missing safe previous termination details")
 	}
 }

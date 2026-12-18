@@ -39,6 +39,8 @@ _dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${_dir}/lib/lifecycle-logic.sh"
 # shellcheck source=lib/github.sh
 . "${_dir}/lib/github.sh"
+# shellcheck source=lib/human-review-checklist.sh
+. "${_dir}/lib/human-review-checklist.sh"
 
 PHASE="${PHASE:-}"
 ISSUE_URL="${ISSUE_URL:-${GITHUB_ISSUE_URL:-${FULLSEND_WORK_ITEM_URL:-}}}"
@@ -393,8 +395,18 @@ if [[ "${PHASE}" == "code-implementation" && "${outcome}" == "completed" ]]; the
       echo "post-lifecycle: human_review_required is true but human_review_reason is missing" >&2
       exit 1
     }
+    # Validate the checklist before any transition (SDLC-HOOK-16). The schema
+    # already checks it, but the human recovery path does not re-run the schema,
+    # so the trusted script re-checks it and renders the comment itself.
+    if ! _checklist_err="$(human_review_checklist_validate "${RESULT_FILE}")"; then
+      echo "post-lifecycle: invalid human_review_checklist: ${_checklist_err}; not applying the transition" >&2
+      exit 1
+    fi
+    human_review_checklist_body="$(human_review_checklist_render "${RESULT_FILE}")"
     add="${add} agent/human-review-required"
     human_review_notice="**Human UI review required.** ${human_review_reason}
+
+The exact items to verify are in the **Human UI review checklist** comment on the pull request.
 
 After verifying the UI changes, manually remove the \`agent/human-review-required\` label from both this work item and its pull request. Automated code review continues in parallel; Mergify cannot merge the pull request while that label remains on it."
     if [[ -n "${comment}" ]]; then
@@ -464,6 +476,10 @@ MARKER="<!-- fullsend:${PHASE}-agent -->"
 if (( DRY_RUN_ON )); then
   echo "post-lifecycle: DRY_RUN set, not applying any change" >&2
   [[ -n "${comment}" ]] && echo "post-lifecycle: (dry run) would post a ${PHASE} comment" >&2
+  if [[ -n "${human_review_checklist_body:-}" ]]; then
+    echo "post-lifecycle: (dry run) would post this human UI review checklist to ${REPO}#${trusted_pr}:" >&2
+    printf '%s\n' "${human_review_checklist_body}" >&2
+  fi
   exit 0
 fi
 
@@ -504,6 +520,27 @@ if [[ -n "${comment}" ]]; then
       echo "post-lifecycle: WARNING: failed to post the optional ${PHASE} comment to ${REPO}#${comment_target}; continuing with the transition" >&2
     fi
   done
+fi
+
+# The dedicated human UI review checklist goes to the linked PR as its own sticky
+# comment, after the implementation record and BEFORE agent/human-review-required
+# is added (SDLC-HOOK-16). A failed post stops here with no label change so a
+# rerun retries it; the unique marker makes a rerun update the same comment.
+if [[ -n "${human_review_checklist_body:-}" ]]; then
+  if [[ -z "${trusted_pr}" ]]; then
+    echo "post-lifecycle: no trusted pull request to post the human UI review checklist to; not applying the transition" >&2
+    exit 1
+  fi
+  _checklist_post_err="$(mktemp)"
+  if gh_post_sticky_comment "${REPO}" "${trusted_pr}" "${HUMAN_REVIEW_CHECKLIST_MARKER}" \
+        "${human_review_checklist_body}" >/dev/null 2>"${_checklist_post_err}"; then
+    rm -f "${_checklist_post_err}"
+  else
+    cat "${_checklist_post_err}" >&2 || true
+    rm -f "${_checklist_post_err}"
+    echo "post-lifecycle: FAILED to post the human UI review checklist to ${REPO}#${trusted_pr}; not applying the transition so a rerun can retry the checklist and labels" >&2
+    exit 1
+  fi
 fi
 
 # Queue eligibility is granted only for the same open, conflict-free, green

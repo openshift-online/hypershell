@@ -58,6 +58,19 @@ Use the value that says why there is nothing to show:
   optional setting nobody entered, records it as a named value with its
   meaning.
 
+#### How this relates to PatternFly
+
+PatternFly's
+[terminology list](https://www.patternfly.org/content-design/grammar/terminology/)
+uses `N/A` for data that is not applicable, and `--` for data that exists but
+cannot be shown right now, such as after a permission error or a failed fetch.
+HyperShell uses the same split of meanings, with different words on purpose:
+
+| PatternFly | HyperShell | Why |
+|---|---|---|
+| `N/A` | `Not applicable` | The full words are clear to every reader, screen readers say them correctly, and translators don't have to guess what an abbreviation means. Never write `N/A` or `NA` as a value. |
+| `--` | `Unknown`, or the `metric-unavailable` treatment for a whole metric or source | A bare hyphen is read out badly or skipped by screen readers and gives no reason. |
+
 ### Data
 
 - Use realistic deterministic data in stories and tests.

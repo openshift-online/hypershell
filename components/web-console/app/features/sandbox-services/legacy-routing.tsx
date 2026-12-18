@@ -287,7 +287,7 @@ export function CutoverProgress({
           id: "services.cutover.completed",
           description: "Cutover result, completed",
           defaultMessage:
-            "Cutover completed. Services use addresses under the application domain with sign-in required.",
+            "Cutover completed. Services use addresses under the application domain with HyperShell SSO.",
         })}
       />
     );
@@ -453,7 +453,7 @@ export function LegacyRoutingPanel({
               <FormattedMessage
                 id="services.cutover.activeBody"
                 description="Cutover panel while the cutover runs"
-                defaultMessage="The current gateway addresses stop working when the switch starts. The gateway restarts once, and its services then get addresses under the application domain with sign-in required. This can take several minutes."
+                defaultMessage="The current gateway addresses stop working when the switch starts. The gateway restarts once, and its services then get addresses under the application domain with HyperShell SSO. This can take several minutes."
               />
             </p>
             {stalled && (
@@ -503,7 +503,7 @@ export function LegacyRoutingPanel({
             <FormattedMessage
               id="services.cutover.body"
               description="Cutover panel, what legacy routing means and what the cutover does"
-              defaultMessage="It serves its services through the gateway addresses it used before service exposure. A cutover permanently turns off those addresses and moves the services to addresses under the application domain with sign-in required."
+              defaultMessage="It serves its services through the gateway addresses it used before service exposure. A cutover permanently turns off those addresses and moves the services to addresses under the application domain with HyperShell SSO."
             />
           </p>
           {summary}
@@ -634,7 +634,7 @@ export function LegacyRoutingPanel({
                 <FormattedMessage
                   id="services.cutover.effect"
                   description="Cutover confirmation, new addresses and gateway restart"
-                  defaultMessage="Each service gets a new address under the application domain with sign-in required. The gateway restarts once."
+                  defaultMessage="Each service gets a new address under the application domain with HyperShell SSO. The gateway restarts once."
                 />
               </p>
               {restart.length > 0 && (

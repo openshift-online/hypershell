@@ -1,6 +1,7 @@
 import {
   additionalRules,
   formatDateTime,
+  gatewayMessages,
   GatewayStatus,
   policyFindingDetail,
   policyMessages,
@@ -11,23 +12,26 @@ import {
   PolicyOutcomeLabel,
   policyRuleResources,
   PolicyRulesTable,
+  ResourceRefreshButton,
+  ResourceTable,
   type PolicyFindingOutcome,
   type PolicyMode,
   type PolicyRolloutCondition,
+  type ResourceTableColumn,
+  type ResourceTableState,
+  type ResourceTableStateChangeReason,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   ActionList,
   ActionListItem,
+  Alert,
+  AlertActionLink,
   Button,
   Content,
   DescriptionList,
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
-  EmptyState,
-  EmptyStateActions,
-  EmptyStateBody,
-  EmptyStateFooter,
   ExpandableSection,
   Flex,
   FlexItem,
@@ -37,8 +41,6 @@ import {
   GridItem,
   MenuToggle,
   PageSection,
-  Pagination,
-  SearchInput,
   Select,
   SelectList,
   SelectOption,
@@ -54,24 +56,20 @@ import {
   Title,
   ToggleGroup,
   ToggleGroupItem,
-  Toolbar,
-  ToolbarContent,
-  ToolbarItem,
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { ExternalLinkAltIcon, TimesIcon } from "@patternfly/react-icons";
-import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 
-import type {
-  PlatformPolicy,
-  PlatformPolicyFinding,
-  PlatformPolicyGatewaySortDirection,
-  PlatformPolicyGatewaySortField,
-  PlatformPolicyGatewayStatus,
-  PlatformPolicySettings,
+import {
+  platformPolicyGatewaySearchMaxLength,
+  type PlatformPolicy,
+  type PlatformPolicyFinding,
+  type PlatformPolicyGatewayStatus,
+  type PlatformPolicySettings,
 } from "../../application/platform-policies/platform-policy-types";
+import type { UrlStateChangeReason } from "../../lib/url-state";
 import { platformPoliciesMessages as messages } from "./platform-policies-messages";
 import {
   navigationLinkProps,
@@ -79,6 +77,10 @@ import {
   PlatformPolicyWriteAlert,
   type PlatformPolicyImpactView,
 } from "./platform-policy-dialogs";
+import {
+  PlatformPolicyLoadState,
+  type PlatformPolicyLoadStatus,
+} from "./platform-policy-load-state";
 import { platformPolicyPageSizes } from "./platform-policy-query-keys";
 import {
   gatewayLabel,
@@ -89,47 +91,45 @@ import {
   type PlatformPolicyWriteFailure,
   type RolloutAppearance,
 } from "./platform-policy-summary";
+import {
+  platformPolicyDetailTabs,
+  platformPolicyGatewaySortFields,
+  toPlatformPolicyPageSize,
+  type PlatformPolicyDetailTab,
+  type PlatformPolicyFindingsState,
+  type PlatformPolicyGatewaysState,
+} from "./platform-policy-url-state";
 
-export type PlatformPolicyDetailTab = "findings" | "gateways" | "overview";
-
-export function toPlatformPolicyDetailTab(
-  value: string | null | undefined,
-): PlatformPolicyDetailTab {
-  return value === "gateways" || value === "findings" ? value : "overview";
-}
-
-export interface PlatformPolicyFindingsFilter {
-  gatewayId?: string;
-  outcome?: PolicyFindingOutcome;
-}
-
-export interface PlatformPolicyFindingsView {
+/**
+ * The load and refresh state of one detail tab's query, with the actions that
+ * refetch only that query (WEB-PADM-04, patterns/detail-tab-section.md).
+ */
+export interface PlatformPolicyTabQueryView {
+  /** The query failed, or a Retry refetch after a failure is in flight. */
   isError: boolean;
   isLoading: boolean;
+  /** A refetch of the tab's query is in flight. */
+  isRefreshing: boolean;
+  /** A Retry refetch after a failure is in flight. */
+  isRetrying: boolean;
+  onRefresh: () => void;
+  onRetry: () => void;
+}
+
+/** One server page of the policy findings sub-collection (PLAT-PGP-21). */
+export interface PlatformPolicyFindingsView extends PlatformPolicyTabQueryView {
+  /**
+   * The server `total` for the current gateway and outcome filters, shown in
+   * the tab title. Undefined while it is not known, so the title shows no
+   * count rather than zero (WEB-PADM-04, UIS-PERF-02).
+   */
+  count: number | undefined;
   items: readonly PlatformPolicyFinding[];
-  page: number;
-  size: number;
   total: number;
 }
 
-/**
- * URL-addressable state of the Gateways tab (WEB-PADM-04). The route keeps it
- * in the URL and in the query identity; search, filter, sort, and paging run
- * on the server.
- */
-export interface PlatformPolicyGatewaysState {
-  condition?: PolicyRolloutCondition;
-  direction: PlatformPolicyGatewaySortDirection;
-  page: number;
-  search: string;
-  size: number;
-  sortField: PlatformPolicyGatewaySortField;
-}
-
 /** One server page of the policy gateways sub-collection (PLAT-PGP-23). */
-export interface PlatformPolicyGatewaysView {
-  isError: boolean;
-  isLoading: boolean;
+export interface PlatformPolicyGatewaysView extends PlatformPolicyTabQueryView {
   items: readonly PlatformPolicyGatewayStatus[];
   total: number;
 }
@@ -153,28 +153,45 @@ export interface PlatformPolicyDetailPageProps {
   /** The impact summary of the open confirmation (WEB-PADM-03). */
   dialogImpact: PlatformPolicyImpactView;
   findings: PlatformPolicyFindingsView;
-  findingsFilter: PlatformPolicyFindingsFilter;
+  /** Filters, sort, and page of the Audit findings tab, kept in the URL. */
+  findingsState: PlatformPolicyFindingsState;
   gatewayOptions: PlatformPolicyGatewayOptionsView;
   gateways: PlatformPolicyGatewaysView;
+  /**
+   * Search, filter, sort, and page of the Gateways tab (WEB-PADM-04). The
+   * route keeps it in the URL and in the query identity; search, filter,
+   * sort, and paging run on the server.
+   */
   gatewaysState: PlatformPolicyGatewaysState;
   isError: boolean;
   isLoading: boolean;
   isNotFound: boolean;
+  /** A Retry refetch of the failed policy read is in flight. */
+  isRetrying?: boolean;
   isWriting: boolean;
   links: PlatformPolicyDetailLinks;
   onConfirmDialog: (dialog: PlatformPolicyDialog) => void;
   onDialogChange: (dialog: PlatformPolicyDialog | undefined) => void;
   onDismissWriteFailure: () => void;
-  onFindingsFilterChange: (filter: PlatformPolicyFindingsFilter) => void;
-  onFindingsPageChange: (page: number, size: number) => void;
+  onFindingsStateChange: (
+    state: PlatformPolicyFindingsState,
+    reason: UrlStateChangeReason,
+  ) => void;
   /** Search text of the findings gateway typeahead (debounced by the route). */
   onGatewayOptionsSearchChange: (text: string) => void;
-  onGatewaysStateChange: (state: Partial<PlatformPolicyGatewaysState>) => void;
+  onGatewaysStateChange: (
+    state: PlatformPolicyGatewaysState,
+    reason: UrlStateChangeReason,
+  ) => void;
   onRetry: () => void;
   onTabChange: (tab: PlatformPolicyDetailTab) => void;
   policy?: PlatformPolicy;
   settings?: PlatformPolicySettings;
   writeFailure?: PlatformPolicyWriteFailure;
+}
+
+function toDetailTab(key: number | string): PlatformPolicyDetailTab {
+  return platformPolicyDetailTabs.find((tab) => tab === key) ?? "overview";
 }
 
 const conditionPresentation: Readonly<
@@ -312,25 +329,90 @@ function OverviewTab({
   );
 }
 
+/**
+ * The heading block of a detail tab: a section heading, a short description,
+ * and a refresh action that refetches only the tab's query. It stays visible
+ * in every state of the tab (WEB-PADM-04, patterns/detail-tab-section.md).
+ */
+function TabSectionHeading({
+  description,
+  query,
+  refreshLabel,
+  title,
+}: {
+  description: string;
+  query: PlatformPolicyTabQueryView;
+  refreshLabel: string;
+  title: string;
+}) {
+  return (
+    <Flex
+      alignItems={{ default: "alignItemsFlexStart" }}
+      flexWrap={{ default: "wrap" }}
+      justifyContent={{ default: "justifyContentSpaceBetween" }}
+    >
+      <FlexItem>
+        <Title headingLevel="h2" size="xl">
+          {title}
+        </Title>
+        <Content component="p">{description}</Content>
+      </FlexItem>
+      <FlexItem>
+        <ResourceRefreshButton
+          ariaLabel={refreshLabel}
+          isRefreshing={query.isRefreshing}
+          onRefresh={query.onRefresh}
+        />
+      </FlexItem>
+    </Flex>
+  );
+}
+
+/**
+ * The rows region of a detail tab: a labelled spinner while the first page
+ * loads, or an inline danger alert with Retry when the tab's query fails.
+ * Retry is disabled and shows progress while its refetch is in flight; a
+ * failed refetch keeps the alert (patterns/error-recovery.md).
+ */
+function TabStatusContent({
+  errorTitle,
+  loadingLabel,
+  query,
+}: {
+  errorTitle: string;
+  loadingLabel: string;
+  query: PlatformPolicyTabQueryView;
+}) {
+  const intl = useIntl();
+  if (query.isError) {
+    return (
+      <Alert
+        actionLinks={
+          <AlertActionLink
+            isDisabled={query.isRetrying}
+            onClick={query.onRetry}
+            spinnerAriaValueText={intl.formatMessage(gatewayMessages.retrying)}
+            {...(query.isRetrying ? { isLoading: true } : {})}
+          >
+            {intl.formatMessage(gatewayMessages.retry)}
+          </AlertActionLink>
+        }
+        isInline
+        title={errorTitle}
+        variant="danger"
+      >
+        {intl.formatMessage(messages.loadErrorBody)}
+      </Alert>
+    );
+  }
+  return <Spinner aria-label={loadingLabel} />;
+}
+
 const conditionOptions: readonly PolicyRolloutCondition[] = [
   "applied",
   "pending",
   "unsupported",
 ];
-
-const sortColumns: readonly (PlatformPolicyGatewaySortField | undefined)[] = [
-  "gateway_name",
-  "condition",
-  undefined,
-  undefined,
-  "would_reject_24h",
-  undefined,
-];
-
-const perPageOptions = platformPolicyPageSizes.map((value) => ({
-  title: String(value),
-  value,
-}));
 
 function toRolloutCondition(value: string): PolicyRolloutCondition | undefined {
   return conditionOptions.find((condition) => condition === value);
@@ -346,22 +428,17 @@ function GatewaysTab({
   gateways: PlatformPolicyGatewaysView;
   globalMode: PolicyMode;
   links: PlatformPolicyDetailLinks;
-  onStateChange: (state: Partial<PlatformPolicyGatewaysState>) => void;
+  onStateChange: (
+    state: PlatformPolicyGatewaysState,
+    reason: UrlStateChangeReason,
+  ) => void;
   state: PlatformPolicyGatewaysState;
 }) {
   const intl = useIntl();
-  const heading = {
-    applied: intl.formatMessage(messages.columnApplied),
-    detail: intl.formatMessage(messages.columnDetail),
-    enforcement: intl.formatMessage(messages.columnEnforcement),
-    gateway: intl.formatMessage(messages.columnGateway),
-    revision: intl.formatMessage(messages.columnRevision),
-    wouldReject: intl.formatMessage(messages.columnWouldReject),
-  };
   const notApplicable = intl.formatMessage(messages.notApplicable);
-  const isFiltered =
-    state.search.trim() !== "" || state.condition !== undefined;
-  const reason = (gateway: PlatformPolicyGatewayStatus) => {
+  const isEnforced = (gateway: PlatformPolicyGatewayStatus) =>
+    gateway.condition !== "unsupported" && gateway.effectiveMode === "enforce";
+  const modeReason = (gateway: PlatformPolicyGatewayStatus) => {
     if (gateway.condition === "unsupported") {
       return intl.formatMessage(policyMessages.reasonCannotEnforce);
     }
@@ -371,203 +448,200 @@ function GatewaysTab({
         : policyMessages.reasonPolicySetting,
     );
   };
-  const sortProps = (columnIndex: number) => {
-    const field = sortColumns[columnIndex];
-    if (!field) {
-      return undefined;
-    }
-    const activeIndex = sortColumns.indexOf(state.sortField);
-    return {
-      columnIndex,
-      onSort: (
-        _event: unknown,
-        _index: number,
-        direction: PlatformPolicyGatewaySortDirection,
-      ) => {
-        onStateChange({ direction, page: 1, sortField: field });
+
+  // The sub-collection orders only by name, id, condition, would-reject
+  // count, and update time (Approved Departures, PLAT-PGP-23).
+  const columns: ResourceTableColumn<PlatformPolicyGatewayStatus>[] = [
+    {
+      id: "gateway_name",
+      label: intl.formatMessage(messages.columnGateway),
+      render: (gateway) =>
+        gateway.gatewayName ? (
+          <Button
+            component="a"
+            isInline
+            variant="link"
+            {...navigationLinkProps(
+              links.gatewayHref(gateway.gatewayId),
+              links.onNavigate,
+            )}
+          >
+            {gateway.gatewayName}
+          </Button>
+        ) : (
+          gateway.gatewayId
+        ),
+      width: 20,
+    },
+    {
+      id: "condition",
+      label: intl.formatMessage(messages.columnApplied),
+      render: (gateway) => {
+        const presentation = conditionPresentation[gateway.condition];
+        return (
+          <GatewayStatus
+            label={intl.formatMessage(messages[presentation.label])}
+            status={rolloutStatusToken[presentation.appearance]}
+          />
+        );
       },
-      sortBy: { direction: state.direction, index: activeIndex },
-    };
+      width: 15,
+    },
+    {
+      id: "revision",
+      label: intl.formatMessage(messages.columnRevision),
+      render: (gateway) => gateway.revision ?? notApplicable,
+      sortable: false,
+      width: 10,
+    },
+    {
+      id: "enforcement",
+      label: intl.formatMessage(messages.columnEnforcement),
+      render: (gateway) => (
+        <PolicyModeWithReason
+          enforced={isEnforced(gateway)}
+          reason={modeReason(gateway)}
+        />
+      ),
+      sortable: false,
+      width: 20,
+    },
+    {
+      id: "would_reject_24h",
+      label: intl.formatMessage(messages.columnWouldReject),
+      render: (gateway) =>
+        isEnforced(gateway) ? notApplicable : gateway.wouldReject24h,
+      width: 10,
+    },
+    {
+      id: "detail",
+      label: intl.formatMessage(messages.columnDetail),
+      render: (gateway) => gateway.message ?? notApplicable,
+      sortable: false,
+      width: 25,
+    },
+  ];
+
+  const tableState: ResourceTableState = {
+    page: state.page,
+    pageSize: state.size,
+    query: state.search,
+    sortColumnId: state.sort,
+    sortDirection: state.order,
+  };
+  const changeTableState = (
+    next: ResourceTableState,
+    reason: ResourceTableStateChangeReason,
+  ) => {
+    onStateChange(
+      {
+        ...state,
+        order: next.sortDirection,
+        page: next.page,
+        search: next.query,
+        size: toPlatformPolicyPageSize(next.pageSize, state.size),
+        sort:
+          platformPolicyGatewaySortFields.find(
+            (field) => field === next.sortColumnId,
+          ) ?? state.sort,
+      },
+      reason,
+    );
   };
 
-  let content: React.ReactNode;
-  if (gateways.isLoading) {
-    content = (
-      <Spinner aria-label={intl.formatMessage(messages.gatewaysLoading)} />
-    );
-  } else if (gateways.isError) {
-    content = (
-      <Content component="p">
-        {intl.formatMessage(messages.gatewaysError)}
-      </Content>
-    );
-  } else if (gateways.items.length === 0) {
-    content = isFiltered ? (
-      <EmptyState
-        headingLevel="h3"
-        titleText={intl.formatMessage(messages.gatewaysNoMatches)}
-        variant="xs"
-      >
-        <EmptyStateFooter>
-          <EmptyStateActions>
-            <Button
-              onClick={() => {
-                onStateChange({ condition: undefined, page: 1, search: "" });
-              }}
-              variant="link"
-            >
-              {intl.formatMessage(messages.gatewaysClearFilters)}
-            </Button>
-          </EmptyStateActions>
-        </EmptyStateFooter>
-      </EmptyState>
-    ) : (
-      <Content component="p">{intl.formatMessage(messages.noGateways)}</Content>
-    );
-  } else {
-    content = (
-      <Table aria-label={intl.formatMessage(messages.gatewaysTableLabel)}>
-        <Thead>
-          <Tr>
-            <Th sort={sortProps(0)} width={20}>
-              {heading.gateway}
-            </Th>
-            <Th sort={sortProps(1)} width={15}>
-              {heading.applied}
-            </Th>
-            <Th width={10}>{heading.revision}</Th>
-            <Th width={20}>{heading.enforcement}</Th>
-            <Th modifier="wrap" sort={sortProps(4)} width={10}>
-              {heading.wouldReject}
-            </Th>
-            <Th width={25}>{heading.detail}</Th>
-          </Tr>
-        </Thead>
-        <Tbody>
-          {gateways.items.map((gateway) => {
-            const presentation = conditionPresentation[gateway.condition];
-            const enforced =
-              gateway.condition !== "unsupported" &&
-              gateway.effectiveMode === "enforce";
-            return (
-              <Tr key={gateway.gatewayId}>
-                <Td dataLabel={heading.gateway}>
-                  {gateway.gatewayName ? (
-                    <Button
-                      component="a"
-                      isInline
-                      variant="link"
-                      {...navigationLinkProps(
-                        links.gatewayHref(gateway.gatewayId),
-                        links.onNavigate,
-                      )}
-                    >
-                      {gateway.gatewayName}
-                    </Button>
-                  ) : (
-                    gateway.gatewayId
-                  )}
-                </Td>
-                <Td dataLabel={heading.applied}>
-                  <GatewayStatus
-                    label={intl.formatMessage(messages[presentation.label])}
-                    status={rolloutStatusToken[presentation.appearance]}
-                  />
-                </Td>
-                <Td dataLabel={heading.revision}>
-                  {gateway.revision ?? notApplicable}
-                </Td>
-                <Td dataLabel={heading.enforcement}>
-                  <PolicyModeWithReason
-                    enforced={enforced}
-                    reason={reason(gateway)}
-                  />
-                </Td>
-                <Td dataLabel={heading.wouldReject}>
-                  {enforced ? notApplicable : gateway.wouldReject24h}
-                </Td>
-                <Td dataLabel={heading.detail}>
-                  {gateway.message ?? notApplicable}
-                </Td>
-              </Tr>
+  // The toolbar stays while the rows region shows the load state.
+  const statusContent =
+    gateways.isError || gateways.isLoading ? (
+      <TabStatusContent
+        errorTitle={intl.formatMessage(messages.gatewaysError)}
+        loadingLabel={intl.formatMessage(messages.gatewaysLoading)}
+        query={gateways}
+      />
+    ) : undefined;
+
+  const table = (
+    <ResourceTable
+      ariaLabel={intl.formatMessage(messages.gatewaysTableLabel)}
+      columns={columns}
+      filterControls={
+        <FormSelect
+          aria-label={intl.formatMessage(messages.gatewaysConditionFilter)}
+          id="platform-policy-gateways-condition"
+          onChange={(_event, value) => {
+            onStateChange(
+              { ...state, condition: toRolloutCondition(value), page: 1 },
+              "filter",
             );
-          })}
-        </Tbody>
-      </Table>
-    );
-  }
+          }}
+          value={state.condition ?? ""}
+        >
+          <FormSelectOption
+            label={intl.formatMessage(messages.gatewaysAllConditions)}
+            value=""
+          />
+          {conditionOptions.map((condition) => (
+            <FormSelectOption
+              key={condition}
+              label={intl.formatMessage(
+                messages[conditionPresentation[condition].label],
+              )}
+              value={condition}
+            />
+          ))}
+        </FormSelect>
+      }
+      getRowKey={(gateway) => gateway.gatewayId}
+      hasActiveFilters={
+        state.search.trim() !== "" || state.condition !== undefined
+      }
+      id="platform-policy-gateways"
+      itemCount={gateways.total}
+      labels={{
+        actions: intl.formatMessage(messages.columnActions),
+        clearFilters: intl.formatMessage(messages.gatewaysClearFilters),
+        emptyBody: intl.formatMessage(messages.noGateways),
+        emptyTitle: intl.formatMessage(messages.gatewaysEmptyTitle),
+        noResultsBody: intl.formatMessage(messages.gatewaysNoMatchesBody),
+        noResultsTitle: intl.formatMessage(messages.gatewaysNoMatches),
+        resultsCountContext: intl.formatMessage(
+          messages.gatewaysResultsCountContext,
+        ),
+        searchAriaLabel: intl.formatMessage(messages.gatewaysSearchLabel),
+        searchPlaceholder: intl.formatMessage(
+          messages.gatewaysSearchPlaceholder,
+        ),
+      }}
+      onClearFilters={() => {
+        onStateChange(
+          { ...state, condition: undefined, page: 1, search: "" },
+          "filter",
+        );
+      }}
+      onStateChange={changeTableState}
+      pageSizeOptions={platformPolicyPageSizes}
+      rows={gateways.items}
+      searchMaxLength={platformPolicyGatewaySearchMaxLength}
+      state={tableState}
+      statusContent={statusContent}
+    />
+  );
 
   return (
     <Stack hasGutter>
       <StackItem>
-        <Toolbar>
-          <ToolbarContent>
-            <ToolbarItem>
-              <SearchInput
-                aria-label={intl.formatMessage(messages.gatewaysSearchLabel)}
-                onChange={(_event, value) => {
-                  onStateChange({ page: 1, search: value });
-                }}
-                onClear={() => {
-                  onStateChange({ page: 1, search: "" });
-                }}
-                placeholder={intl.formatMessage(
-                  messages.gatewaysSearchPlaceholder,
-                )}
-                value={state.search}
-              />
-            </ToolbarItem>
-            <ToolbarItem>
-              <FormSelect
-                aria-label={intl.formatMessage(
-                  messages.gatewaysConditionFilter,
-                )}
-                id="platform-policy-gateways-condition"
-                onChange={(_event, value) => {
-                  onStateChange({
-                    condition: toRolloutCondition(value),
-                    page: 1,
-                  });
-                }}
-                value={state.condition ?? ""}
-              >
-                <FormSelectOption
-                  label={intl.formatMessage(messages.gatewaysAllConditions)}
-                  value=""
-                />
-                {conditionOptions.map((condition) => (
-                  <FormSelectOption
-                    key={condition}
-                    label={intl.formatMessage(
-                      messages[conditionPresentation[condition].label],
-                    )}
-                    value={condition}
-                  />
-                ))}
-              </FormSelect>
-            </ToolbarItem>
-            <ToolbarItem variant="pagination">
-              <Pagination
-                isCompact
-                itemCount={gateways.total}
-                onPerPageSelect={(_event, size) => {
-                  onStateChange({ page: 1, size });
-                }}
-                onSetPage={(_event, page) => {
-                  onStateChange({ page });
-                }}
-                page={state.page}
-                perPage={state.size}
-                perPageOptions={perPageOptions}
-              />
-            </ToolbarItem>
-          </ToolbarContent>
-        </Toolbar>
+        <TabSectionHeading
+          description={intl.formatMessage(messages.gatewaysDescription)}
+          query={gateways}
+          refreshLabel={intl.formatMessage(messages.gatewaysRefresh)}
+          title={intl.formatMessage(messages.gatewaysTitle)}
+        />
       </StackItem>
-      <StackItem>{content}</StackItem>
+      <StackItem>{table}</StackItem>
     </Stack>
   );
 }
+
+const findingsSortColumnId = "occurred_at";
 
 const optionsLoadingValue = "__loading__";
 const optionsNoneValue = "__none__";
@@ -698,27 +772,24 @@ function FindingsGatewayFilter({
 
 function FindingsTab({
   findings,
-  filter,
   gatewayOptions,
-  onFilterChange,
   onGatewayOptionsSearchChange,
-  onPageChange,
+  onStateChange,
+  state,
 }: {
-  filter: PlatformPolicyFindingsFilter;
   findings: PlatformPolicyFindingsView;
   gatewayOptions: PlatformPolicyGatewayOptionsView;
-  onFilterChange: (filter: PlatformPolicyFindingsFilter) => void;
   onGatewayOptionsSearchChange: (text: string) => void;
-  onPageChange: (page: number, size: number) => void;
+  onStateChange: (
+    state: PlatformPolicyFindingsState,
+    reason: UrlStateChangeReason,
+  ) => void;
+  state: PlatformPolicyFindingsState;
 }) {
   const intl = useIntl();
-  const heading = {
-    detail: intl.formatMessage(messages.columnDetail),
-    gateway: intl.formatMessage(messages.columnGateway),
-    outcome: intl.formatMessage(messages.columnOutcome),
-    time: intl.formatMessage(messages.columnTime),
-    user: intl.formatMessage(messages.columnUser),
-  };
+  // Clear filters remounts the gateway typeahead, so text that was typed but
+  // not selected leaves the input with the filter (WEB-PADM-04).
+  const [gatewayFilterKey, setGatewayFilterKey] = useState(0);
   const outcomes: readonly (readonly [
     PolicyFindingOutcome | undefined,
     string,
@@ -730,117 +801,169 @@ function FindingsTab({
       intl.formatMessage(policyMessages.outcomeWouldAddDefaults),
     ],
   ];
+  const tableLabel = intl.formatMessage(messages.findingsTableLabel);
 
-  let content: React.ReactNode;
-  if (findings.isLoading) {
-    content = (
-      <Spinner aria-label={intl.formatMessage(messages.findingsLoading)} />
+  // The findings sub-collection orders only by `occurred_at` (Approved
+  // Departures, PLAT-PGP-21).
+  const columns: ResourceTableColumn<PlatformPolicyFinding>[] = [
+    {
+      id: findingsSortColumnId,
+      label: intl.formatMessage(messages.columnTime),
+      render: (finding) => formatDateTime(intl, finding.occurredAt),
+      width: 20,
+    },
+    {
+      id: "gateway",
+      label: intl.formatMessage(messages.columnGateway),
+      render: (finding) => gatewayLabel(finding),
+      sortable: false,
+      width: 20,
+    },
+    {
+      id: "user",
+      label: intl.formatMessage(messages.columnUser),
+      render: (finding) => finding.principalSubject,
+      sortable: false,
+      width: 15,
+    },
+    {
+      id: "outcome",
+      label: intl.formatMessage(messages.columnOutcome),
+      render: (finding) => <PolicyOutcomeLabel outcome={finding.outcome} />,
+      sortable: false,
+      width: 15,
+    },
+    {
+      id: "detail",
+      label: intl.formatMessage(messages.columnDetail),
+      render: (finding) => policyFindingDetail(intl, finding),
+      sortable: false,
+      width: 30,
+    },
+  ];
+
+  const tableState: ResourceTableState = {
+    page: state.page,
+    pageSize: state.size,
+    query: "",
+    sortColumnId: findingsSortColumnId,
+    sortDirection: state.order,
+  };
+  const changeTableState = (
+    next: ResourceTableState,
+    reason: ResourceTableStateChangeReason,
+  ) => {
+    onStateChange(
+      {
+        ...state,
+        order: next.sortDirection,
+        page: next.page,
+        size: toPlatformPolicyPageSize(next.pageSize, state.size),
+      },
+      reason,
     );
-  } else if (findings.isError) {
-    content = (
-      <Content component="p">
-        {intl.formatMessage(messages.findingsError)}
-      </Content>
-    );
-  } else if (findings.items.length === 0) {
-    content = (
-      <EmptyState
-        headingLevel="h3"
-        titleText={intl.formatMessage(messages.findingsEmptyTitle)}
-        variant="xs"
-      >
-        <EmptyStateBody>
-          {intl.formatMessage(messages.findingsEmptyBody)}
-        </EmptyStateBody>
-      </EmptyState>
-    );
-  } else {
-    content = (
-      <Table aria-label={intl.formatMessage(messages.findingsTableLabel)}>
-        <Thead>
-          <Tr>
-            <Th width={20}>{heading.time}</Th>
-            <Th width={20}>{heading.gateway}</Th>
-            <Th width={15}>{heading.user}</Th>
-            <Th width={15}>{heading.outcome}</Th>
-            <Th width={30}>{heading.detail}</Th>
-          </Tr>
-        </Thead>
-        <Tbody>
-          {findings.items.map((finding) => (
-            <Tr key={finding.id}>
-              <Td dataLabel={heading.time}>
-                {formatDateTime(intl, finding.occurredAt)}
-              </Td>
-              <Td dataLabel={heading.gateway}>{gatewayLabel(finding)}</Td>
-              <Td dataLabel={heading.user}>{finding.principalSubject}</Td>
-              <Td dataLabel={heading.outcome}>
-                <PolicyOutcomeLabel outcome={finding.outcome} />
-              </Td>
-              <Td dataLabel={heading.detail}>
-                {policyFindingDetail(intl, finding)}
-              </Td>
-            </Tr>
-          ))}
-        </Tbody>
-      </Table>
-    );
-  }
+  };
+
+  // The toolbar stays while the rows region shows the load state.
+  const statusContent =
+    findings.isError || findings.isLoading ? (
+      <TabStatusContent
+        errorTitle={intl.formatMessage(messages.findingsError)}
+        loadingLabel={intl.formatMessage(messages.findingsLoading)}
+        query={findings}
+      />
+    ) : undefined;
+
+  const table = (
+    <ResourceTable
+      ariaLabel={tableLabel}
+      columns={columns}
+      filterControls={
+        <Flex
+          alignItems={{ default: "alignItemsCenter" }}
+          gap={{ default: "gapMd" }}
+        >
+          <FlexItem>
+            <FindingsGatewayFilter
+              findings={findings}
+              gatewayId={state.gatewayId}
+              key={gatewayFilterKey}
+              onChange={(gatewayId) => {
+                onStateChange({ ...state, gatewayId, page: 1 }, "filter");
+              }}
+              onSearchChange={onGatewayOptionsSearchChange}
+              options={gatewayOptions}
+            />
+          </FlexItem>
+          <FlexItem>
+            <ToggleGroup
+              aria-label={intl.formatMessage(messages.findingsOutcomeFilter)}
+            >
+              {outcomes.map(([value, label]) => (
+                <ToggleGroupItem
+                  buttonId={`platform-policy-findings-${value ?? "all"}`}
+                  isSelected={state.outcome === value}
+                  key={value ?? "all"}
+                  onChange={() => {
+                    onStateChange(
+                      { ...state, outcome: value, page: 1 },
+                      "filter",
+                    );
+                  }}
+                  text={label}
+                />
+              ))}
+            </ToggleGroup>
+          </FlexItem>
+        </Flex>
+      }
+      getRowKey={(finding) => finding.id}
+      hasActiveFilters={
+        state.gatewayId !== undefined || state.outcome !== undefined
+      }
+      id="platform-policy-findings"
+      itemCount={findings.total}
+      labels={{
+        actions: intl.formatMessage(messages.columnActions),
+        clearFilters: intl.formatMessage(messages.findingsClearFilters),
+        emptyBody: intl.formatMessage(messages.findingsNoneBody),
+        emptyTitle: intl.formatMessage(messages.findingsEmptyTitle),
+        noResultsBody: intl.formatMessage(messages.findingsEmptyBody),
+        noResultsTitle: intl.formatMessage(messages.findingsEmptyTitle),
+        // The tab has no search input; the gateway and outcome filters
+        // replace it.
+        resultsCountContext: tableLabel,
+        searchAriaLabel: tableLabel,
+        searchPlaceholder: tableLabel,
+      }}
+      onClearFilters={() => {
+        setGatewayFilterKey((key) => key + 1);
+        onGatewayOptionsSearchChange("");
+        onStateChange(
+          { ...state, gatewayId: undefined, outcome: undefined, page: 1 },
+          "filter",
+        );
+      }}
+      onStateChange={changeTableState}
+      pageSizeOptions={platformPolicyPageSizes}
+      rows={findings.items}
+      showSearch={false}
+      state={tableState}
+      statusContent={statusContent}
+    />
+  );
 
   return (
     <Stack hasGutter>
       <StackItem>
-        <Toolbar>
-          <ToolbarContent>
-            <ToolbarItem>
-              <FindingsGatewayFilter
-                findings={findings}
-                gatewayId={filter.gatewayId}
-                onChange={(gatewayId) => {
-                  onFilterChange({ ...filter, gatewayId });
-                }}
-                onSearchChange={onGatewayOptionsSearchChange}
-                options={gatewayOptions}
-              />
-            </ToolbarItem>
-            <ToolbarItem>
-              <ToggleGroup
-                aria-label={intl.formatMessage(messages.findingsOutcomeFilter)}
-              >
-                {outcomes.map(([value, label]) => (
-                  <ToggleGroupItem
-                    buttonId={`platform-policy-findings-${value ?? "all"}`}
-                    isSelected={filter.outcome === value}
-                    key={value ?? "all"}
-                    onChange={() => {
-                      onFilterChange({ ...filter, outcome: value });
-                    }}
-                    text={label}
-                  />
-                ))}
-              </ToggleGroup>
-            </ToolbarItem>
-            {findings.total > 0 ? (
-              <ToolbarItem variant="pagination">
-                <Pagination
-                  isCompact
-                  itemCount={findings.total}
-                  onPerPageSelect={(_event, size) => {
-                    onPageChange(1, size);
-                  }}
-                  onSetPage={(_event, page) => {
-                    onPageChange(page, findings.size);
-                  }}
-                  page={findings.page}
-                  perPage={findings.size}
-                  perPageOptions={perPageOptions}
-                />
-              </ToolbarItem>
-            ) : null}
-          </ToolbarContent>
-        </Toolbar>
+        <TabSectionHeading
+          description={intl.formatMessage(messages.findingsDescription)}
+          query={findings}
+          refreshLabel={intl.formatMessage(messages.findingsRefresh)}
+          title={intl.formatMessage(messages.findingsTabTitle)}
+        />
       </StackItem>
-      <StackItem>{content}</StackItem>
+      <StackItem>{table}</StackItem>
     </Stack>
   );
 }
@@ -855,20 +978,20 @@ export function PlatformPolicyDetailPage({
   dialog,
   dialogImpact,
   findings,
-  findingsFilter,
+  findingsState,
   gatewayOptions,
   gateways,
   gatewaysState,
   isError,
   isLoading,
   isNotFound,
+  isRetrying = false,
   isWriting,
   links,
   onConfirmDialog,
   onDialogChange,
   onDismissWriteFailure,
-  onFindingsFilterChange,
-  onFindingsPageChange,
+  onFindingsStateChange,
   onGatewayOptionsSearchChange,
   onGatewaysStateChange,
   onRetry,
@@ -880,45 +1003,21 @@ export function PlatformPolicyDetailPage({
   const intl = useIntl();
   const globalMode: PolicyMode = settings?.mode ?? "audit";
 
-  if (isLoading) {
+  if (isLoading || !policy || isError) {
+    let status: PlatformPolicyLoadStatus = "load-error";
+    if (isLoading) {
+      status = "loading";
+    } else if (isNotFound) {
+      status = "not-found";
+    }
     return (
-      <PageSection hasBodyWrapper={false} isFilled>
-        <Spinner aria-label={intl.formatMessage(messages.loading)} />
-      </PageSection>
-    );
-  }
-  if (!policy || isError) {
-    return (
-      <PageSection hasBodyWrapper={false} isFilled>
-        <EmptyState
-          headingLevel="h1"
-          titleText={intl.formatMessage(
-            isNotFound ? messages.notFoundTitle : messages.loadErrorTitle,
-          )}
-        >
-          <EmptyStateBody>
-            {intl.formatMessage(
-              isNotFound ? messages.notFoundBody : messages.loadErrorBody,
-            )}
-          </EmptyStateBody>
-          <EmptyStateFooter>
-            <EmptyStateActions>
-              {isNotFound ? null : (
-                <Button onClick={onRetry} variant="primary">
-                  {intl.formatMessage(messages.retry)}
-                </Button>
-              )}
-              <Button
-                component="a"
-                variant="link"
-                {...navigationLinkProps(links.listHref, links.onNavigate)}
-              >
-                {intl.formatMessage(messages.backToPolicies)}
-              </Button>
-            </EmptyStateActions>
-          </EmptyStateFooter>
-        </EmptyState>
-      </PageSection>
+      <PlatformPolicyLoadState
+        isRetrying={isRetrying}
+        listHref={links.listHref}
+        onNavigate={links.onNavigate}
+        onRetry={onRetry}
+        status={status}
+      />
     );
   }
 
@@ -1029,7 +1128,7 @@ export function PlatformPolicyDetailPage({
               aria-label={intl.formatMessage(messages.detailTabsLabel)}
               mountOnEnter
               onSelect={(_event, key) => {
-                onTabChange(toPlatformPolicyDetailTab(String(key)));
+                onTabChange(toDetailTab(key));
               }}
               unmountOnExit
             >
@@ -1063,19 +1162,20 @@ export function PlatformPolicyDetailPage({
                 eventKey="findings"
                 title={
                   <TabTitleText>
-                    {intl.formatMessage(messages.tabFindings, {
-                      count: findings.total,
-                    })}
+                    {findings.count === undefined
+                      ? intl.formatMessage(messages.tabFindingsNoCount)
+                      : intl.formatMessage(messages.tabFindings, {
+                          count: findings.count,
+                        })}
                   </TabTitleText>
                 }
               >
                 <FindingsTab
-                  filter={findingsFilter}
                   findings={findings}
                   gatewayOptions={gatewayOptions}
-                  onFilterChange={onFindingsFilterChange}
                   onGatewayOptionsSearchChange={onGatewayOptionsSearchChange}
-                  onPageChange={onFindingsPageChange}
+                  onStateChange={onFindingsStateChange}
+                  state={findingsState}
                 />
               </Tab>
             </Tabs>

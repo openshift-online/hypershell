@@ -104,7 +104,11 @@ export function MyCostDashboardPageSurface({
         isFilled
         variant="secondary"
       >
-        <DashboardNavigation current="Cost" destinations={futureDashboards} />
+        <DashboardNavigation
+          current="Cost"
+          destinations={futureDashboards}
+          updatedLabel="Updated 2 minutes ago"
+        />
         <DashboardPurpose>
           What do the gateways I am the billing owner of cost to run, and what
           do the gateways shared with me cost? Each gateway is charged in full
