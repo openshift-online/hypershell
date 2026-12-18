@@ -595,8 +595,9 @@ So, when a Gateway moves to a newer pinned OpenShell release through its target
 bundle (PLAT-DATA-33), the upgraded gateway SHALL continue to serve the services
 of sandboxes that were created on the previous release, as well as those of
 sandboxes created after the upgrade. The live OpenShell upgrade test
-(`skills/tooling/test-openshell-upgrade/SKILL.md`) verifies this for each
-OpenShell version bump.
+(`skills/tooling/test-openshell-upgrade/SKILL.md`) currently skips service
+exposure checks. This requirement remains unverified by that test until
+managed application ingress is available to the test environment (#1497).
 
 **Why a second port is required.** Sandbox-service traffic includes plain HTTP and
 WebSocket. A WebSocket upgrade is an HTTP/1.1 mechanism (RFC 6455); HTTP/2 removed
@@ -644,6 +645,9 @@ Service port aliasing the gRPC pod port (see istio/istio#36185).
 - AND it SHALL contain `enable_gateway_service_routing = false` for `managed` mode, from the first provisioning pass
 
 #### Scenario: OSG-ROUT-13.05 -- Services exposed before an OpenShell upgrade keep working
+
+**Verification gap:** The automated upgrade test currently skips this scenario;
+managed application ingress qualification is tracked in #1497.
 
 - GIVEN a Gateway on the previous pinned OpenShell release with a running sandbox that exposes an HTTP service
 - WHEN the Gateway is upgraded in place to the newly pinned release through its target bundle (PLAT-DATA-33)

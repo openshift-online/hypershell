@@ -260,17 +260,18 @@ unnecessary:
 # postgres/RHEL images carry signatures the internal registry rejects -> --remove-signatures
 skopeo copy --remove-signatures --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
   docker://docker.io/library/postgres:18 docker://$REG/openshift/postgres:18
-# Source images are pinned by digest when the bump run can reach the Quay tag
-# API. The v0.1.12-rhaiv.2 bump could not, so these are tag-only references
-# (a mutable last-resort fallback). Resolve the digests with
-# `skopeo inspect --format '{{.Digest}}' docker://<ref>` or the Quay tag API,
-# append `@sha256:<digest>` before mirroring, and pin them on the next bump.
+# Source images are pinned by digest, read from the Quay tag API on the
+# v0.1.12-rhaiv.3 bump (gateway, supervisor and sandbox of tag v0.1.12-rhaiv.3).
+# skopeo rejects a reference with both a tag and a digest, so the source names
+# only the digest and the destination keeps the tag. When a bump run cannot
+# reach Quay, use tag-only sources (a mutable last-resort fallback) and say so
+# here; never pair a new tag with an old digest.
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-gateway:v0.1.12-rhaiv.2    docker://$REG/openshift/openshell-gateway:v0.1.12-rhaiv.2
+  docker://quay.io/opendatahub/odh-openshell-gateway@sha256:b889818abdc64cc4f6a3b7d0d6863c450c7989e10232aea97a5a09208bb4a5fb    docker://$REG/openshift/openshell-gateway:v0.1.12-rhaiv.3
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-supervisor:v0.1.12-rhaiv.2 docker://$REG/openshift/openshell-supervisor:v0.1.12-rhaiv.2
+  docker://quay.io/opendatahub/odh-openshell-supervisor@sha256:84c04e37221d0c6170ead4579c3eb04cbcf13a4f8920b4ea0a6ba2968b037ef6 docker://$REG/openshift/openshell-supervisor:v0.1.12-rhaiv.3
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-sandbox:v0.1.12-rhaiv.2 docker://$REG/openshift/openshell-sandbox-runtime:v0.1.12-rhaiv.2
+  docker://quay.io/opendatahub/odh-openshell-sandbox@sha256:92894ca4ce8bd9e10c08128ba2356885cb340399f1011a74d853c412a4e250fa docker://$REG/openshift/openshell-sandbox-runtime:v0.1.12-rhaiv.3
 oc -n openshift get is    # expect openshell-gateway, openshell-supervisor, openshell-sandbox-runtime, postgres
 ```
 

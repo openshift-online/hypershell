@@ -32,7 +32,7 @@ STEPS = [
     ("upgrade", "Roll the new controller in",
      "The waiting gateway must upgrade by itself while a client keeps asking for its status."),
     ("after", "Check what survived",
-     "Sandboxes, data, secrets, database, the stored credential, egress, service routes and the old CLI."),
+     "Sandboxes, data, secrets, database, the stored credential, egress and the old CLI."),
     ("current", "Upgrade with current",
      "target_bundle=current moves the idle gateway to this controller's bundle."),
     ("reapply", "Force a reapply",
@@ -81,6 +81,8 @@ def diff_lines(text):
 def review_points(facts, rows, config, db, sandboxes):
     """What a reviewer must judge, in plain sentences, most important first."""
     pts = []
+    if any(r[0] == "SKIP" and "sandbox service" in r[2] for r in rows):
+        pts.append(("warn", "**Sandbox service exposure was skipped.** Managed application ingress is not configured for this upgrade test; service continuity was not verified."))
     for r in rows:
         if r[0] == "FAIL":
             pts.append(("fail", f"**Failed: {r[2]}.** Evidence: `{r[3]}`."))

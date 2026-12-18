@@ -339,6 +339,13 @@ facts rather than the active pin:
   becomes `<tag without v>+hs`, and they kept `v0.1.10-rhaiv.0` while `main`
   pinned v0.1.8. The bare-digits grep flags them. (Noted on the
   v0.1.11-rhaiv.0 bump.)
+- the `odh-openshell-cli:v0.0.116-rhaiv.6` strings in
+  `scripts/install-openshell_test.sh`, and the `odh-openshell-gateway:v0.1.5`
+  image-rendering examples in `components/control-plane/internal/helm/values_test.go`
+  and the tag/digest scenarios of
+  `specs/platform/openshell-gateway-helm-adoption.spec.md`. They test how a
+  reference is parsed or rendered, not the deployed pin. The ROKS-naming grep
+  flags them. (Noted on the v0.1.12-rhaiv.3 bump.)
 
 If unsure whether an occurrence is a pin or a fixture, treat it as a pin and note
 the ambiguity in the [Learnings log](#learnings-log).
@@ -820,6 +827,25 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.12-rhaiv.3 (2026-12-17, v0.1.12-rhaiv.2 -> v0.1.12-rhaiv.3, Fullsend
+  code phase of #1508 on spec PR #1509):** Clean mechanical bump, no drift.
+  - **Range.** 2 commits (opendatahub-io/openshell#229 and its carry commit),
+    18 files, all under `tests/suites/odh/`. The re-vendored chart is byte for
+    byte the same, and the proto, migration, `routes.rs` and `crates/` diffs
+    are empty. A rollback to rhaiv.2 runs against the same database schema.
+  - **Images.** Quay was reachable. Gateway, supervisor, sandbox and CLI all
+    exist for the tag. The four `odh-openshell-*-on-tag` Konflux builds
+    passed; upstream `Cargo Deny` failed on the tag commit, which builds no
+    image.
+  - **ROKS digests.** `skopeo copy` rejects a source with both a tag and a
+    digest, so `ibm-cluster/SKILL.md` now names the source by digest only and
+    keeps the tag on the destination.
+  - **Console.** v0.1.6 is still the newest release on line 0.1, and its Quay
+    digest equals the pin.
+  - **Upgrade test.** CI now runs the upgrade test on its own after OpenShift
+    E2E when `OPENSHELL_TAG` changes (#1507). The code phase cannot reach a
+    cluster, so it reads the CI job result rather than running `run.sh`.
 
 - **v0.1.12-rhaiv.2 (2026-12-15, v0.1.11-rhaiv.1 -> v0.1.12-rhaiv.2, Fullsend
   code phase of #1442 on spec PR #1443):** Mechanical bump, no control-plane

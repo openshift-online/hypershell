@@ -179,7 +179,7 @@ func (d *failureDiagnostics) writePlatformPodLogs(ctx context.Context, w io.Writ
 		"app=hypershell-api-server",
 		"app=hypershell-controller",
 		"app=hypershell-web-console",
-	}, diagnosticLogLimit, false)
+	}, diagnosticLogLimit, true)
 }
 
 func (d *failureDiagnostics) writeKeycloakLogs(ctx context.Context, w io.Writer) {
