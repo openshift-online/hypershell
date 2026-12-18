@@ -242,6 +242,11 @@ export function ServiceAccountCreateDialog({
   const selectedExpiration = Number(
     useWatch({ control, name: "expirationSeconds" }),
   );
+  const selectedExpirationText = useWatch({
+    control,
+    name: "expirationSeconds",
+  });
+  const selectedName = useWatch({ control, name: "name" });
   const selectedRole = useWatch({ control, name: "role" });
   const selectedExpirationDays = options.find(
     ({ seconds }) => seconds === selectedExpiration,
@@ -384,6 +389,7 @@ export function ServiceAccountCreateDialog({
     creation.error instanceof GatewayOperationError
       ? creation.error
       : undefined;
+  const creationDenied = creationError?.kind === "denied";
   const uncertainFailure =
     creation.isError &&
     (!creationError || ["unavailable", "unknown"].includes(creationError.kind));
@@ -449,7 +455,9 @@ export function ServiceAccountCreateDialog({
                         ? messages.serviceAccountCreateUncertainBody
                         : nameExistsFailure
                           ? messages.serviceAccountNameExistsBody
-                          : messages.serviceAccountCreateErrorBody,
+                          : creationDenied
+                            ? messages.serviceAccountCreateDenied
+                            : messages.serviceAccountCreateErrorBody,
                     )}
                   </Alert>
                 </StackItem>
@@ -466,7 +474,7 @@ export function ServiceAccountCreateDialog({
                     >
                       <TextInput
                         aria-describedby={
-                          fieldState.error
+                          field.value.trim() === "" || fieldState.error
                             ? "service-account-name-error"
                             : undefined
                         }
@@ -482,7 +490,10 @@ export function ServiceAccountCreateDialog({
                       />
                       <FieldError
                         id="service-account-name-error"
-                        message={fieldState.error?.message}
+                        message={
+                          fieldState.error?.message ??
+                          (field.value.trim() === "" ? required : undefined)
+                        }
                       />
                     </FormGroup>
                   )}
@@ -751,7 +762,17 @@ export function ServiceAccountCreateDialog({
         ) : (
           <>
             <Button
-              isDisabled={creation.isPending}
+              isDisabled={
+                selectedName.trim() === "" ||
+                !capabilities.allowedRoles.includes(
+                  selectedRole as OpenShellGatewayServiceAccountRole,
+                ) ||
+                !options.some(
+                  ({ seconds }) => String(seconds) === selectedExpirationText,
+                ) ||
+                creationDenied ||
+                creation.isPending
+              }
               isLoading={creation.isPending}
               onClick={() => {
                 void submit();

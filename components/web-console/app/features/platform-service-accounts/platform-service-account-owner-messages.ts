@@ -126,6 +126,12 @@ export const platformServiceAccountOwnerMessages = defineMessages({
       "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning it gives no access to its gateways. Service accounts can't be owners.",
     description: "Helper text of the person field.",
   },
+  personRequired: {
+    id: "app.platformServiceAccounts.owners.personRequired",
+    defaultMessage: "Select an owner.",
+    description:
+      "Helper text next to the person field of the Add owner modal while no person is selected, which keeps the Add owner button disabled.",
+  },
   directoryLoading: {
     id: "app.platformServiceAccounts.owners.directoryLoading",
     defaultMessage: "Searching the directory",

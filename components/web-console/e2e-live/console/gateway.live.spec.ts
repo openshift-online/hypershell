@@ -29,8 +29,12 @@ test("validates required provisioning fields", async ({ page }) => {
   test.skip(mode !== "long", "extended form validation runs in long mode");
   await logIn(page);
   await page.getByRole("link", { name: "Create a gateway" }).click();
-  await page.getByRole("button", { name: "Provision gateway" }).click();
+  // WEB-PLC-06: the required helpers show before submit, and Provision gateway
+  // stays disabled until the required values are entered.
   await expect(page.getByText("This field is required.").first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Provision gateway" }),
+  ).toBeDisabled();
 });
 
 test("opens the published OpenShell console", async ({ page }) => {

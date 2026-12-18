@@ -7,8 +7,9 @@ A pattern is a reusable product decision, not a convenient local component or a
 copy of one page's layout.
 
 Any new or materially changed shared pattern requires human review. Set
-`human_review_required` to `true` in the Fullsend code-implementation result and
-record the reason.
+`human_review_required` to `true` in the Fullsend code-implementation result,
+record the reason, and list the pattern's story and its use on a page in the
+`human_review_checklist` (see "Determine human UI review" in the main skill).
 
 ## Decision sequence
 

@@ -65,16 +65,47 @@ func (t Target) Valid() bool {
 
 type resolver func(context.Context, Resolve) (Answer, error)
 
-func verify(scope map[string]EnvoyScope, pod Workload, resolve resolver) operation[Request, Evidence] {
+func verify(scope map[string]EnvoyScope, pod Workload, resolve resolver, publishers ...publisher) operation[Request, Evidence] {
+	identities := make(map[string]*publicationEvidence, len(scope))
+	for who := range scope {
+		identities[who] = &publicationEvidence{}
+	}
 	return func(ctx context.Context, who, source string, q Request) (Evidence, error) {
 		s, ok := scope[who]
 		if !ok || q.Installation != s.SystemNamespace || pod.Name != q.Replica.Name || pod.UID != q.Replica.UID || q.Replica.ContainerID == "" ||
 			(q.Target != nil && !q.Target.Valid()) {
 			return Evidence{}, errDenied
 		}
+		s.LocalAuthorization = q.LocalAuthorization
+		publication := q.Policy
+		q.Policy = nil
+		if publication != nil && (q.Target != nil || !q.LocalAuthorization || len(publishers) != 1) {
+			return Evidence{}, errDenied
+		}
 		lookup := Resolve{q, source}
+		if publication != nil {
+			until, err := identities[who].verify(ctx, lookup, resolve, true)
+			if err != nil {
+				return Evidence{}, errDenied
+			}
+			for i, r := range publication.Snapshot.Routes {
+				if until.Before(r.Until) {
+					publication.Snapshot.Routes[i].Until = until
+				}
+			}
+			if publication.Receipt > 0 {
+				publication.events = &ServiceCounts{}
+			}
+			if ctx.Err() != nil || publishers[0](s, *publication) != nil {
+				return Evidence{}, errDenied
+			}
+			return Evidence{Published: true, Events: publication.events}, nil
+		}
 		a, err := resolve(ctx, lookup)
 		if err != nil {
+			if q.Target == nil {
+				identities[who].invalidate()
+			}
 			return Evidence{}, errDenied
 		}
 		if q.Target == nil {
@@ -82,7 +113,12 @@ func verify(scope map[string]EnvoyScope, pod Workload, resolve resolver) operati
 			if err != nil {
 				return Evidence{}, fmt.Errorf("local inspection: %w", err)
 			}
-			if _, err := resolve(ctx, lookup); err != nil {
+			if q.LocalAuthorization && len(publishers) == 1 {
+				_, err = identities[who].verify(ctx, lookup, resolve, false)
+			} else {
+				_, err = resolve(ctx, lookup)
+			}
+			if err != nil {
 				return Evidence{}, errDenied
 			}
 			return Evidence{Envoy: &e}, nil
@@ -157,7 +193,7 @@ func Run(ctx context.Context) error {
 	resolve := func(ctx context.Context, q Resolve) (Answer, error) {
 		return exchange[Resolve, Answer](ctx, c, inventoryDNS+":9445", inventoryDNS, q)
 	}
-	return serve(ctx, ":9444", c.server(policy), serveRPC(verify(policy, me, resolve)))
+	return runReplica(ctx, c, policy, me, resolve)
 }
 
 // Authority must resolve targets from independently observed live objects.
@@ -170,7 +206,7 @@ func RunInventory(ctx context.Context, authorize Authority) error {
 	}
 	c := &credentials{dir: ServerDir, identity: inventoryDNS}
 	op := func(ctx context.Context, peer, source string, q Resolve) (Answer, error) {
-		if _, ok := policy[controllerDNS(q.Request.Installation)]; !ok || peer != verifierDNS || (q.Request.Target != nil && !q.Request.Target.Valid()) {
+		if _, ok := policy[controllerDNS(q.Request.Installation)]; !ok || q.Request.Policy != nil || peer != verifierDNS || (q.Request.Target != nil && !q.Request.Target.Valid()) {
 			return Answer{}, errDenied
 		}
 		return authorize(ctx, source, q)

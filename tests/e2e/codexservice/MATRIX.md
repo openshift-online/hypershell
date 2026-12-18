@@ -1,6 +1,7 @@
 # Managed service authentication matrix
 
-`TestManagedServiceMatrix` and `TestKindSSOBearer` together cover OSG-SVCX-30.01. The separate [Codex
+`TestManagedServiceMatrix`, `TestKindSSOBearer` and `TestKindReplicaSSOBearer`
+together cover OSG-SVCX-30.01. The separate [Codex
 smoke](README.md) covers OSG-SVCX-30.02. All tests require explicit opt-in.
 
 ## Validate a signed SSO bearer in disposable Kind
@@ -28,7 +29,19 @@ a three-minute signed access token without a session cookie. A signed token
 for the wrong audience must fail with HTTP 401. No live platform token or
 client is needed. Use the browser test below to exercise the actual broker.
 
-The same signed header is sent in all eight combinations. HTTP requires 200
+The script runs the same eight combinations twice. The controller handles
+authorization in the first run. That process exits. The script retargets the
+two services to fresh sandbox ports and waits for the supervisor to report
+both routes. In the second run Envoy uses SDS and the verifier's loopback
+authorization and stream handlers. The verifier receives signed-token
+verification keys from a local HTTPS JWKS server. Its publication endpoint
+accepts policy via hybrid mTLS with test workload identities. Kubernetes
+identity lookup uses a fixture. The controller request handler is absent.
+For each service it requires five local authorization and stream checks,
+three policy publications (initial SSO and both mode changes), and one
+identity lookup. No request can depend on a controller service at this stage.
+
+Each run sends the same signed header in all eight combinations. HTTP requires 200
 and WebSocket requires 101 followed by a successful frame exchange. The
 workload checks a digest and returns classifications only.
 

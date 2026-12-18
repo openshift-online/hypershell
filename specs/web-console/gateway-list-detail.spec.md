@@ -470,7 +470,11 @@ The gateway detail page SHALL show these tabs in order:
 
 The **Details** tab SHALL be the first and default tab. Tab navigation SHALL use the existing `?tab=` URL routing. The tab bar and tab content SHALL use white backgrounds. The console SHALL remove the divider between the page header and tabs, using white space to separate the regions and reduce horizontal gray lines.
 
+The page header SHALL show the gateway name as the page heading and, below it, a one-sentence localized purpose line that says what the user can do on the page: connect to the gateway, manage who can use it, and review its configuration and policies. The purpose line SHALL use the tone and length of the other list and detail page descriptions (`patterns/foundations/voice-and-tone.md`, `patterns/detail-page.md`: the header holds the resource name, a concise purpose, and the primary action). It SHALL NOT repeat the gateway name or its status.
+
 Each tab SHALL have a consistent heading, description, and plain refresh button. The refresh button SHALL represent the active tab's data; it SHALL NOT refresh every tab at once.
+
+Each tab section SHALL keep its heading block (heading, description, and refresh button) in every state of the tab, as `patterns/detail-tab-section.md` requires: loaded, loading, load error, and empty. The loading state and the load error SHALL appear below the heading block, in place of the tab's content only. A load error SHALL be an inline danger alert with a **Retry** action that refetches the tab's query, like the User access tab (WEB-ACC-02). A tab SHALL NOT replace its whole section, including the heading block, with a bare spinner or empty state. A tab whose data the console cannot read at all (for example, a console adapter without the endpoint) SHALL keep its heading and description and show the unavailable message below them, with no refresh button.
 
 At gateway-detail entry, provisioning timeline visibility SHALL follow the rules in WEB-GLIS-08. In particular, the timeline SHALL be hidden on a later entry to a gateway that is successfully provisioned and running without an error.
 
@@ -494,6 +498,24 @@ At gateway-detail entry, provisioning timeline visibility SHALL follow the rules
 - WHEN the user opens the detail page
 - THEN the provisioning timeline SHALL NOT be visible
 - AND the Details tab SHALL be the default landing
+
+#### Scenario: WEB-GLIS-07.04 -- The header states the page purpose
+
+- GIVEN a user opens the detail page of gateway `team-a`
+- WHEN the page header renders
+- THEN it SHALL show `team-a` as the page heading
+- AND it SHALL show a one-sentence purpose line below the heading that says what the user can do on the page
+
+#### Scenario: WEB-GLIS-07.05 -- A tab keeps its heading block while loading and after a load error
+
+- GIVEN a user opens the **Policies** tab
+- WHEN the effective policies request has not settled
+- THEN the tab heading, description, and refresh button SHALL be visible
+- AND a spinner with a localized accessible label SHALL be shown below them
+- WHEN the request fails
+- THEN the tab heading, description, and refresh button SHALL stay visible
+- AND an inline danger alert with an enabled **Retry** action SHALL be shown below them
+- AND activating **Retry** SHALL refetch only the effective policies query
 
 ---
 
@@ -1393,12 +1415,13 @@ The gateway management UI package SHALL include unit/component tests (running th
 - The bulk Delete action shown only while a gateway is selected (WEB-UIEX-08)
 - The gateway list and gateway detail URL state (WEB-GLIS-06, WEB-GLIS-34): defaults, invalid and over-long values, prefixes, and history entries
 - Gateway list and detail load states (WEB-GLIS-30): loading, recoverable error, Retry, retry in progress, retry success, retry failure, denied, not found, and the detail back link
+- The detail header purpose line, and each tab's heading block in its loading and load error states (WEB-GLIS-07)
 - Initial-empty and filtered-empty table states with the permission-dependent empty-state actions (WEB-GLIS-31)
 - The gateway delete result toast and its asynchronous-teardown body (WEB-GLIS-32)
 - Tab loading, refresh scoping, and stale cache behavior
 - Probe emission (one started + one terminal per operation)
 
-The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), a gateway created by a platform service account in both the gateway list and the Details tab, and Gateway service accounts tab stories for a `pending` row with the inline spinner, the `success` toast, and the `danger` toast (WEB-GLIS-18). The production Storybook stories SHALL also cover every page-level state (`patterns/foundations/state-coverage.md`): for the gateway list, Loading, Recoverable error, Denied (WEB-GLIS-30), and Empty (WEB-GLIS-31); for the gateway detail, Loading, Recoverable error, Denied, and Not found (WEB-GLIS-30).
+The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), a gateway created by a platform service account in both the gateway list and the Details tab, and Gateway service accounts tab stories for a `pending` row with the inline spinner, the `success` toast, and the `danger` toast (WEB-GLIS-18). The production Storybook stories SHALL also cover every page-level state (`patterns/foundations/state-coverage.md`): for the gateway list, Loading, Recoverable error, Denied (WEB-GLIS-30), and Empty (WEB-GLIS-31); for the gateway detail, Loading, Recoverable error, Denied, and Not found (WEB-GLIS-30). The `Production/Gateways/Gateway detail` stories SHALL also have a Loading story and a Load error story for every tab of WEB-GLIS-07 (`patterns/detail-tab-section.md`, Required states). The **Details** and **Connection** tabs show the gateway record, so their Loading and Load error stories are the page-level Loading and Recoverable error stories; every other tab SHALL have its own Loading and Load error stories, with the load error showing the tab's heading block and its **Retry** action.
 
 The production pages SHALL keep their established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 
@@ -1428,6 +1451,13 @@ The production pages SHALL keep their established icon choices, descriptions, ca
 - WHEN the UI test suite runs
 - THEN it SHALL assert that Delete gateway, Revoke service account, Delete service account, and Remove access use a `danger` confirming button with a warning icon
 - AND Change your own gateway role uses a `primary` confirming button without a warning icon
+
+#### Scenario: WEB-GLIS-25.06 -- Every detail tab has loading and load error stories
+
+- GIVEN the `Production/Gateways/Gateway detail` stories
+- WHEN a reviewer opens them
+- THEN the **Services**, **User access**, **Gateway service accounts**, **Policies**, and **CI trusts** tabs SHALL each have a Loading story and a Load error story
+- AND the **Details** and **Connection** tabs SHALL be covered by the page-level Loading and Recoverable error stories
 
 ---
 
@@ -1459,7 +1489,7 @@ are not restrictions gateway users need to plan around. The platform policy admi
 panel still lists them. Fleet default values SHALL appear in the limits table's
 Default column without a per-value source label, because the column header names
 their source. Cedar source SHALL render with the shared Cedar syntax highlighting
-(WEB-PADM-05). The tab SHALL
+(WEB-PADM-05). The tab SHALL keep its heading block in every state (WEB-GLIS-07). The **Sandbox limits on this gateway** table and the policy list are small, fixed, read-only tables with no sorting, filtering, or pagination, so they SHALL use a plain PatternFly `Table`, not `ResourceTable` (`patterns/collection-table.md`, When not to use). The tab SHALL
 follow the detail page's hexagonal boundary and domain probes (WEB-GLIS-22),
 server-state freshness and localization (WEB-GLIS-23), and per-tab polling and refresh
 (WEB-GLIS-21, WEB-GLIS-24). The Connection tab's guided `openshell sandbox create`
@@ -1875,7 +1905,10 @@ SHALL debounce input for 250 milliseconds and cancel obsolete requests
 SHALL poll under WEB-GLIS-24 only while the exposure change or a restart is
 pending, every 15 seconds, paused while the browser tab is in the background.
 The toolbar SHALL offer search, a refresh action and pagination at the top and
-bottom.
+bottom. While the inventory loads or after it fails to load, the table and its
+toolbar are not shown, so the heading row SHALL hold a plain refresh button for
+the service list in their place (WEB-GLIS-07). The load error's **Retry** SHALL
+keep the alert on screen, with Retry in progress, until the read settles.
 
 **Columns.** Each row SHALL show the service name with its protocol, the
 workspace and sandbox, the authentication mode in effect as a status label, the
@@ -2022,6 +2055,17 @@ resolved gap 1.
 - AND it SHALL mark each sandbox with the `listener_certificate_unverified` reason with a "Services offline" label
 - AND each sandbox whose restart is allowed SHALL offer the review-restart action and dialog of WEB-GLIS-33.06
 - AND neither the warning nor the truncation notice SHALL say that these supervisors lack the service listener
+
+#### Scenario: WEB-GLIS-33.12 -- Refresh while the inventory loads or fails
+
+- GIVEN a user opens the Services tab of a gateway with service exposure enabled
+- WHEN the service list request has not settled
+- THEN the heading row SHALL show a plain refresh button for the service list, in progress
+- WHEN the request fails
+- THEN the heading row SHALL keep the refresh button, enabled, above the inline danger alert with **Retry**
+- AND activating **Retry** SHALL keep the alert on screen, with Retry in progress, until the request settles
+- WHEN the request succeeds
+- THEN the table toolbar SHALL hold the refresh action and the heading row SHALL NOT repeat it
 
 ---
 

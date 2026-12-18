@@ -693,3 +693,45 @@ func TestPolicyApplyRetriesStatusConflict(t *testing.T) {
 		t.Fatalf("attempts=%d err=%v", attempts, err)
 	}
 }
+
+// Verifies: OSG-SVCX-24.02, OSG-SVCX-25.06
+func TestLocalAuthorizationDeployment(t *testing.T) {
+	for _, tc := range []struct {
+		flag, mode            string
+		managed, valid, local bool
+	}{
+		{"", "enforce", true, true, false},
+		{"false", "shadow", true, true, false},
+		{"true", "enforce", true, true, true},
+		{"true", "shadow", true, false, false},
+		{"true", "", true, false, false},
+		{"true", "enforce", false, false, false},
+		{"typo", "enforce", true, false, false},
+	} {
+		t.Run(tc.flag+"-"+tc.mode, func(t *testing.T) {
+			t.Setenv("HYPERSHELL_APPS_LOCAL_AUTHORIZATION", tc.flag)
+			t.Setenv("HYPERSHELL_APPS_VERIFIER_MODE", tc.mode)
+			cfg := testConfig()
+			if err := json.Unmarshal([]byte(`{"LocalAuthorization":true}`), &cfg); err != nil || cfg.LocalAuthorization {
+				t.Fatal("local authorization must not be configurable from JSON")
+			}
+			err := cfg.configureLocalAuthorization(tc.managed)
+			if (err == nil) != tc.valid || envoyScope(cfg).LocalAuthorization != tc.local {
+				t.Fatalf("local=%t error=%v", cfg.LocalAuthorization, err)
+			}
+			if !tc.valid {
+				return
+			}
+			raw := mustJSON(t, buildClusterEnvoyFilter(cfg).Object)
+			kind, peer, addr, port := "STRICT_DNS", "hypershell-service-authz.hypershell-system.svc.cluster.local", "hypershell-service-authz.hypershell-system.svc.cluster.local", "19001"
+			if tc.local {
+				kind, peer, addr, port = "STATIC", "apps-verifier.hypershell-apps.svc.cluster.local", "127.0.0.1", "9446"
+			}
+			for _, want := range []string{`"type":"` + kind + `"`, `"sni":"` + peer + `"`, `"exact":"` + peer + `"`, `"socket_address":{"address":"` + addr + `","port_value":` + port + `}`, authzClientSecret(cfg), authzCASecret(cfg), "X25519MLKEM768", "envoy.filters.http.ext_authz", "envoy.filters.http.ext_proc"} {
+				if !strings.Contains(raw, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+		})
+	}
+}

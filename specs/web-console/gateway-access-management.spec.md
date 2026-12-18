@@ -200,6 +200,8 @@ The person picker and the account finder of WEB-ACC-12 are dialog typeahead pick
 
 Selecting a person SHALL show the role assignment (WEB-ACC-05) for that person in the same dialog. The grant request for a person SHALL send `username` and SHALL NOT send `service_account_id`.
 
+The person picker and the account finder SHALL each be marked as a required field (`isRequired`). The **Grant access** confirm action SHALL stay disabled until a grantable subject is selected, because the console knows the grant cannot succeed without one (`patterns/form-section.md`, disabled submit). While no subject is selected, the active subject field SHALL show visible helper text next to it that says what is missing: to select a person under **Person**, or to select or paste a platform service account under **Platform service account**. The text SHALL NOT be only a tooltip or only screen-reader text. When the account finder already shows a lookup result that explains why the entered account cannot be granted (WEB-ACC-12), that result is the visible reason. The helper text SHALL go away when a subject is selected.
+
 #### Scenario: WEB-ACC-04.01 -- Grant access searches the realm directory
 
 - GIVEN realm user `dana` has never signed in to HyperShell
@@ -224,6 +226,17 @@ Selecting a person SHALL show the role assignment (WEB-ACC-05) for that person i
 - WHEN the administrator presses Enter
 - THEN `dana` SHALL be selected and the role assignment for `dana` SHALL appear
 - AND the dialog SHALL stay open and no grant request SHALL be sent
+
+#### Scenario: WEB-ACC-04.04 -- The disabled Grant access action states what is missing
+
+- GIVEN an administrator opened **Grant access** with **Person** selected
+- AND no person is selected
+- WHEN the dialog renders
+- THEN the person picker SHALL be marked required
+- AND the **Grant access** confirm action SHALL be disabled
+- AND visible helper text next to the person picker SHALL say to select a person
+- WHEN the administrator selects `dana`
+- THEN the helper text SHALL go away and the confirm action SHALL be enabled
 
 ---
 

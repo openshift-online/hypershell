@@ -439,7 +439,7 @@ SHALL restore eligible routes with sign-in required.
 
 The controller SHALL configure Envoy's external processing filter after
 authorization on the application listener. Each request SHALL keep a
-monitoring RPC to the controller through the end of the stream, including
+monitoring RPC to the authorization processor (OSG-SVCX-33) through the end of the stream, including
 after a WebSocket upgrade. The processor SHALL receive no message bodies.
 On the request path only the authority and
 trusted authorization metadata may reach this processor. Ingress SHALL strip
@@ -591,6 +591,15 @@ inventory SHALL require a full report.
 - THEN compatibility reporting SHALL preserve the existing authorization deadline
 - AND the controller SHALL switch to batched renewal once the API issues a usable revision
 
+#### Scenario: OSG-SVCX-32.04 -- A stalled API connection during a rollout
+
+- GIVEN a controller renewing service leases over the shared cluster connection
+- WHEN a retiring API endpoint accepts the connection but stalls during TLS
+- THEN the controller SHALL bound each connection attempt to two seconds
+- AND reconnect with jittered backoff bounded by two seconds on the same cluster channel
+- AND a reconnect SHALL NOT trigger per-gateway reports or extend authorization
+- AND without confirmation the original ten-second deadline SHALL still apply
+
 ### Requirement: OSG-SVCX-08 -- Service Hosts and Route Validation
 
 Each service host SHALL be one stable, hashed DNS label directly under the
@@ -720,6 +729,16 @@ logs and unrelated pods.
 - WHEN the user runs `openshell service delete web-demo example`
 - THEN the route SHALL be withdrawn
 - AND the OAuth2 Proxy and Keycloak client SHALL be removed after the grace period
+
+#### Scenario: OSG-SVCX-11.04 -- Preserve existing authentication resources during discovery recovery
+
+- GIVEN an enabled gateway with existing authentication resources
+- WHEN discovery is starting, disconnected or unable to validate a nonempty snapshot
+- THEN the controller SHALL allow recovery within the five-minute cleanup limit
+- AND it SHALL NOT create a proxy, extend a grant or serve an expired route based on this grace period
+- AND a connected empty snapshot SHALL start a shorter cleanup grace period
+- AND renewed demand SHALL cancel pending cleanup
+- AND explicit disablement SHALL bypass the grace period
 
 ### Requirement: OSG-SVCX-12 -- Sign-In Flow and Browser Session
 
@@ -2343,3 +2362,41 @@ raw configuration and other installations' data.
 - AND enforcement SHALL reject failures without a fallback to Kubernetes streams
 - AND after qualification the deployment SHALL remove both pod stream paths, grants and probe-only admission rules, verify effective denials and retain EndpointSlice protection
 - AND unrelated controller versions SHALL leave the verifier digest and ingress pod template unchanged
+
+### Requirement: OSG-SVCX-33 -- Authorize requests in the application Gateway pod
+
+After OSG-SVCX-31 qualification, each installation MAY switch both Envoy
+filters to the verifier in the same pod. The switch SHALL default to off.
+The controller SHALL continue to discover services, verify ownership and
+configure Envoy. In local mode it SHALL NOT serve authorization RPCs.
+The two filters SHALL use only the loopback endpoint. There SHALL be no
+fallback to a controller, another replica or an unprotected listener.
+
+#### Scenario: OSG-SVCX-33.01 -- Renew policy independently of request traffic
+
+- GIVEN an installation with active routes and a fresh inspection
+- WHEN its controller publishes a replacement policy to each verified replica
+- THEN it SHALL include only routes with current installation, ownership, supervisor incarnation, listener proof and access leases
+- AND it SHALL use shared watches and bounded metadata checks independent of request count
+- AND each route SHALL expire at the earliest underlying deadline or within five seconds of publication, whichever comes first
+- AND an empty replacement SHALL withdraw all routes for that installation
+
+#### Scenario: OSG-SVCX-33.02 -- Bind every decision to one installation
+
+- GIVEN a replica shared by multiple installations
+- WHEN a controller sends a policy
+- THEN the verifier SHALL authenticate the controller and verify the replica and installation before accepting a newer snapshot
+- AND it SHALL reject replay, foreign hosts, duplicate routes and client certificate reuse across installations
+- AND it SHALL accept Envoy only over loopback mutual TLS 1.3 with X25519MLKEM768 and the exact current client certificate for the installation
+- AND no policy message SHALL contain a private key, session credential or Kubernetes credential
+
+#### Scenario: OSG-SVCX-33.03 -- Fail closed without a controller round trip
+
+- GIVEN a current policy on the local replica
+- WHEN Envoy receives application traffic
+- THEN both filters SHALL enforce OSG-SVCX-12, OSG-SVCX-13, OSG-SVCX-14 and OSG-SVCX-24 without contacting the controller or Kubernetes
+- AND application-managed traffic SHALL require only local checks before forwarding directly to the supervisor
+- AND a browser session SHALL be checked at the owning gateway's OAuth2 Proxy
+- AND a withdrawal, access change, expired grant or expired policy SHALL deny further use and reset affected streams, including WebSockets
+- AND loss of the verifier SHALL fail closed without affecting unrelated ingress
+- AND the loopback HTTP/2 connection SHALL use a two-second keepalive interval and a one-second timeout so Envoy resets upgraded streams even when the verifier stops responding with its socket still open

@@ -659,6 +659,13 @@ export const messages = defineMessages({
       "The gateway may have been deleted, or you may no longer have access to it.",
     description: "Body shown when the requested gateway does not exist.",
   },
+  gatewayDetailPurpose: {
+    id: "app.gateway.detail.purpose",
+    defaultMessage:
+      "Connect to this gateway, manage who can use it, and review its configuration and policies.",
+    description:
+      "One-sentence purpose line under the gateway name on the gateway detail page.",
+  },
   gatewayDetailsTitle: {
     id: "app.page.gatewayDetails.title",
     defaultMessage: "Gateway details",
@@ -732,6 +739,12 @@ export const messages = defineMessages({
     defaultMessage:
       "No changes were made. Choose a different name or try again.",
     description: "Recovery guidance when gateway renaming fails.",
+  },
+  gatewayRenameNewName: {
+    id: "app.gateway.rename.newName",
+    defaultMessage: "Enter a new name.",
+    description:
+      "Helper text next to the name field of the gateway rename dialog while the name equals the current name, which keeps the submit button disabled.",
   },
   gatewayRowActions: {
     id: "app.gateway.rowActions",
@@ -1048,6 +1061,24 @@ export const messages = defineMessages({
       "Couldn't load placement availability. Cloud placement is disabled until availability can be verified.",
     description:
       "Warning shown when current gateway placement availability cannot be retrieved.",
+  },
+  placementAvailabilityLoading: {
+    id: "app.page.gatewayProvision.placementAvailabilityLoading",
+    defaultMessage: "Loading placement availability",
+    description:
+      "Screen-reader label for the placeholder choices shown while gateway placement availability loads.",
+  },
+  placementAvailabilityUnchecked: {
+    id: "app.page.gatewayProvision.placementAvailabilityUnchecked",
+    defaultMessage: "Availability could not be checked.",
+    description:
+      "Reason shown next to a disabled placement choice when placement availability could not be loaded.",
+  },
+  gatewayProvisionDenied: {
+    id: "app.page.gatewayProvision.denied.title",
+    defaultMessage: "You don't have permission to provision gateways",
+    description:
+      "Title of the alert shown when the gateway create request is denied.",
   },
   /* eslint-enable sort-keys */
   provisioningGateway: {
@@ -1996,6 +2027,12 @@ export const messages = defineMessages({
     defaultMessage: "Search the identity directory",
     description: "Accessible label for the directory typeahead.",
   },
+  accessDirectoryRequired: {
+    id: "app.gateway.access.directory.required",
+    defaultMessage: "Select a person.",
+    description:
+      "Helper text next to the person picker of the Grant access dialog while no person is selected, which keeps the Grant access button disabled.",
+  },
   accessDirectoryLoading: {
     id: "app.gateway.access.directory.loading",
     defaultMessage: "Searching the directory",
@@ -2365,6 +2402,12 @@ export const messages = defineMessages({
     defaultMessage:
       "The list shows the platform service accounts you own (every account, for a platform administrator). To add another team's account, paste its full client ID.",
     description: "Helper text of the platform service account finder.",
+  },
+  serviceAccountFinderRequired: {
+    id: "app.gateway.access.serviceAccountFinder.required",
+    defaultMessage: "Select or paste a platform service account.",
+    description:
+      "Helper text next to the platform service account finder of the Grant access dialog while no account is entered, which keeps the Grant access button disabled.",
   },
   serviceAccountFinderLoading: {
     id: "app.gateway.access.serviceAccountFinder.loading",

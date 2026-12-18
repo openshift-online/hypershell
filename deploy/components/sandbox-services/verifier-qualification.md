@@ -64,6 +64,27 @@ prove uninterrupted streams, successful interactive login, absence of
 API calls, or the precise time a mounted certificate became available.
 Record the following checks separately before declaring qualification.
 
+## Investigate a shadow mismatch
+
+Keep the entire failed window as a failed result. A later match cannot
+clear it. Check the controller and verifier digests, installation namespace,
+application domain and replica identities before a new qualification.
+
+Both paths read the same four resource groups from the local Envoy admin
+API. They read listeners, clusters, routes and active secret names separately.
+A configuration update can occur between reads. The sidecar also checks
+workload identities before and after its inspection.
+
+For each mismatch compare the two client policy results and the counts of
+routes and upstreams found on only one side. Equal totals can hide different
+members. Elapsed milliseconds include transport and identity checks. They do
+not identify a configuration revision or establish which read ran first.
+Check the timing against route and backend changes. A repeated difference
+with no concurrent changes warrants investigation of the installation scope
+and parser versions. A comparison error reports which read failed without
+printing any response. The first successful comparison after a failure
+is logged immediately. Do not attach raw logs or configuration dumps.
+
 ## Separately authorized tests
 
 Obtain explicit approval for each intrusive operation and its rollback
@@ -109,3 +130,31 @@ to the previous qualified bundle and phase, including compatible certificates
 and admission policies. After retirement, reintroducing pod streaming needs
 a separately approved privilege change. Never restore legacy sandbox
 routing or relax authorization or TLS to recover service.
+
+### Replica-local authorization
+
+Run the same qualification command with `--phase local` after the separate
+local authorization promotion. This phase keeps all retired permission
+checks. It also checks the live controller flag, the installation's exact
+loopback destination, the two gRPC filters and trailer monitoring. No Service
+may expose the verifier, authorization loopback port or Envoy admin port.
+The Kubernetes filter object records desired configuration. Require fresh
+active replica inspection and successful authenticated traffic as well.
+
+Use a sustained canary in each mode. Compare request volume with controller
+RPCs and Kubernetes reads. There must be zero per-request authorization
+calls to the controller. Stop policy updates on an isolated replica and
+check that the backend stops receiving WebSocket data before the authorization
+deadline. Reconnect and verify recovery. Rotate the Envoy client leaf and
+confirm a reused connection is retired while the other installation's
+connection stays up. Check both application domains on IBM 00.
+
+To reproduce the local data path without cluster writes, run from
+`components/control-plane` with a trusted Envoy 1.37.4 executable.
+
+```sh
+HYPERSHELL_TEST_ENVOY=/path/to/envoy go test -race -count=1 -v -run TestEnvoyLocalAuthorization ./internal/appsverifier
+```
+
+The test substitutes inventory for real Kubernetes ownership checks. It
+cannot establish OpenShift readiness or qualify live access grants.

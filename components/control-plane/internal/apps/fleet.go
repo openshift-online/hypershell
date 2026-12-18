@@ -179,11 +179,8 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 	events := c.events(g.Name)
 	resources := &provisioner{Interface: d}
 	var watchStop context.CancelFunc
-	var retryAt, expiry time.Time
-	// Allow fresh snapshots to arrive after controller restarts.
-	idleAt := time.Now().Add(30 * time.Second)
+	var retryAt, expiry, idleAt, idleSince time.Time
 	var failed int
-	var hadDemand bool
 	var held bool
 	release := func() {
 		if held {
@@ -260,13 +257,29 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 				retryAt = time.Now().Add(retryDelay(failed))
 			}
 		}
-		c.mu.RLock()
+		c.mu.Lock()
 		enabled, disabled := c.enabled[g.Name], c.disabled[g.Name]
 		desired := c.records[g.Name].desired
 		_, ready := c.proxies[g.Name]
-		c.mu.RUnlock()
-		expiry = c.demandExpiry(g.Name, now)
+		expiry = c.demandExpiryLocked(g.Name, now)
 		demand := enabled && !expiry.IsZero()
+		idleAt = time.Time{}
+		if demand || disabled {
+			idleSince = time.Time{}
+		} else if enabled {
+			if idleSince.IsZero() {
+				idleSince = now
+			}
+			idleAt = c.proxyCleanupDeadlineLocked(g.Name, idleSince)
+		}
+		cleanup := disabled || !idleAt.IsZero() && !now.Before(idleAt)
+		if cleanup && ready {
+			delete(c.proxies, g.Name)
+			delete(c.verifiers, g.Name)
+			c.reindexLocked(now)
+			notify(events.routes)
+		}
+		c.mu.Unlock()
 		if !enabled && watchStop != nil {
 			watchStop()
 			watchStop = nil
@@ -277,28 +290,29 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 				retry()
 			}
 		}
-		if !idleAt.IsZero() && !now.Before(idleAt) {
-			idleAt = time.Time{}
-		}
 		if !enabled && !disabled {
 			continue
 		}
-		if demand || disabled {
+		if cleanup {
 			idleAt = time.Time{}
-		} else if hadDemand {
-			idleAt = now.Add(20 * time.Second)
-		}
-		hadDemand = demand
-		if !demand && idleAt.IsZero() {
-			if ready {
-				c.mu.Lock()
-				delete(c.proxies, g.Name)
-				delete(c.verifiers, g.Name)
-				c.reindexLocked(now)
-				c.mu.Unlock()
-				c.signalRoutes(g.Name)
+			stillIdle := func() bool {
+				c.mu.RLock()
+				defer c.mu.RUnlock()
+				if ctx.Err() != nil || c.pending[g.Name] != events {
+					return false
+				}
+				now := time.Now()
+				if c.disabled[g.Name] {
+					return true
+				}
+				if c.enabled[g.Name] && !idleSince.IsZero() && c.demandExpiryLocked(g.Name, now).IsZero() &&
+					!now.Before(c.proxyCleanupDeadlineLocked(g.Name, idleSince)) {
+					return true
+				}
+				notify(events.manage)
+				return false
 			}
-			if err := removeProxy(ctx, d, admin, g); err != nil {
+			if err := removeProxy(ctx, d, admin, g, stillIdle); err != nil {
 				slog.WarnContext(ctx, "Could not remove service proxy", "gateway", g.Name, "error", redactError(err))
 				retry()
 			}
@@ -373,9 +387,25 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 	}
 }
 
+// Keep existing credentials during discovery recovery, never permission to
+// serve. Bound the grace independently of retries and reconnects (OSG-SVCX-11).
+func (c *controller) proxyCleanupDeadlineLocked(name string, idleSince time.Time) time.Time {
+	deadline := idleSince.Add(4 * time.Minute)
+	if ev := c.pending[name]; c.connected[name] && ev != nil && !ev.emptySince.IsZero() {
+		if confirmed := ev.emptySince.Add(20 * time.Second); confirmed.Before(deadline) {
+			return confirmed
+		}
+	}
+	return deadline
+}
+
 func (c *controller) demandExpiry(name string, now time.Time) time.Time {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	return c.demandExpiryLocked(name, now)
+}
+
+func (c *controller) demandExpiryLocked(name string, now time.Time) time.Time {
 	var expiry time.Time
 	for _, r := range c.views[name] {
 		if now.Before(r.Until) && (expiry.IsZero() || r.Until.Before(expiry)) {

@@ -148,7 +148,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-SACC` | `platform/openshell-gateway-service-accounts.spec.md` | 18 |
 | `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 8 |
 | `OSG-SEVT` | `platform/gateway-sandbox-events.spec.md` | 6 |
-| `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 32 |
+| `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 33 |
 | `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 6 |
 | `OSG-TLS` | `platform/openshell-gateway-tls.spec.md` | 5 |
 
@@ -244,9 +244,9 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
 | `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 31 |
-| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 15 |
+| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 17 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
-| `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
+| `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 12 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
 | `WEB-REPO` | `web-console/repository-registrations.spec.md` | 18 |

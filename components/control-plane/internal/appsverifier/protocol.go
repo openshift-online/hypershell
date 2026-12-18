@@ -22,7 +22,7 @@ import (
 const (
 	rpcPath     = "/v1/verify"
 	timeout     = 5 * time.Second
-	maxRequest  = 64 << 10
+	maxRequest  = 3072 << 10
 	maxResponse = 3 << 20
 )
 
@@ -34,6 +34,8 @@ type Target struct {
 	Root                                                                    []byte
 }
 type Request struct {
+	Policy              *Publication `json:",omitempty"`
+	LocalAuthorization  bool         `json:",omitempty"`
 	Installation        string
 	Controller, Replica Workload
 	Target              *Target
@@ -46,9 +48,11 @@ type Answer struct {
 	IP string
 }
 type Evidence struct {
-	Envoy   *EnvoyEvidence
-	Chain   [][]byte
-	Failure string
+	Events    *ServiceCounts `json:",omitempty"`
+	Published bool           `json:",omitempty"`
+	Envoy     *EnvoyEvidence
+	Chain     [][]byte
+	Failure   string
 }
 type envelope[T any] struct {
 	Nonce string
@@ -159,7 +163,8 @@ func serveRPC[Q, R any](op operation[Q, R]) http.Handler {
 			fail()
 			return
 		}
-		val, err := op(ctx, r.TLS.PeerCertificates[0].DNSNames[0], ip, msg.Body)
+		peer := r.TLS.PeerCertificates[0]
+		val, err := op(context.WithValue(ctx, rpcPeerKey{}, peer), peer.DNSNames[0], ip, msg.Body)
 		if err != nil || ctx.Err() != nil {
 			fail()
 			return

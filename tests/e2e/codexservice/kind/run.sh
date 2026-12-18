@@ -30,7 +30,10 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "Disposable lab failed near line $LINENO" >&2' ERR
 (cd "$root/components/control-plane" && go test -mod=readonly -c -o "$dir/matrix.test" ./internal/apps)
+(cd "$root/components/control-plane" && go test -mod=readonly -c -o "$dir/replica.test" ./internal/appsverifier)
 cd "$dir"
+mkdir testdata
+cp "$root/components/control-plane/internal/appsverifier/testdata/loopback.yaml" testdata/
 # Avoid inheriting login configuration or cloud endpoints.
 export HOME="$dir/home" KUBECONFIG="$dir/kubeconfig" KIND_EXPERIMENTAL_PROVIDER=docker
 export XDG_CONFIG_HOME="$HOME/.config" DOCKER_CONFIG="$dir/empty"
@@ -138,17 +141,30 @@ await_routes() {
         fi
     done
 }
-ready=false
-for _ in {1..24}; do
+wait_for_services() {
+    ready=false
+    for _ in {1..24}; do
+        forward "$workspace" "$pod" 9443
+        if await_routes; then
+            ready=true
+            break
+        fi
+        kill "$!" 2>/dev/null || true
+        sleep 1
+    done
+    "$ready"
     forward "$workspace" "$pod" 9443
-    if await_routes; then
-        ready=true
-        break
-    fi
-    kill "$!" 2>/dev/null || true
-    sleep 1
-done
-"$ready"
-forward "$workspace" "$pod" 9443
+}
+wait_for_services
 cp "$src/kind/lab-envoy.yaml" "$src/matrix_probe.py" .
 env -i "PATH=$PATH" "HOME=$HOME" "HS_BEARER_PORT=$port" ./matrix.test -test.v -test.timeout=60s -test.run '^TestKindSSOBearer$'
+
+# The controller process has exited. Retarget the same names to unused ports
+# so a surviving first workload cannot satisfy the replica checks.
+osh service expose probe 18082 stripped --authorization-mode strip >/dev/null
+osh service expose probe 18083 bearer --authorization-mode bearer-passthrough >/dev/null
+osh service list probe -o json >services.json
+wait_for_services
+ln -s app.crt tls.crt
+ln -s app.key tls.key
+env -i "PATH=$PATH" "HOME=$HOME" "HS_BEARER_PORT=$port" ./replica.test -test.v -test.timeout=60s -test.run '^TestKindReplicaSSOBearer$'

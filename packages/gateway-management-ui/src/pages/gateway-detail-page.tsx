@@ -413,6 +413,7 @@ export function GatewayPage({
       >
         <GatewayDetailHeader
           consoleWaitStartedAt={consoleWaitStartedAt}
+          description={<FormattedMessage {...messages.gatewayDetailPurpose} />}
           gateway={connection}
           onDeleted={() => {
             if (onDeleted) {
