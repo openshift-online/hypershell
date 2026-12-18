@@ -365,6 +365,96 @@ def manifest_source(components, source_directory):
     return {"git": {"url": SOURCE_URL, "revision": selected}}
 
 
+VERIFIER_ROOT = "components/control-plane/internal/appsverifier"
+VERIFIER_INPUT = "usr/share/hypershell/verifier.inputs"
+
+
+def verifier_graph(repository, manifest, directory):
+    """Verify the final layer, which Konflux may squash with other COPYs."""
+    layer = manifest["layers"][-1]
+    digest = layer["digest"]
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", digest) and 0 < layer["size"] <= 256 * 1024 * 1024,
+            "Invalid controller layer digest or size")
+    blob = directory / (digest.split(":")[1] + ".tar")
+    run("oras", "blob", "fetch", "--output", str(blob), repository + "@" + digest)
+    # The native controller, policy interceptor, Helm and chart share a layer
+    # in production. Avoid loading that layer into memory or unpacking it.
+    checksum = hashlib.sha256()
+    with blob.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    require(blob.stat().st_size == layer["size"] and "sha256:" + checksum.hexdigest() == digest,
+            "Verifier layer digest mismatch")
+    rows = None
+    with tarfile.open(blob, mode="r|*") as archive:
+        for member in archive:
+            if member.name.removeprefix("./") != VERIFIER_INPUT:
+                continue
+            require(rows is None and member.isfile() and 0 < member.size <= 1024 * 1024,
+                    "Invalid verifier input layer")
+            with archive.extractfile(member) as stream:
+                rows = sorted(stream.read().decode("utf-8").splitlines())
+    require(rows, "Missing verifier input file")
+    blob.unlink()
+    prefix = "github.com/openshift-online/hypershell/" + VERIFIER_ROOT + " "
+    require(sum(row.startswith(prefix) for row in rows) == 1 and
+            all(re.fullmatch(r"\S+ [A-Za-z0-9_-]+/[A-Za-z0-9_-]+", row) for row in rows),
+            "Invalid verifier package graph")
+    return hashlib.sha256("\n".join(rows).encode()).hexdigest()
+
+
+def verifier_metadata(components, source_directory):
+    """Fingerprint the accepted controller, never the latest manifest revision."""
+    controller = next(c for c in components if c["name"] == "hypershell-control-plane-main")
+    revision = controller["source"]["git"]["revision"]
+    paths = [VERIFIER_ROOT, "components/control-plane/Dockerfile",
+             "components/control-plane/cmd/hypershell-controller/apps_verifier.go",
+             "components/control-plane/cmd/hypershell-controller/main.go",
+             ".tekton/hypershell-control-plane-main-push.yaml"]
+    entries = run("git", "ls-tree", revision, "--", *paths, cwd=source_directory)
+    objects = {row.split("\t")[1]: row.split("\t")[0].split()[2] for row in entries.splitlines()}
+    if VERIFIER_ROOT not in objects:
+        # Legacy Snapshots can remain selected until the first verifier build.
+        return None
+    require(set(objects) == set(paths), "Missing verifier build or dispatch source")
+    # Hash compiled package inputs below. Tests and docs in that tree do not
+    # force an ingress roll. A reviewed epoch bump forces a security rebuild.
+    del objects[VERIFIER_ROOT]
+    main_path = "components/control-plane/cmd/hypershell-controller/main.go"
+    main = run("git", "show", revision + ":" + main_path, cwd=source_directory)
+    require(re.search(r"(?m)^func main\(\) \{\s+if runAppsVerifier\(\) \{\s+return\s+\}", main),
+            "Controller must dispatch the verifier before initialization")
+    del objects[main_path]  # controller-only statements after dispatch are unrelated
+    # The chart version is generated for each OpenShell upgrade, and only
+    # stamps chart and OCI metadata. Preserve all other build inputs.
+    pipeline = ".tekton/hypershell-control-plane-main-push.yaml"
+    recipe = run("git", "show", revision + ":" + pipeline, cwd=source_directory)
+    recipe = re.sub(r"(?m)^    - OPENSHELL_TAG=v[0-9A-Za-z.+-]+$", "    - OPENSHELL_TAG", recipe)
+    objects[pipeline] = hashlib.sha256(recipe.encode()).hexdigest()
+    epoch = run("git", "ls-tree", revision, "--", VERIFIER_ROOT + "/SECURITY_REBUILD",
+                cwd=source_directory)
+    image = controller["image"]
+    repository = image.split("@")[0]
+    index = json.loads(run("oras", "manifest", "fetch", image))
+    graphs = {}
+    with tempfile.TemporaryDirectory() as directory:
+        for descriptor in index["manifests"]:
+            platform = descriptor.get("platform", {})
+            arch = platform.get("architecture")
+            if platform.get("os") != "linux":
+                continue
+            require(arch in ("amd64", "arm64") and arch not in graphs and
+                    re.fullmatch(r"sha256:[0-9a-f]{64}", descriptor["digest"]),
+                    "Unexpected controller architecture or digest")
+            ref = repository + "@" + descriptor["digest"]
+            manifest = json.loads(run("oras", "manifest", "fetch", ref))
+            graphs[arch] = verifier_graph(repository, manifest, Path(directory))
+    require(set(graphs) == {"amd64", "arm64"}, "Missing controller architecture")
+    inputs = {"protocol": "v1", "recipe": objects, "graphs": graphs, "epoch": epoch}
+    return {"protocol": "v1", "fingerprint": "sha256:" +
+            hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()}
+
+
 def publish(release, snapshot, source_directory, result_path):
     tag, bundle = make_bundle(release, snapshot)
     bundle["manifests"] = manifest_source(bundle["components"], source_directory)
@@ -374,6 +464,9 @@ def publish(release, snapshot, source_directory, result_path):
         for tagged in component["tags"]:
             require(run("oras", "resolve", tagged) == component["image"].split("@")[1],
                     "Released tag does not match the Snapshot: " + tagged)
+    verifier = verifier_metadata(bundle["components"], source_directory)
+    if verifier:
+        bundle["appsVerifier"] = verifier
     # Konflux credentials can be scoped to a repository. ORAS needs a host entry.
     credentials = json.loads(run("select-oci-auth", BUNDLE_REPOSITORY))
     require(credentials.get("auths", {}).get("quay.io"),

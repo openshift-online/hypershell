@@ -23,6 +23,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { IntlProvider } from "react-intl";
+import { MemoryRouter } from "react-router";
 import { expect, spyOn, userEvent, within } from "storybook/test";
 import { SandboxServices } from "../sandbox-services/sandbox-services";
 
@@ -744,22 +745,26 @@ function withTabLoadState(
  * inventory card shows the spinner or the danger alert with Retry.
  */
 function ServicesTabPreview({ state }: { state: TabLoadState }) {
+  // The heading links to the service authentication article (WEB-GLIS-33),
+  // so the section needs a router.
   return (
-    <SandboxServices
-      change={() => Promise.resolve({ applied: true })}
-      copy={() => Promise.resolve()}
-      error={state === "error" ? "unavailable" : undefined}
-      isRefreshing={state === "loading"}
-      onStateChange={() => undefined}
-      refresh={() => undefined}
-      state={{
-        page: 1,
-        pageSize: 20,
-        query: "",
-        sortColumnId: "name",
-        sortDirection: "asc",
-      }}
-    />
+    <MemoryRouter>
+      <SandboxServices
+        change={() => Promise.resolve({ applied: true })}
+        copy={() => Promise.resolve()}
+        error={state === "error" ? "unavailable" : undefined}
+        isRefreshing={state === "loading"}
+        onStateChange={() => undefined}
+        refresh={() => undefined}
+        state={{
+          page: 1,
+          pageSize: 20,
+          query: "",
+          sortColumnId: "name",
+          sortDirection: "asc",
+        }}
+      />
+    </MemoryRouter>
   );
 }
 

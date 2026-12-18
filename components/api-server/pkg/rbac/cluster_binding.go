@@ -55,7 +55,7 @@ type repositoryScopedRequest interface {
 
 func isClusterBoundMethod(fullMethod string) bool {
 	switch fullMethod {
-	case watchGatewaysMethod, listGatewaysMethod, watchRoleBindingsMethod, listRoleBindingsMethod,
+	case "/hypershell.v1.GatewayService/SyncServiceLeases", watchGatewaysMethod, listGatewaysMethod, watchRoleBindingsMethod, listRoleBindingsMethod,
 		watchAgentRuntimesMethod, listAgentRuntimesMethod:
 		return true
 	}

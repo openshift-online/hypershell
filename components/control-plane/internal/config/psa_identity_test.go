@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +108,50 @@ func TestLoadPlatformServiceAccountAPIServerUser(t *testing.T) {
 			t.Setenv("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER", value)
 			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER") {
 				t.Fatalf("Load error = %v, want one naming the setting", err)
+			}
+		})
+	}
+}
+
+// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS defaults to
+// 175 when unset or empty, accepts each limit, and fails startup naming the
+// setting for a value outside 1 to 180 or with a unit.
+// Verifies: PLAT-PSA-29.28, PLAT-PSA-29.30
+func TestLoadPlatformServiceAccountAccessTokenLifespan(t *testing.T) {
+	const setting = "HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS"
+	t.Run("unset", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(setting, "")
+		if err := os.Unsetenv(setting); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.PlatformServiceAccountAccessTokenLifespanSeconds != 175 {
+			t.Fatalf("lifespan = %d, want 175", cfg.PlatformServiceAccountAccessTokenLifespanSeconds)
+		}
+	})
+	for value, want := range map[string]int{"": 175, "  ": 175, "1": 1, "180": 180, "170": 170, " 175 ": 175} {
+		t.Run("accepted "+strconv.Quote(value), func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(setting, value)
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.PlatformServiceAccountAccessTokenLifespanSeconds != want {
+				t.Fatalf("lifespan = %d, want %d", cfg.PlatformServiceAccountAccessTokenLifespanSeconds, want)
+			}
+		})
+	}
+	for _, value := range []string{"0", "-5", "181", "175s", "3m", "abc", "+5", "1.5", "0x10", "99999999999999999999"} {
+		t.Run("invalid "+value, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(setting, value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), setting) {
+				t.Fatalf("Load error = %v, want one naming %s", err, setting)
 			}
 		})
 	}

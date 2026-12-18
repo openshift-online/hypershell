@@ -185,6 +185,30 @@ function renderPage(
   );
 }
 
+/** The header's sort state; a header without `aria-sort` is not sorted. */
+function columnSortState(name: string): string {
+  return (
+    screen.getByRole("columnheader", { name }).getAttribute("aria-sort") ??
+    "none"
+  );
+}
+
+/** The text of each body cell in the named column, in row order. */
+function columnText(label: string): (string | null)[] {
+  return Array.from(
+    document.querySelectorAll(`td[data-label="${label}"]`),
+    (cell) => cell.textContent,
+  );
+}
+
+// Gateways with multi-digit, zero and omitted service counts (WEB-GLIS-02.12).
+const servicesSortGateways: GatewayConnection[] = [
+  { ...previewGateway, exposedServiceCount: 0, id: "gw-zero", name: "gw-zero" },
+  { ...previewGateway, exposedServiceCount: 2, id: "gw-two", name: "gw-two" },
+  { ...previewGateway, exposedServiceCount: 10, id: "gw-ten", name: "gw-ten" },
+  { ...previewGateway, id: "gw-none", name: "gw-none" },
+];
+
 // An empty service-account list offers Create both in the toolbar and in the
 // empty state (WEB-GLIS-31); the toolbar action comes first.
 async function findToolbarServiceAccountCreate() {
@@ -2145,6 +2169,148 @@ describe("gateway shell pages", () => {
       },
       "sort",
     );
+  });
+
+  // Verifies: WEB-GLIS-02.15
+  it("sorts by Services from the keyboard", async () => {
+    const user = userEvent.setup();
+    const onCollectionStateChange = vi.fn();
+    const collectionState = {
+      page: 1,
+      search: "",
+      size: 20,
+      sortDirection: "asc" as const,
+      sortField: "name" as const,
+    };
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={collectionState}
+        gateways={servicesSortGateways}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("none");
+    screen.getByRole("button", { name: "Services" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(onCollectionStateChange).toHaveBeenCalledWith(
+      {
+        ...collectionState,
+        onlyMine: false,
+        page: 1,
+        sortDirection: "asc",
+        sortField: "exposedServices",
+      },
+      "sort",
+    );
+  });
+
+  // Verifies: WEB-GLIS-02.12, WEB-GLIS-02.15
+  it("shows the Services sort state and reverses it", async () => {
+    const user = userEvent.setup();
+    const onCollectionStateChange = vi.fn();
+    const collectionState = {
+      page: 1,
+      search: "",
+      size: 20,
+      sortDirection: "asc" as const,
+      sortField: "exposedServices" as const,
+    };
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={collectionState}
+        gateways={servicesSortGateways}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("ascending");
+    expect(columnSortState("Created")).toBe("none");
+    // The API returns the page in count order; the page keeps that order.
+    expect(columnText("Gateway name")).toEqual([
+      "gw-zero",
+      "gw-two",
+      "gw-ten",
+      "gw-none",
+    ]);
+    expect(columnText("Services")).toEqual(["0", "2", "10", "Not available"]);
+
+    await user.click(screen.getByRole("button", { name: "Services" }));
+
+    expect(onCollectionStateChange).toHaveBeenCalledWith(
+      {
+        ...collectionState,
+        onlyMine: false,
+        page: 1,
+        sortDirection: "desc",
+      },
+      "sort",
+    );
+    expect(listGatewaysMock).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-GLIS-02.16
+  it("keeps the Services column while it is the sort on a page with no counts", () => {
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={{
+          page: 2,
+          search: "",
+          size: 20,
+          sortDirection: "desc",
+          sortField: "exposedServices",
+        }}
+        gateways={[{ ...previewGateway, canManageServices: false }]}
+        onCollectionStateChange={vi.fn()}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("descending");
+    expect(screen.getByText("Not available")).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-02.17
+  it("shows the recoverable error when the API rejects the Services sort", async () => {
+    listGatewaysMock.mockRejectedValue(new GatewayOperationError("unknown"));
+    const onCollectionStateChange = vi.fn();
+
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={{
+          page: 1,
+          search: "",
+          size: 20,
+          sortDirection: "desc",
+          sortField: "exposedServices",
+        }}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't load gateways")).toBeTruthy();
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    expect(retry.disabled).toBe(false);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Provision gateway" })
+        .getAttribute("href"),
+    ).toBe("/gateways/new");
+    expect(listGatewaysMock).toHaveBeenCalledOnce();
+    expect(listGatewaysMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sortDirection: "desc",
+        sortField: "exposedServices",
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(onCollectionStateChange).not.toHaveBeenCalled();
   });
 
   it("renders Running with a semantic icon and no label chip", () => {

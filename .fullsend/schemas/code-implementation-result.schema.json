@@ -49,6 +49,114 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 4096
+    },
+    "human_review_checklist": {
+      "type": "object",
+      "description": "The exact items a human must verify, posted by the trusted post-script as the dedicated 'Human UI review checklist' PR comment (SDLC-HOOK-16). The post-script supplies the heading, start commands, and final label-removal item; these fields supply only the review items.",
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "type": "array",
+          "description": "Running-app review items: the real navigation path and what to verify there.",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "verify"
+            ],
+            "properties": {
+              "path": {
+                "$ref": "#/$defs/checklistPath",
+                "description": "Navigation path in the running app, for example 'Gateways > a gateway > User access'."
+              },
+              "verify": {
+                "$ref": "#/$defs/checklistVerify"
+              }
+            }
+          }
+        },
+        "storybook": {
+          "type": "array",
+          "description": "Storybook review items: the real story title path, story name, and what to verify there.",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "story_path",
+              "story_name",
+              "verify"
+            ],
+            "properties": {
+              "story_path": {
+                "$ref": "#/$defs/checklistPath",
+                "description": "Storybook sidebar title path, for example 'Production > Gateways > User access'."
+              },
+              "story_name": {
+                "$ref": "#/$defs/checklistPath",
+                "description": "Story name as shown in the Storybook sidebar, for example 'Empty'."
+              },
+              "verify": {
+                "$ref": "#/$defs/checklistVerify"
+              }
+            }
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "app"
+          ]
+        },
+        {
+          "required": [
+            "storybook"
+          ]
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "checklistPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+      "not": {
+        "anyOf": [
+          {
+            "pattern": "<[^<>]*>"
+          },
+          {
+            "pattern": "\\b(TBD|TODO|FIXME)\\b"
+          }
+        ]
+      }
+    },
+    "checklistVerify": {
+      "type": "string",
+      "description": "A concrete, observable review action, for example 'The Region column shows Not applicable for gateways without a region'.",
+      "minLength": 10,
+      "maxLength": 500,
+      "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+      "not": {
+        "anyOf": [
+          {
+            "pattern": "<[^<>]*>"
+          },
+          {
+            "pattern": "\\b(TBD|TODO|FIXME)\\b"
+          },
+          {
+            "pattern": "^\\s*([Rr]eview|[Cc]heck|[Vv]erify|[Tt]est|[Ll]ook at) (the )?([Uu][Ii]|page|pages|story|stories|change|changes|layout)\\s*\\.?\\s*$"
+          }
+        ]
+      }
     }
   },
   "allOf": [
@@ -80,7 +188,8 @@
       },
       "then": {
         "required": [
-          "human_review_reason"
+          "human_review_reason",
+          "human_review_checklist"
         ]
       }
     }

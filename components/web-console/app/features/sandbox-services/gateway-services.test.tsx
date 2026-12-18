@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
+import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import GatewayServices from "./gateway-services";
 
@@ -27,7 +28,9 @@ function setup() {
   render(
     <IntlProvider locale="en">
       <QueryClientProvider client={client}>
-        <GatewayServices gatewayId="owned" />
+        <MemoryRouter>
+          <GatewayServices gatewayId="owned" />
+        </MemoryRouter>
       </QueryClientProvider>
     </IntlProvider>,
   );
@@ -347,7 +350,7 @@ it("reviews the cutover, cancels without a request and confirms the reviewed ver
     body.getByText("api: https://b--api.gateway.example.com/"),
   ).toBeTruthy();
   expect(
-    body.getByText(/sign-in required\. The gateway restarts once/),
+    body.getByText(/with HyperShell SSO\. The gateway restarts once/),
   ).toBeTruthy();
   expect(body.getByText("You can’t undo this change.")).toBeTruthy();
   expect(
@@ -445,8 +448,14 @@ it("explains an unavailable cutover and lists current addresses without access a
   ).toBeTruthy();
   expect(screen.getByText("https://b--api.gateway.example.com/")).toBeTruthy();
   expect(screen.queryByText(/apps\.hypershell\.localhost/)).toBeNull();
-  expect(screen.queryByRole("button", { name: "Make public" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Require sign-in" })).toBeNull();
+  expect(
+    screen.queryByRole("button", {
+      name: "Switch to application-managed authentication",
+    }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Restore HyperShell SSO" }),
+  ).toBeNull();
 });
 
 // Verifies: OSG-SVXT-02.09, OSG-SVXT-05
@@ -496,7 +505,7 @@ it("warns that disabling a legacy gateway ends its current addresses", async () 
     "stop working permanently, including in-cluster addresses",
   );
   expect(warning.textContent).toContain(
-    "application domain with sign-in required",
+    "application domain with HyperShell SSO",
   );
 });
 
@@ -542,7 +551,7 @@ it("states the total of a cut restart list in the cutover review", async () => {
   expect(body.getByText("119 more")).toBeTruthy();
 });
 
-// Verifies: WEB-GLIS-07, WEB-GLIS-33.09
+// Verifies: WEB-GLIS-07, WEB-GLIS-33.12
 it("keeps the heading block while the services load", () => {
   api.list.mockReturnValue(new Promise(() => undefined));
   setup();
@@ -551,7 +560,7 @@ it("keeps the heading block while the services load", () => {
   ).toBeTruthy();
   expect(
     screen.getByText(
-      "Services exposed through OpenShell require sign-in by default.",
+      /Services exposed through OpenShell use HyperShell SSO by default\./,
     ),
   ).toBeTruthy();
   expect(
@@ -562,7 +571,7 @@ it("keeps the heading block while the services load", () => {
   expect(refresh.hasAttribute("disabled")).toBe(true);
 });
 
-// Verifies: WEB-GLIS-07, WEB-GLIS-33.09
+// Verifies: WEB-GLIS-07, WEB-GLIS-33.12
 it("keeps the heading block after a load error and retries the services", async () => {
   let settle: (value: unknown) => void = () => undefined;
   const pending = new Promise((resolve) => {
@@ -601,7 +610,7 @@ it("keeps the heading block after a load error and retries the services", async 
   ).toBeGreaterThan(0);
 });
 
-// Verifies: WEB-GLIS-33.09
+// Verifies: WEB-GLIS-33.12
 it("refreshes the services from the heading after a load error", async () => {
   api.list
     .mockRejectedValueOnce(new Error("unavailable"))

@@ -2969,15 +2969,20 @@ caller path, including REST `PATCH` requests that combine fields: each field in 
 request SHALL be checked against its own rule, and a request SHALL fail as a
 whole when any field is denied.
 
-The API SHALL apply this check before search, counts and pagination. It SHALL NOT
+The API SHALL apply this check before search, sorting, counts and pagination. It SHALL NOT
 return service rows, `exposed_service_count`, internal operation IDs, or
-discovery credentials for a gateway the caller cannot manage. A singleton read or
+discovery credentials for a gateway the caller cannot manage. A gateway list
+sorted by `exposed_service_count` SHALL order each gateway whose count the
+caller cannot receive with the gateways whose count is unknown, after every
+gateway with a count and by gateway ID, so the row order discloses no hidden
+count (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16). A singleton read or
 change on such a gateway SHALL return `404` when the caller cannot read the
 gateway, and `403` when the caller can read it but not manage services. The
 read-only `can_manage_services` capability on the Gateway representation SHALL
 reflect this check.
 
-The control plane SHALL report service inventory (`SyncServices`), routing
+The control plane SHALL report service inventory (`SyncServices`), renew
+inventory leases (`SyncServiceLeases`), report routing
 records and cutover progress, and receive restart and cutover work, only for
 gateways assigned to its own cluster. The API server SHALL
 reject a report or acknowledgement for any other gateway. The controller SHALL
@@ -3012,6 +3017,8 @@ that identity, discovery credentials or operation IDs to browsers or CLIs.
 - GIVEN a controller authenticated for cluster A
 - WHEN it sends `SyncServices` for a gateway on cluster B
 - THEN the API server SHALL reject the report
+- AND a lease batch naming cluster B SHALL be denied
+- AND a batch scoped to A SHALL never renew or disclose a gateway assigned to B
 
 #### Scenario: SEC-RBAC-40.05 -- Counts follow the same check
 
@@ -3019,6 +3026,15 @@ that identity, discovery credentials or operation IDs to browsers or CLIs.
 - WHEN the page loads
 - THEN `exposed_service_count` SHALL be present only for the gateways the caller manages
 - AND `can_manage_services` SHALL be `true` only for those gateways
+
+#### Scenario: SEC-RBAC-40.06 -- Sorting by count discloses no hidden count
+
+- GIVEN a caller with `platform:admin` who owns gateway `gw-own` with 4 live services
+- AND the caller has no gateway role on gateways `gw-a` and `gw-b`, which have 9 and 0 live services
+- WHEN the caller lists gateways with `orderBy=exposed_service_count desc` and again with `orderBy=exposed_service_count asc`
+- THEN `gw-own` SHALL come first in both responses with `exposed_service_count` 4
+- AND `gw-a` and `gw-b` SHALL follow in gateway ID order in both responses, without `exposed_service_count`
+- AND the order of `gw-a` and `gw-b` SHALL NOT change when their numbers of live services change
 
 ## API Reference
 

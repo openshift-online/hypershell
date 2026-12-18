@@ -747,6 +747,62 @@ describe("gateway API operations adapter", () => {
     );
   });
 
+  // Verifies: WEB-GLIS-02.12, OSG-SVCX-16
+  it.each(["asc", "desc"] as const)(
+    "sorts the Services column by the server-computed count (%s)",
+    async (sortDirection) => {
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          page: 1,
+          search: "",
+          sortDirection,
+          sortField: "exposedServices",
+        },
+        context,
+      );
+
+      expect(gatewayApi.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: `exposed_service_count ${sortDirection}`,
+        }),
+        { signal: undefined },
+      );
+    },
+  );
+
+  // Verifies: WEB-GLIS-02.17
+  it("maps an API that rejects the Services sort to a typed list failure", async () => {
+    gatewayApi.list.mockRejectedValue(
+      new SDKAPIError({
+        code: "",
+        href: "",
+        id: "",
+        kind: "Error",
+        operation_id: "operation-1",
+        reason: "invalid orderBy field: exposed_service_count",
+        status_code: 400,
+      }),
+    );
+
+    const failure = await controlPlane
+      .listGateways(
+        {
+          ...listRequest,
+          sortDirection: "desc",
+          sortField: "exposedServices",
+        },
+        context,
+      )
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(GatewayOperationError);
+    expect(failure).toMatchObject({ kind: "unknown" });
+    expect(gatewayApi.list).toHaveBeenCalledOnce();
+  });
+
   it("maps explicit OIDC connection values from the gateway response", async () => {
     gatewayApi.get.mockResolvedValue(
       gateway({

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -178,6 +180,7 @@ func (r *failureRecorder) get() (recordedFailure, bool) {
 }
 
 type cliCache struct {
+	ownerTokens       sync.Map // CLI handle => *ownerTokenExpiry, shared by parallel steps
 	mu                sync.Mutex
 	caFilePath        string
 	cliKubeconfigPath string
@@ -275,7 +278,7 @@ func (s *E2ESuite) SetupSuite() {
 	}
 	g.Go(func() error {
 		var err error
-		tok, err = s.driver.AcquireOIDCToken(ctx, s.adminCreds())
+		tok, err = s.acquireAdminToken(ctx)
 		if err != nil {
 			return fmt.Errorf("acquire admin OIDC token: %w", err)
 		}
@@ -368,7 +371,7 @@ func (s *E2ESuite) TearDownSuite() {
 
 	cleanupAPI := s.admin
 	if s.driver != nil {
-		if tok, err := s.driver.AcquireOIDCToken(ctx, s.adminCreds()); err == nil {
+		if tok, err := s.acquireAdminToken(ctx); err == nil {
 			if api, err := s.driver.APIClient(ctx, tok); err == nil {
 				if renewing, err := s.renewingAdminClient(api, tok); err == nil {
 					cleanupAPI = renewing
@@ -642,7 +645,7 @@ func plannedReportSteps() []harness.PlannedStep {
 func (s *E2ESuite) cloneForStep(t *testing.T, stepID string) *E2ESuite {
 	t.Helper()
 	logger := s.logger.WithStep(stepID, t.Logf)
-	tok, err := s.driver.AcquireOIDCToken(t.Context(), s.adminCreds())
+	tok, err := s.acquireAdminToken(t.Context())
 	if err != nil {
 		logger.Additionalf("acquire step admin OIDC token: %v", err)
 		t.Fatalf("acquire step admin OIDC token: %v", err)
@@ -696,13 +699,25 @@ func (s *E2ESuite) cloneForStep(t *testing.T, stepID string) *E2ESuite {
 	return clone
 }
 
+// Retry one interrupted token POST, never a rejected login or a failed API
+// operation. HTTP response errors are not transport errors from Client.Do.
+func (s *E2ESuite) acquireAdminToken(ctx context.Context) (driver.Token, error) {
+	tok, err := s.driver.AcquireOIDCToken(ctx, s.adminCreds())
+	var transport *url.Error
+	if ctx.Err() == nil && errors.As(err, &transport) && strings.EqualFold(transport.Op, http.MethodPost) &&
+		(errors.Is(transport.Err, io.EOF) || errors.Is(transport.Err, io.ErrUnexpectedEOF)) {
+		return s.driver.AcquireOIDCToken(ctx, s.adminCreds())
+	}
+	return tok, err
+}
+
 // refreshAdminToken re-acquires the admin token and rebuilds the admin API client.
 // On failure it returns the error and leaves the existing client in place.
 func (s *E2ESuite) refreshAdminToken() error {
 	if s.driver == nil {
 		return fmt.Errorf("infra driver is nil")
 	}
-	tok, err := s.driver.AcquireOIDCToken(s.ctx, s.adminCreds())
+	tok, err := s.acquireAdminToken(s.ctx)
 	if err != nil {
 		return fmt.Errorf("acquire admin token: %w", err)
 	}
@@ -716,7 +731,7 @@ func (s *E2ESuite) refreshAdminToken() error {
 
 func (s *E2ESuite) renewingAdminClient(api *apiclient.Client, tok driver.Token) (*apiclient.Client, error) {
 	return api.WithRenewal(tok.AccessToken, func(ctx context.Context) (string, error) {
-		token, err := s.driver.AcquireOIDCToken(ctx, s.adminCreds())
+		token, err := s.acquireAdminToken(ctx)
 		return token.AccessToken, err
 	})
 }

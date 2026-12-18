@@ -748,3 +748,23 @@ func migrationAddSourcePath() *gormigrate.Migration {
 		},
 	}
 }
+
+// The table is soft state. A lost pulse requires a fresh inventory report.
+func migrationServiceLeases() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121722000001", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec(`ALTER TABLE gateway_services ADD COLUMN IF NOT EXISTS lease_nonce text NOT NULL DEFAULT '',
+ ADD COLUMN IF NOT EXISTS lease_until timestamptz;
+ CREATE TABLE IF NOT EXISTS gateway_service_leases(cluster_id text PRIMARY KEY,pulses jsonb NOT NULL);
+ CREATE OR REPLACE FUNCTION invalidate_gateway_service_lease() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN NEW.lease_nonce := ''; RETURN NEW; END; $$;
+ DROP TRIGGER IF EXISTS invalidate_lease ON gateway_services;
+ CREATE TRIGGER invalidate_lease BEFORE UPDATE ON gateway_services FOR EACH ROW
+ WHEN (OLD.lease_nonce <> '' AND OLD.lease_nonce = NEW.lease_nonce)
+ EXECUTE FUNCTION invalidate_gateway_service_lease()`).Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec(`DROP TRIGGER IF EXISTS invalidate_lease ON gateway_services;
+ DROP FUNCTION IF EXISTS invalidate_gateway_service_lease();
+ DROP TABLE IF EXISTS gateway_service_leases;
+ ALTER TABLE gateway_services DROP COLUMN IF EXISTS lease_nonce, DROP COLUMN IF EXISTS lease_until`).Error
+	}}
+}

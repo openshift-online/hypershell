@@ -581,11 +581,52 @@ func (s *E2ESuite) requireGatewayToken(t *testing.T, ctx context.Context, ref dr
 	return tok
 }
 
-// renewGatewayCLIToken rewrites the CLI's oidc_token.json for local with the
-// gateway service account's current token. It runs before every CLI call and is
-// a no-op in identity mode and for handles that are not service-account gateways.
+// Track only expiry metadata in memory. Each gateway serializes its own
+// token exchanges, including parallel sandbox creates on the same handle.
+type ownerTokenExpiry struct {
+	mu      sync.Mutex
+	gateway driver.GatewayRef
+	issuer  string
+	expires time.Time
+}
+
+func gatewayTokenExpiry(token string) time.Time {
+	claims, _ := decodeJWTClaims(token)
+	exp, _ := claims["exp"].(float64)
+	return time.Unix(int64(exp), 0)
+}
+
 func (s *E2ESuite) renewGatewayCLIToken(ctx context.Context, local string) error {
 	if !s.usesGatewayServiceAccount() {
+		if s.cliCache == nil {
+			return nil
+		}
+		cached, ok := s.cliCache.ownerTokens.Load(local)
+		if !ok {
+			return nil
+		}
+		entry := cached.(*ownerTokenExpiry)
+		entry.mu.Lock()
+		defer entry.mu.Unlock()
+		if time.Now().Add(gatewayTokenRenewMargin).Before(entry.expires) {
+			return nil
+		}
+		tok, err := s.gatewayToken(ctx, entry.gateway)
+		if err != nil {
+			return err
+		}
+		expiry := gatewayTokenExpiry(tok.AccessToken)
+		if !expiry.After(time.Now()) {
+			return errors.New("renewed gateway token is missing a valid future expiry")
+		}
+		dir, err := cliGatewayConfigDir(local)
+		if err != nil {
+			return err
+		}
+		if err := writeCLIOIDCToken(dir, cliOIDCToken{AccessToken: tok.AccessToken, Issuer: entry.issuer, ClientID: entry.gateway.ClientID}); err != nil {
+			return err
+		}
+		entry.expires = expiry
 		return nil
 	}
 	for _, ref := range s.serviceAccounts.Gateways() {

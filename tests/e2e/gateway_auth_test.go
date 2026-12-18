@@ -705,3 +705,41 @@ func TestCLIOIDCTokenOmitsExpiryWhenUnset(t *testing.T) {
 		t.Errorf("identity-mode token file = %s, %v; must not gain expires_at", data, err)
 	}
 }
+
+// Verifies: OSG-SACC-18.01
+func TestProvisionWhenHealthy(t *testing.T) {
+	retry := &sdktypes.APIError{StatusCode: http.StatusConflict, Code: "gateway_not_ready", Reason: gatewayStatusNotReadyReason}
+	oidc := &sdktypes.APIError{StatusCode: http.StatusConflict, Code: "gateway_not_ready", Reason: "The gateway OIDC client is not ready"}
+	for _, tc := range []struct {
+		name  string
+		first error
+		calls int
+	}{
+		{"unhealthy", retry, 2},
+		{"unconfigured", oidc, 1},
+		{"ambiguous transport error", errors.New("connection closed"), 1},
+		{"accepted", nil, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			accepted := &sdktypes.OpenShellGatewayServiceAccountListItem{Status: sdktypes.OpenShellGatewayServiceAccountStatusDegraded}
+			got, err := provisionWhenHealthy(t.Context(), func(context.Context) (*sdktypes.OpenShellGatewayServiceAccountListItem, error) {
+				calls++
+				if calls == 1 && tc.first != nil {
+					return nil, tc.first
+				}
+				return accepted, nil
+			})
+			if calls != tc.calls {
+				t.Fatalf("calls=%d, want %d", calls, tc.calls)
+			}
+			if tc.first != nil && tc.calls == 1 {
+				if !errors.Is(err, tc.first) || got != nil {
+					t.Fatal("rejection should surface immediately")
+				}
+			} else if err != nil || got != accepted {
+				t.Fatal("expected accepted response")
+			}
+		})
+	}
+}

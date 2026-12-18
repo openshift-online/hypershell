@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `platform/sandbox-service-exposure.spec.md` (OSG-SVCX) and `web-console/user-documentation.spec.md` (WEB-UDOC-14) -- sandbox service authentication modes and their help article; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 **Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
 
 The platform service account changes (WEB-GLIS-02, WEB-GLIS-09, WEB-GLIS-12, WEB-GLIS-16, WEB-GLIS-28) are shown in this interactive mockup (design intent, not a contract). It shows whole pages; only the regions those requirements describe are part of this specification:
@@ -158,7 +158,12 @@ When no row on the current page grants service management or reports a
 service count, omit the Services column. This includes older API versions
 and deployments where no cluster has opted in. Keep the existing table
 order and accessible column headers. The Services tab requires the server
-capability even for a gateway owner.
+capability even for a gateway owner. While the list is sorted by **Services**,
+the console SHALL show the Services column on every page, even a page where
+no row grants service management or reports a count; each such row then shows
+**Not available**. The active sort column and its direction therefore stay
+visible and operable on every page of the sorted result
+(`patterns/patterns/collection-table.md`, keep sort state perceivable).
 
 When the API omits a gateway's `exposed_service_count`, the **Services** cell
 SHALL show the localized **Not available** value. This is a named value with a
@@ -171,15 +176,52 @@ OSG-SBX-05, because that count is never hidden by authorization. (Source:
 issue #1435, "What the user should be able to do", item 8, reconciled with the
 missing-value table in `patterns/foundations/content-and-data.md`.)
 
+The **Services** column SHALL be sortable, so a user can find the gateways with
+the most exposed services or the gateways with none. Sorting by **Services**
+SHALL order the gateways on the server by the same `exposed_service_count` that
+the list response carries for the caller, through the list `orderBy` values
+`exposed_service_count asc` and `exposed_service_count desc`
+(`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16). The API SHALL order
+the complete searched and filtered collection numerically before pagination,
+so each page is part of one ordered result. Gateways whose count the API omits
+for the caller, shown as **Not available**, SHALL come after every gateway with
+a count, in both directions. Gateways with equal counts, and the gateways
+without a count, SHALL be ordered by gateway identifier ascending, in both
+directions. For example, gateways with the counts 10, 0, 2 and no count sort
+ascending as 0, 2, 10, **Not available**, and descending as 10, 2, 0,
+**Not available**. The console SHALL NOT sort the rows of a page itself or
+sort by the displayed text. The column stays read-only: sorting changes only
+the order of the rows.
+
+The **Services** header SHALL use the same sortable column header as the other
+sortable gateway list columns (`patterns/patterns/collection-table.md`): a
+user can operate it with the keyboard, it shows the sort direction only while
+it is the active sort, and it exposes the active sort state and direction to
+assistive technology. Sorting by **Services** SHALL follow the existing list
+behavior for search, the ownership filter, pagination and URL state
+(WEB-GLIS-06). It SHALL add no request beyond the gateway list request for the
+page: no service collection request per row and no polling. The default sort
+stays **Created** descending.
+
+When the gateway list request for a **Services** sort fails because the API
+does not accept the `exposed_service_count` order, for example an older API
+that returns `400`, the console SHALL show the existing recoverable error state
+of the gateway list (WEB-GLIS-30, `patterns/error-recovery.md`). It SHALL keep
+the `sort=exposedServices` URL state, SHALL NOT fall back to another sort or
+sort the rows itself, and SHALL add no special fallback for this case.
+(Source: spec review of issue #1530, Resolved gaps, from WEB-GLIS-30 and
+`patterns/error-recovery.md`, which the gateway list already uses for a failed
+list request.)
+
 #### Scenario: WEB-GLIS-02.07 -- Count services on each gateway
 
 - GIVEN a gateway list page with a service-management capability or a reported service count
 - WHEN a user loads or refreshes the page
-- THEN the **Services** cell SHALL show the server-computed `exposed_service_count` of each gateway (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16): the unexpired public and sign-in-protected services from a fresh inventory, counting each service on a sandbox that has several
+- THEN the **Services** cell SHALL show the server-computed `exposed_service_count` of each gateway (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16): the unexpired services in either authentication mode from a fresh inventory, counting each service on a sandbox that has several
 - AND a gateway whose fresh inventory is empty, or whose exposure is disabled, SHALL show `0`
 - AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized **Not available** value, not `0`, **Unknown** or a bare hyphen
 - AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
-- AND the column SHALL be read-only, not sortable, placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
+- AND the column SHALL be read-only, sortable (WEB-GLIS-02.12), placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
 - AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-33) for the same inventory
 
 #### Scenario: WEB-GLIS-02.08 -- Created shows the local date and time to the second with the time zone
@@ -214,6 +256,62 @@ missing-value table in `patterns/foundations/content-and-data.md`.)
 - WHEN the user sorts the **Created** column descending
 - THEN the gateway list request SHALL send `orderBy` `created_at desc`
 - AND the rows SHALL appear in the order `gw-late`, `gw-next`, `gw-early`
+
+#### Scenario: WEB-GLIS-02.12 -- Services sort orders counts numerically with Not available last
+
+- GIVEN a user who manages gateways `gw-ten`, `gw-zero` and `gw-two`, whose `exposed_service_count` values are 10, 0 and 2
+- AND the API omits the count of gateway `gw-none`
+- WHEN the user sorts the **Services** column ascending
+- THEN the gateway list request SHALL send `orderBy` `exposed_service_count asc`
+- AND the rows SHALL appear in the order `gw-zero`, `gw-two`, `gw-ten`, `gw-none`
+- AND the **Services** cells SHALL show `0`, `2`, `10` and **Not available**
+- WHEN the user sorts the **Services** column descending
+- THEN the gateway list request SHALL send `orderBy` `exposed_service_count desc`
+- AND the rows SHALL appear in the order `gw-ten`, `gw-two`, `gw-zero`, `gw-none`
+- AND the console SHALL NOT request a service collection for any row
+
+#### Scenario: WEB-GLIS-02.13 -- Equal counts keep one order across pages
+
+- GIVEN 25 gateways that all have an `exposed_service_count` of 3 and a page size of 20
+- WHEN the user sorts the **Services** column ascending and opens page 1 and then page 2
+- THEN page 1 SHALL show the first 20 gateways by gateway identifier ascending
+- AND page 2 SHALL show the remaining 5 gateways by gateway identifier ascending
+- AND no gateway SHALL appear on both pages or on neither page
+- AND sorting descending SHALL keep the same gateway identifier order among the equal counts
+
+#### Scenario: WEB-GLIS-02.14 -- Hidden counts sort as Not available
+
+- GIVEN a platform administrator who owns gateway `gw-own` with an `exposed_service_count` of 4
+- AND the administrator has no gateway role on gateways `gw-a` and `gw-b`, which have 9 and 0 exposed services
+- WHEN the administrator sorts the **Services** column descending
+- THEN the rows SHALL appear in the order `gw-own`, `gw-a`, `gw-b`
+- AND `gw-a` and `gw-b` SHALL show **Not available** and SHALL be ordered by gateway identifier, not by their hidden counts
+
+#### Scenario: WEB-GLIS-02.15 -- The Services header is an accessible sort control
+
+- GIVEN the gateway list shows the **Services** column
+- WHEN a keyboard user moves focus to the **Services** header and activates it
+- THEN the list SHALL sort by **Services**
+- AND the header SHALL show the sort direction and expose the active sort state and direction to assistive technology
+- AND activating the header again SHALL reverse the direction
+- AND the previously sorted column SHALL no longer show a sort direction
+
+#### Scenario: WEB-GLIS-02.16 -- The Services column stays while it is the sort
+
+- GIVEN the gateway list is sorted by **Services** descending
+- AND the last page contains only gateways for which the caller has no service-management capability and the API omits the count
+- WHEN the user opens the last page
+- THEN the page SHALL still show the **Services** column as the active sort column
+- AND each row SHALL show **Not available** in the **Services** cell
+
+#### Scenario: WEB-GLIS-02.17 -- An API that rejects the Services sort shows the recoverable error
+
+- GIVEN the gateway list URL holds `sort=exposedServices`
+- AND the API rejects the gateway list request with `orderBy` `exposed_service_count desc` with `400`
+- WHEN the gateway list page renders
+- THEN the page heading and the **Provision gateway** action SHALL be visible
+- AND an inline danger alert titled "Couldn't load gateways" SHALL take the place of the table, with an enabled **Retry** action (WEB-GLIS-30)
+- AND the console SHALL NOT request the gateway list with another sort
 
 ---
 
@@ -306,7 +404,7 @@ The gateway list SHALL read and write these parameters through the shared URL-st
 | --- | --- | --- |
 | `q` | Text of at most 32 characters | Empty |
 | `owner` | `mine` (the "Show only my gateways" filter, WEB-UIEX-07) | All accessible gateways |
-| `sort` | `name`, `activeSandboxes`, `status`, `version` (WEB-VER-01), `cluster`, `endpoint`, `created`, and `owner` (Created by, WEB-ARCH-02; the Created by column shows only for a platform admin) | `created` |
+| `sort` | `name`, `activeSandboxes`, `exposedServices` (Services, WEB-GLIS-02), `status`, `version` (WEB-VER-01), `cluster`, `endpoint`, `created`, and `owner` (Created by, WEB-ARCH-02; the Created by column shows only for a platform admin) | `created` |
 | `direction` | `asc`, `desc` | `desc` |
 | `page` | Integer from 1 to 999999999 | `1` |
 | `size` | `10`, `20`, `50`, `100` | `20` |
@@ -346,6 +444,15 @@ The console SHALL use the dashboard-style subtle **Last refreshed** indicator ra
 - THEN the console SHALL request the gateway list with no search and show an empty search input
 - AND a `q` of 32 characters SHALL be kept
 - AND the gateway list request for a `q` of 32 escaped or multi-byte characters SHALL have a URL shorter than 2 KiB
+
+#### Scenario: WEB-GLIS-06.05 -- A Services sort survives reload and sharing
+
+- GIVEN a user searches `team`, sorts by **Services** descending, and opens page 2
+- WHEN the user reloads the page or opens the URL in another browser session
+- THEN the URL SHALL contain `q=team`, `sort=exposedServices`, `direction=desc`, and `page=2`
+- AND the gateway list request SHALL send the search, `orderBy` `exposed_service_count desc`, and page 2
+- AND the **Services** header SHALL show the descending sort direction
+- AND a URL with `sort=exposedServices` and no `direction` SHALL apply the default direction, descending
 
 ---
 
@@ -1228,6 +1335,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 
 - Application shell navigation rendering and active state
 - Gateway list table column order, sorting, pagination, and state persistence
+- The **Services** sort of WEB-GLIS-02: both directions, multi-digit counts, equal counts across pages, unavailable and permission-hidden counts last, the column kept while it is the sort, URL restoration, the recoverable error when the API rejects the sort, and the keyboard operation and assistive-technology sort state of the header
 - Cluster type display and data derivation
 - Copy actions for gateway endpoint and CLI connection command
 - Gateway detail tab structure and default tab
@@ -1701,6 +1809,15 @@ operation SHALL go through the gateway application ports and emit domain probes
 (WEB-GLIS-22). Localized wording belongs in the message catalog; the
 requirements below name the semantic action.
 
+**Authentication mode names.** A service has one of two authentication modes
+(`platform/sandbox-service-exposure.spec.md`, Terminology, OSG-SVCX-13 and
+OSG-SVCX-14). The tab SHALL name them **HyperShell SSO** and
+**Application-managed authentication** in every access label, action, dialog,
+success and failure message and help text. These two names are a terminology
+contract shared with the user documentation (WEB-UDOC-14). The tab SHALL NOT
+call application-managed authentication "public", and SHALL NOT name HyperShell
+SSO only as "sign-in required". Other wording stays in the message catalog.
+
 **Visual source.** The five local console screenshots attached to issue #1435
 (gateway list with service counts, Services tab with protected services and
 the disable action, exposure disabled, restart review, and restart not allowed)
@@ -1709,7 +1826,10 @@ interactive mockup. This requirement and WEB-GLIS-02.07 capture what they show;
 states that they do not show come from the patterns named above.
 
 **Section heading.** The tab SHALL show a **Sandbox services** heading with a
-description that services exposed through OpenShell require sign-in by default.
+description that services exposed through OpenShell use HyperShell SSO by
+default, followed by a link to the service authentication article
+(`/docs/services/authentication`, `user-documentation.spec.md`, WEB-UDOC-14)
+that opens in the same browser tab.
 While exposure is `enabled`, `enabling` or `unavailable`, the heading row SHALL
 end with the disable-exposure action as an outlined (secondary) danger button;
 on narrow screens it SHALL wrap below the heading.
@@ -1729,10 +1849,23 @@ the service list in their place (WEB-GLIS-07). The load error's **Retry** SHALL
 keep the alert on screen, with Retry in progress, until the read settles.
 
 **Columns.** Each row SHALL show the service name with its protocol, the
-workspace and sandbox, the access policy as a status label (sign-in required or
-public), the HTTPS address as an external link with a copy action, the current
-status (for example, applying), and the row action. Service, access and address
-SHALL be sortable; service name ascending SHALL be the default order.
+workspace and sandbox, the authentication mode in effect as a status label, the
+HTTPS address as an external link with a copy action, the current status (for
+example, applying), and the row action. Service, access and address SHALL be
+sortable; service name ascending SHALL be the default order. Sorting by access
+SHALL use the desired access policy of the API (OSG-SVCX-16).
+
+**Mode in effect.** The access label SHALL show the mode in effect that
+OSG-SVCX-16 defines: the desired mode when `applied` is `true`, and the other
+mode when `applied` is `false`. The labels SHALL keep the existing status label
+treatments: the treatment of the former sign-in-required label for HyperShell
+SSO, and the treatment of the former public label for application-managed
+authentication. While `applied` is `false`, the status SHALL say that the change
+to the desired mode is being applied and SHALL name that mode. The row action
+SHALL follow the desired mode: a service whose desired mode is HyperShell SSO
+offers the switch-to-application-managed-authentication action, and a service
+whose desired mode is application-managed authentication offers the
+restore-HyperShell-SSO action, so that a pending switch can be reversed.
 
 **States.** The tab SHALL distinguish, in text, these states: loading; exposure
 disabled; exposure enabling; inventory unavailable, with the reason the API
@@ -1752,15 +1885,51 @@ the cutover panel instead of the enable action of WEB-GLIS-33.04, keeps the
 disable-exposure action in the section heading, and offers no access-policy
 actions.
 
-#### Scenario: WEB-GLIS-33.01 -- Make one service public
+#### Scenario: WEB-GLIS-33.01 -- Switch one service to application-managed authentication
 
-- GIVEN a gateway owner viewing a service that requires sign-in
-- WHEN the owner chooses the make-public action on its row
-- THEN a modal confirmation SHALL name the service and its address, and explain that anyone with the address can reach it without signing in and that the application stops receiving HyperShell identity headers
+- GIVEN a gateway owner viewing a service whose desired mode is HyperShell SSO
+- WHEN the owner chooses the switch-to-application-managed-authentication action on its row
+- THEN a modal confirmation SHALL open with the treatment of the destructive-action pattern that the dialog uses today: a warning icon beside the title and a confirming button with the danger variant
+- AND it SHALL name the service and its address
+- AND before the confirming button it SHALL warn that anyone on the internet can reach the service, that the application can receive caller `Bearer` tokens if OpenShell bearer passthrough is enabled for the service, that anyone can use the application if it does not check credentials, and that the owner must confirm that the application protects its data and actions before continuing
+- AND it SHALL say that bearer passthrough is a separate opt-in in the OpenShell declaration of the service (`--authorization-mode bearer-passthrough`, off by default), that HyperShell cannot verify it, and that `openshell service list <sandbox>` shows it in the `AUTHORIZATION` column. The console SHALL NOT claim that bearer passthrough is enabled or verified
+- AND it SHALL say that the application stops receiving HyperShell identity headers, that clients must never send HyperShell, Red Hat SSO or gateway tokens to the service, and that the owner can restore HyperShell SSO at any time from the service row
+- AND it SHALL link to the service authentication article (WEB-UDOC-14). The link SHALL open the article in a new browser tab so that the dialog stays open, and its accessible name SHALL say that it opens a new tab
 - AND cancelling SHALL change nothing and return focus to the row action
-- AND confirming SHALL send the reviewed service version with the confirmation, prevent a duplicate submission, refresh the row, and announce the result to assistive technology
+- AND confirming SHALL send the access policy `public` with the reviewed service version and the confirmation, prevent a duplicate submission, refresh the row, and announce the result to assistive technology
+- AND the success message SHALL name the address and say that application-managed authentication is in effect, or, when the API reports the change as not yet applied, that it is being applied
 - AND a `409` stale-version response SHALL tell the user to refresh and SHALL NOT report success
-- AND the row of a public service SHALL offer the require-sign-in action, which restores sign-in without a confirmation
+- AND any other failure, for example `403`, `404` `service_not_found`, `409` `inventory_unavailable` or `503`, SHALL show the reason and the recovery step in the dialog and SHALL NOT report success
+
+Source of the last clause: WEB-GLIS-33.09 and the `error-recovery` pattern
+that WEB-GLIS-33 names; the API returns these errors
+(`components/api-server/plugins/gateways/services.go`). Spec review of #1529,
+resolved gap 1.
+
+#### Scenario: WEB-GLIS-33.09 -- Restore HyperShell SSO
+
+- GIVEN a gateway owner viewing a service whose desired mode is application-managed authentication
+- WHEN the owner chooses the restore-HyperShell-SSO action on its row
+- THEN the console SHALL send the access policy `authenticated` with the reviewed service version, without a confirmation dialog, and SHALL prevent a duplicate submission
+- AND the success message SHALL name the address and say that HyperShell SSO is in effect, or, when the API reports the change as not yet applied, that it is being applied
+- AND the result SHALL be announced to assistive technology
+- AND a failure, including a `409` stale-version response, SHALL show the reason and the recovery and SHALL NOT report success
+
+#### Scenario: WEB-GLIS-33.10 -- Mode in effect while a change is applied
+
+- GIVEN a service with `access` `public` and `applied` `false`
+- WHEN the Services tab lists it
+- THEN the access label SHALL show HyperShell SSO
+- AND the status SHALL say that the switch to application-managed authentication is being applied
+- AND the row SHALL offer the restore-HyperShell-SSO action
+- AND once the API reports `applied` `true`, the access label SHALL show application-managed authentication
+
+#### Scenario: WEB-GLIS-33.11 -- Help for the authentication modes
+
+- GIVEN a gateway owner on the Services tab
+- WHEN the tab renders in any state that shows the section heading
+- THEN the heading description SHALL link to the service authentication article (WEB-UDOC-14)
+- AND the link SHALL be reachable by keyboard, with an accessible name that names the article
 
 #### Scenario: WEB-GLIS-33.02 -- Inventory states
 
@@ -1782,16 +1951,16 @@ actions.
 
 - GIVEN a `managed` gateway whose exposure is disabled, or whose setting is absent and whose state is not `enabled`
 - WHEN the owner opens the Services tab
-- THEN the tab SHALL explain, before the action, that enabling restarts the gateway and that new services require sign-in by default
+- THEN the tab SHALL explain, before the action, that enabling restarts the gateway and that new services use HyperShell SSO by default
 - AND the enable action SHALL be a primary button that sends `service_discovery_enabled: true`, prevents a duplicate submission, and shows the enabling state until the inventory reports `enabled`
 - AND a failed request, or an `unavailable` or `unsupported` result, SHALL show the reason with a retry action where a retry can help
-- AND a new service exposed with OpenShell SHALL then appear with sign-in required without further configuration
+- AND a new service exposed with OpenShell SHALL then appear with HyperShell SSO without further configuration
 
 #### Scenario: WEB-GLIS-33.05 -- Disable service exposure
 
 - GIVEN the owner opens the Services tab while exposure is enabled or enabling
 - WHEN the owner chooses the disable-exposure action in the section heading
-- THEN a modal confirmation with the danger treatment SHALL explain that the gateway may restart and that every public and sign-in-protected service on the gateway stops being reachable
+- THEN a modal confirmation with the danger treatment SHALL explain that the gateway may restart and that every service on the gateway stops being reachable, in either authentication mode
 - AND cancelling SHALL keep the setting and return focus to the action
 - AND confirming SHALL send `service_discovery_enabled: false`, prevent a duplicate submission, and show the change as pending until the inventory reports `disabled`
 - AND a failure SHALL show recovery without reporting success
@@ -1825,7 +1994,7 @@ actions.
 - AND each sandbox whose restart is allowed SHALL offer the review-restart action and dialog of WEB-GLIS-33.06
 - AND neither the warning nor the truncation notice SHALL say that these supervisors lack the service listener
 
-#### Scenario: WEB-GLIS-33.09 -- Refresh while the inventory loads or fails
+#### Scenario: WEB-GLIS-33.12 -- Refresh while the inventory loads or fails
 
 - GIVEN a user opens the Services tab of a gateway with service exposure enabled
 - WHEN the service list request has not settled

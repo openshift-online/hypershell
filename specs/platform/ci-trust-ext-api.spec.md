@@ -1571,12 +1571,15 @@ the broker SHALL NOT return the token. It SHALL answer `502 Bad Gateway` with
 release the single-use row. Otherwise the broker SHALL return Keycloak's `expires_in`.
 It SHALL drop a refresh token or an ID token that Keycloak returns. The cap applies on
 both paths: the `CITrust` token, and the management, gateway, and telemetry tokens of
-an imported account (PLAT-PSA-25). Keycloak SHALL issue tokens with this lifetime
-(`access.token.lifespan` `180`) for the federation client (the platform federation
-configuration, PLAT-CITR-14) and for the service-account client of each imported
-account (PLAT-PSA-29), so the check refuses a token only when a client is
-misconfigured. Client Credentials tokens of REST-created PlatformServiceAccounts keep
-their own limits (PLAT-PSA-01).
+an imported account (PLAT-PSA-25). The check has no tolerance: a token with `exp - iat`
+of 181 seconds is refused. Keycloak SHALL issue tokens within this lifetime: the
+federation client has the attribute `access.token.lifespan` `180` (the platform
+federation configuration, PLAT-CITR-14), and the service-account client of each
+imported account has the configured `access.token.lifespan` of PLAT-PSA-29, `175` by
+default and never more than `180`. Keycloak can compute the `iat` and `exp` claims of
+one token across a second boundary, so that `exp - iat` is one second more than the
+lifespan; the default of PLAT-PSA-29 leaves room for that second. Client Credentials
+tokens of REST-created PlatformServiceAccounts keep their own limits (PLAT-PSA-01).
 
 **Callers.** A CI job SHALL mint a new CI token for each exchange attempt
 (`hosted-sdlc-dispatch.spec.md`, SDLC-HOST-08). A job that needs HyperShell for more
@@ -1646,6 +1649,14 @@ exchange at the broker (PLAT-CITR-17) and, for CI authors:
 - WHEN the broker returns it to a matching CI run
 - THEN the response SHALL have `expires_in` `180`
 - AND the response SHALL have no refresh token and no ID token
+
+#### Scenario: PLAT-CITR-24.08 -- A token one second over the cap is withheld
+
+- GIVEN a Keycloak that returns an access token with `exp - iat` of 181 and `expires_in` `180`
+- WHEN the broker gets it for a matching CI run, on either path
+- THEN the broker SHALL return `502 Bad Gateway` with `ci_exchange_failed` and no token
+- AND the decision SHALL have `outcome` `failed` and `reason` `token_lifetime_exceeded`
+- AND the single-use row SHALL be deleted
 
 ---
 

@@ -193,12 +193,11 @@ func buildHTTPRoute(cfg Config, g Gateway, s appService) *unstructured.Unstructu
 		"hostnames":  []any{s.Host},
 		"rules": []any{
 			map[string]any{
-				"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": "/oauth2/"}}},
+				"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": "/oauth2"}}},
 				"backendRefs": []any{map[string]any{"name": proxy, "port": int64(4443)}},
 			},
 			map[string]any{
 				"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": "/"}}},
-				"filters":     []any{object{"type": "ResponseHeaderModifier", "responseHeaderModifier": object{"remove": []any{"set-cookie"}}}},
 				"backendRefs": []any{map[string]any{"name": name, "port": int64(supervisorPort)}},
 			},
 		},
@@ -291,6 +290,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 					"transport_api_version": "V3",
 					"failure_mode_allow":    false,
 					"include_tls_session":   true,
+					"encode_raw_headers":    true,
 					"status_on_error":       map[string]any{"code": "Forbidden"},
 					"grpc_service":          map[string]any{"envoy_grpc": map[string]any{"cluster_name": authzCluster}, "timeout": "3s"},
 				},

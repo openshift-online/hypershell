@@ -437,7 +437,7 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 // permission when it binds the probe grant. Releasing it on each pass would
 // delete and recreate the RoleBinding every few seconds while a candidate
 // fails its check (OSG-SVCX-27.07).
-func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, services []appService, authReady, holdEndpointGrant bool, suspended []route, currentGate func() bool) (gatewayResult, error) {
+func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, services []appService, authReady, holdEndpointGrant bool, suspended []route, currentGate func() bool, probing ...route) (gatewayResult, error) {
 	res := gatewayResult{Served: map[string]bool{}, Withheld: map[string]string{}}
 	var errs []error
 	want := map[string]bool{}
@@ -453,6 +453,13 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 	// a pending listener check does not retire a live candidate. Avoid one
 	// full fleet inspection per finalizer and rebuilding identical controls.
 	wantedWorkspaces := map[string]bool{}
+	if a, ok := in.confirm.(*activeConfirmer); ok && a.mode != "" {
+		for _, r := range probing {
+			if r.Gateway.GatewayNamespace == g.GatewayNamespace {
+				wantedWorkspaces[r.Gateway.Namespace] = true
+			}
+		}
+	}
 	for _, r := range suspended {
 		want[hostLabel(r.Host)] = true
 		wantedWorkspaces[r.Gateway.Namespace] = true
@@ -513,7 +520,7 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 	}
 	if len(services) == 0 {
 		if len(suspended) == 0 {
-			if err := in.removeGatewayControls(ctx, g); err != nil {
+			if err := in.removeGatewayControls(ctx, g, len(probing) > 0); err != nil {
 				return res, err
 			}
 		} else if hasSuspendedSlice {
@@ -720,7 +727,7 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 // has no attached route. The order matters: the upstream filter and the
 // backend policy go before the trust root they use, so the first failure
 // stops the removal and the next pass retries it.
-func (in *ingress) removeGatewayControls(ctx context.Context, g Gateway) error {
+func (in *ingress) removeGatewayControls(ctx context.Context, g Gateway, probing bool) error {
 	for _, item := range []struct {
 		gvr      schema.GroupVersionResource
 		ns, name string
@@ -729,6 +736,9 @@ func (in *ingress) removeGatewayControls(ctx context.Context, g Gateway) error {
 		{gvrBackendTLS, g.GatewayNamespace, proxyPolicyName},
 		{gvrConfigMap, g.GatewayNamespace, appCAConfigMap},
 	} {
+		if a, ok := in.confirm.(*activeConfirmer); ok && a.mode != "" && probing && item.name == appCAConfigMap {
+			continue
+		}
 		if err := in.remove(ctx, item.gvr, item.ns, item.name); err != nil {
 			return err
 		}
@@ -972,4 +982,17 @@ func (in *ingress) isApplicationGateway(ref any) bool {
 	ns, _ := m["namespace"].(string)
 	section, _ := m["sectionName"].(string)
 	return (m["kind"] == nil || m["kind"] == "Gateway") && (m["group"] == nil || m["group"] == "gateway.networking.k8s.io") && m["name"] == in.cfg.GatewayName && ns == in.cfg.GatewayNamespace && (section == "" || section == in.cfg.ListenerName)
+}
+
+func (in *ingress) prepareProbeRoot(ctx context.Context, g Gateway) error {
+	trust, err := in.d.Resource(gvrSecret).Namespace(g.GatewayNamespace).Get(ctx, listener, meta.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("read application probe trust: %w", err)
+	}
+	ca := secretBytes(trust, "ca.crt")
+	if len(ca) == 0 {
+		return errors.New("missing application probe trust")
+	}
+	_, err = in.apply(ctx, gvrConfigMap, buildCAConfigMap(g, string(ca)))
+	return err
 }

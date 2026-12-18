@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
 	"io"
 	"net"
 	"strings"
@@ -139,15 +140,24 @@ func TestInspectReadyBoundedConcurrency(t *testing.T) {
 // Verifies: OSG-SVCX-28.04, OSG-SVCX-28.05
 func TestStreamInterruptionExcludesInvalidReports(t *testing.T) {
 	var raw bytes.Buffer
+	read := func() error {
+		_, err := appsverifier.InspectStreams(t.Context(), envoyScope(testConfig()), func(int) (io.ReadWriteCloser, error) {
+			return struct {
+				io.ReadCloser
+				io.Writer
+			}{io.NopCloser(&raw), io.Discard}, nil
+		})
+		return err
+	}
 	raw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 200\r\n\r\n{")
-	_, err := readActiveResources(t.Context(), &raw, "dynamic_listeners")
+	err := read()
 	if !errors.Is(err, io.ErrUnexpectedEOF) || !inspectionInterrupted(err) || !inspectionInterrupted(fmt.Errorf("read stream: %w", net.ErrClosed)) {
 		t.Fatalf("lost transport error: %v", err)
 	}
 	for _, response := range []string{"200 OK\r\nContent-Length: 1\r\n\r\n{", "403 Forbidden\r\nContent-Length: 0\r\n\r\n"} {
 		raw.Reset()
 		raw.WriteString("HTTP/1.1 " + response)
-		_, err = readActiveResources(t.Context(), &raw, "dynamic_listeners")
+		err = read()
 		if err == nil || inspectionInterrupted(err) {
 			t.Fatalf("invalid report permitted retention: %v", err)
 		}
