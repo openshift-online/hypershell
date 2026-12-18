@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -182,29 +181,35 @@ func (s *E2ESuite) exerciseDeveloperSandbox(t *testing.T) {
 	s.deleteSandboxAndWaitForCount(t, developerLocal, name, s.primary.ID, 0)
 }
 
+// readyGateway rejects create and role changes before any writes while the
+// gateway is unhealthy. Retry only that precise conflict. A transport failure
+// may have committed, and a degraded response already accepted the change.
+func provisionWhenHealthy[T any](ctx context.Context, call func(context.Context) (*T, error)) (*T, error) {
+	var result *T
+	err := harness.Poll(ctx, 2*time.Second, 90*time.Second, func(ctx context.Context) (bool, error) {
+		v, err := call(ctx)
+		if isGatewayStatusNotReady(err) {
+			return false, nil
+		}
+		result = v
+		return true, err
+	})
+	return result, err
+}
+
 // Verifies: GTW-BOOT-04.01, OSG-SACC-04.01, OSG-SACC-18.01, OSG-SACC-18.02, OSG-SACC-18.03
 func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 	s.ensurePrimaryGateway(t)
 	ctx := t.Context()
 	expires := time.Now().UTC().Add(2 * time.Hour)
-	var created *sdktypes.OpenShellGatewayServiceAccountCreateResponse
-	createErr := harness.Poll(ctx, 2*time.Second, 90*time.Second, func(ctx context.Context) (bool, error) {
-		account, err := s.admin.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
+	created, createErr := provisionWhenHealthy(ctx, func(ctx context.Context) (*sdktypes.OpenShellGatewayServiceAccountCreateResponse, error) {
+		return s.admin.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
 			&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
 				Name:           "e2e-service-account-" + s.runID,
 				Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellAdmin,
 				CredentialType: "client_secret",
 				ExpiresAt:      &expires,
 			})
-		if err != nil {
-			var apiErr *sdktypes.APIError
-			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "gateway_not_ready" {
-				return false, nil
-			}
-			return false, err
-		}
-		created = account
-		return true, nil
 	})
 	s.Require().NoError(createErr, "create gateway service account")
 	s.Require().Equal(s.primary.ID, created.GatewayID)
@@ -237,11 +242,13 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 	s.Require().NoError(tokenErr, "mint token before the role update")
 	s.Require().Equal(http.StatusOK, status)
 	description := "e2e role-update " + s.runID
-	updated, err := s.admin.OpenShellGatewayServiceAccounts().UpdateRole(ctx, s.primary.ID, created.ID,
-		&sdktypes.OpenShellGatewayServiceAccountRoleUpdateRequest{
-			Role:        sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
-			Description: &description,
-		})
+	updated, err := provisionWhenHealthy(ctx, func(ctx context.Context) (*sdktypes.OpenShellGatewayServiceAccountListItem, error) {
+		return s.admin.OpenShellGatewayServiceAccounts().UpdateRole(ctx, s.primary.ID, created.ID,
+			&sdktypes.OpenShellGatewayServiceAccountRoleUpdateRequest{
+				Role:        sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
+				Description: &description,
+			})
+	})
 	s.Require().NoError(err, "update gateway service-account role in place")
 	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser, updated.Role)
 	// UpdateRole also accepts a pending Keycloak projection (HTTP 202).
@@ -325,13 +332,15 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 		defer s.revokeTemporaryUserAccess(subt, s.primary.ID, grant.UserID)
 
 		viewerAPI := s.apiClientForCreds(subt, driver.Credentials{Username: viewerUsername, Password: viewerPassword})
-		viewerAccount, err := viewerAPI.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
-			&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
-				Name:           "e2e-sa-cap-" + s.runID,
-				Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
-				CredentialType: "client_secret",
-				ExpiresAt:      &expires,
-			})
+		viewerAccount, err := provisionWhenHealthy(ctx, func(ctx context.Context) (*sdktypes.OpenShellGatewayServiceAccountCreateResponse, error) {
+			return viewerAPI.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
+				&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
+					Name:           "e2e-sa-cap-" + s.runID,
+					Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
+					CredentialType: "client_secret",
+					ExpiresAt:      &expires,
+				})
+		})
 		s.Require().NoError(err, "viewer creates an openshell-user service account")
 		s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser, viewerAccount.Role)
 		defer func() {
@@ -369,13 +378,15 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 func (s *E2ESuite) exerciseDefaultWorkspaceServiceAccount(t *testing.T) {
 	ctx := t.Context()
 	expires := time.Now().UTC().Add(2 * time.Hour)
-	created, err := s.admin.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
-		&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
-			Name:           "e2e-default-workspace-" + s.runID,
-			Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
-			CredentialType: "client_secret",
-			ExpiresAt:      &expires,
-		})
+	created, err := provisionWhenHealthy(ctx, func(ctx context.Context) (*sdktypes.OpenShellGatewayServiceAccountCreateResponse, error) {
+		return s.admin.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
+			&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
+				Name:           "e2e-default-workspace-" + s.runID,
+				Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
+				CredentialType: "client_secret",
+				ExpiresAt:      &expires,
+			})
+	})
 	s.Require().NoError(err, "create an openshell-user gateway service account")
 	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser, created.Role)
 	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, created.Status)
