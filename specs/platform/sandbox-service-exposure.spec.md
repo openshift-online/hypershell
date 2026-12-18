@@ -2335,3 +2335,4 @@ fallback to a controller, another replica or an unprotected listener.
 - AND a browser session SHALL be checked at the owning gateway's OAuth2 Proxy
 - AND a withdrawal, access change, expired grant or expired policy SHALL deny further use and reset affected streams, including WebSockets
 - AND loss of the verifier SHALL fail closed without affecting unrelated ingress
+- AND the loopback HTTP/2 connection SHALL use a two-second keepalive interval and a one-second timeout so Envoy resets upgraded streams even when the verifier stops responding with its socket still open

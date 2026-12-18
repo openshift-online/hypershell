@@ -265,6 +265,7 @@ func TestLocalAuthorizationActiveConfig(t *testing.T) {
 		t.Fatal("legacy cluster must not prove local authorization")
 	}
 	local := strings.ReplaceAll(string(dump), "hypershell-service-authz.hyp0.svc.cluster.local", LocalAuthorizationDNS)
+	local = strings.Replace(local, `"interval": "4s",`+"\n"+`                "timeout": "3s"`, `"interval": "2s", "timeout": "1s"`, 1)
 	const cluster = `"name": "hypershell-service-authz.hyp0",`
 	const endpoint = `{"endpoint":{"address":{"socket_address":{"address":"127.0.0.1","port_value":9446}}}}`
 	local = strings.Replace(local, cluster, cluster+`
@@ -277,6 +278,8 @@ func TestLocalAuthorizationActiveConfig(t *testing.T) {
 		{"", "", true},
 		{`"type":"STATIC",`, "", true},
 		{`"port_value":9446`, `"protocol":"TCP","port_value":9446`, true},
+		{`"interval": "2s"`, `"interval": "4s"`, false},
+		{`"timeout": "1s"`, `"timeout": "3s"`, false},
 		{"STATIC", "STRICT_DNS", false},
 		{"127.0.0.1", "10.2.3.4", false},
 		{"9446", "19001", false},

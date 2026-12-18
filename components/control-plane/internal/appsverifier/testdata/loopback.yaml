@@ -90,7 +90,7 @@ static_resources:
         "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
         explicit_http_config:
           http2_protocol_options:
-            connection_keepalive: {interval: 4s, timeout: 3s}
+            connection_keepalive: {interval: 2s, timeout: 1s}
     load_assignment:
       cluster_name: local
       endpoints:

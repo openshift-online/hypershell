@@ -197,8 +197,14 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	grpcServer := local.newServer(verifier, grpc.UnaryInterceptor(record))
 	auth.RegisterAuthorizationServer(grpcServer, local)
 	ep.RegisterExternalProcessorServer(grpcServer, local)
-	go func() { _ = grpcServer.Serve(ln) }()
+	gate := &pausedListener{Listener: ln, resume: make(chan struct{})}
+	go func() { _ = grpcServer.Serve(gate) }()
 	t.Cleanup(grpcServer.Stop)
+	t.Cleanup(func() {
+		if gate.paused.Load() {
+			close(gate.resume)
+		}
+	})
 
 	target := Target{Gateway: "openshell-0123456789abcdef", Workspace: "team-a", Sandbox: "demo", Service: "web"}
 	host := target.Host(scope.Domain)
@@ -399,7 +405,7 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	ws := open()
 	echo(ws)
 	// Span multiple keepalive pings with an idle upgraded stream. Envoy's
-	// ping interval is 4s. The default gRPC enforcement can otherwise treat
+	// ping interval is 2s. The default gRPC enforcement can otherwise treat
 	// three consecutive idle pings as abuse and tear down a healthy stream.
 	for range 7 {
 		time.Sleep(2 * time.Second)
@@ -432,6 +438,17 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	end := publish(true)
 	ws = open()
 	echo(ws)
+	// Stop verifier replies, including HTTP/2 PING acknowledgements,
+	// while leaving its TCP socket open. Envoy must reset the backend
+	// without receiving the verifier's policy expiry response.
+	gate.paused.Store(true)
+	reset(ws, end)
+	gate.paused.Store(false)
+	close(gate.resume)
+
+	end = publish(true)
+	ws = open()
+	echo(ws)
 	controllerRPC.Close()
 	if calls.Load() != publications {
 		t.Fatal("traffic caused a policy RPC")
@@ -442,4 +459,28 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	// Envoy rejects the untrusted gRPC response before dispatch.
 	status(500)
 	t.Log("controller disconnect failed closed at policy expiry")
+}
+
+type pausedListener struct {
+	net.Listener
+	paused atomic.Bool
+	resume chan struct{}
+}
+type pausedConn struct {
+	net.Conn
+	gate *pausedListener
+}
+
+func (l *pausedListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &pausedConn{Conn: c, gate: l}, nil
+}
+func (c *pausedConn) Write(p []byte) (int, error) {
+	if c.gate.paused.Load() {
+		<-c.gate.resume
+	}
+	return c.Conn.Write(p)
 }

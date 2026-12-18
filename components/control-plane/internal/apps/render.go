@@ -262,7 +262,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 				"connect_timeout": "1s",
 				"typed_extension_protocol_options": map[string]any{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions": map[string]any{
 					"@type":                "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
-					"explicit_http_config": object{"http2_protocol_options": object{"connection_keepalive": streamKeepalive()}},
+					"explicit_http_config": object{"http2_protocol_options": object{"connection_keepalive": streamKeepalive(cfg.LocalAuthorization)}},
 				}},
 				"load_assignment": map[string]any{"cluster_name": authzCluster, "endpoints": []any{map[string]any{"lb_endpoints": []any{map[string]any{"endpoint": map[string]any{"address": map[string]any{"socket_address": map[string]any{"address": address, "port_value": port}}}}}}}},
 				"transport_socket": map[string]any{

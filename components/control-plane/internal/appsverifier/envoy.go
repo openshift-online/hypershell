@@ -448,13 +448,15 @@ func (s *envoySnapshot) add(obj map[string]any) error {
 		s.authorizationClusters++
 		ping := nested(obj, "typed_extension_protocol_options", upstreamHTTPOptions, "explicit_http_config", "http2_protocol_options", "connection_keepalive")
 		peer := fqdn(authzService, cfg.SystemNamespace)
+		interval, timeout := "4s", "3s"
 		if cfg.LocalAuthorization {
+			interval, timeout = "2s", "1s"
 			if !localAuthorizationEndpoint(obj, authz) {
 				return nil
 			}
 			peer = LocalAuthorizationDNS
 		}
-		s.checked = hybridSocket(obj) && nested(ping, "interval") == "4s" && nested(ping, "timeout") == "3s" && trustedSocket(obj, peer, "kubernetes://"+authzCASecret(cfg), true) && presentsClientCertificate(obj, cfg)
+		s.checked = hybridSocket(obj) && nested(ping, "interval") == interval && nested(ping, "timeout") == timeout && trustedSocket(obj, peer, "kubernetes://"+authzCASecret(cfg), true) && presentsClientCertificate(obj, cfg)
 		return nil
 	}
 	ns, label, ok := upstream(name)

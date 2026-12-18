@@ -22,8 +22,8 @@ type pinnedTransport struct {
 func (l *localAuth) newServer(c *credentials, opts ...grpc.ServerOption) *grpc.Server {
 	opts = append(opts,
 		grpc.Creds(pinnedTransport{transport.NewTLS(l.listenerTLS(c)), l}),
-		// The application listener pings every four seconds, including while idle.
-		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 2 * time.Second, PermitWithoutStream: true}),
+		// The application listener pings every two seconds, including while idle.
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: time.Second, PermitWithoutStream: true}),
 	)
 	return grpc.NewServer(opts...)
 }

@@ -67,4 +67,10 @@ func streamPatch(sni, cluster string) object {
 
 // Reset streams when the control connection stops responding, even if the
 // operating system has not yet detected a broken TCP connection.
-func streamKeepalive() object { return object{"interval": "4s", "timeout": "3s"} }
+func streamKeepalive(local bool) object {
+	if local {
+		// Limit a stalled loopback verifier to less than one policy lifetime.
+		return object{"interval": "2s", "timeout": "1s"}
+	}
+	return object{"interval": "4s", "timeout": "3s"}
+}
