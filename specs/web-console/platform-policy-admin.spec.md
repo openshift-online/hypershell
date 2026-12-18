@@ -566,7 +566,7 @@ request count, the rows transferred, and a longest request URL shorter than 2 Ki
 - GIVEN the production and mockup Storybook stories for the policy detail **Overview**, **Gateways**, and **Audit findings** tabs
 - WHEN a reviewer opens them
 - THEN each story SHALL show the tab content one PatternFly medium spacer below the tab bar (WEB-PADM-18)
-- AND the **Overview** stories SHALL show the two aligned columns of WEB-PADM-18, each with an `h2` section heading
+- AND the **Overview** stories SHALL show the two aligned columns of section cards of WEB-PADM-18, each card with an `h2` section heading
 
 ---
 
@@ -781,9 +781,12 @@ column of 7 of 12 grid columns and a summary column of 5 of 12 grid columns. Bel
 `lg`, the two columns SHALL stack in source order: the main column first, then the
 summary column (`patterns/detail-page.md`, Responsive behavior).
 
-Each column SHALL be a set of labeled sections (`patterns/detail-page.md`: group
-information into stable, labeled sections, and associate each section with its
-visible heading):
+Each column SHALL be a set of labeled sections, and each section SHALL be its own
+PatternFly `Card` (`patterns/detail-page.md`: group information into stable,
+labeled sections, and associate each section with its visible heading; the
+canonical gateway detail page groups its Overview sections the same way). The card
+border and padding separate the sections, so the Rules content and the Policy
+summary never read as one block across the grid gutter:
 
 | Column | Section | Content, in order |
 | --- | --- | --- |
@@ -791,23 +794,28 @@ visible heading):
 | Main | Message for gateway members | The `userMessage` as a block quote; then the `documentationUrl` link, opening in a new browser tab, when the policy has one |
 | Summary | Policy summary | A PatternFly `DescriptionList` (default vertical layout, term above description) with these groups: **Applies to** (the target summary); **Enforcement** (the effective mode and the reason, policy setting or platform setting); **Applied** (inline status of the rollout from the `status.rollout` counts, WEB-PADM-04); **Last updated** (the policy update time as a localized date and time; `Unknown` when the time is missing or invalid, `patterns/foundations/content-and-data.md`) |
 
-Every section heading in both columns SHALL be an `h2` with the same PatternFly
-`Title` size as the section headings of the **Gateways** and **Audit findings** tabs
-(WEB-PADM-04). The summary column SHALL therefore have its own visible section
-heading; its description list terms SHALL NOT act as the column's heading.
+Each card SHALL put its section heading in the `CardHeader` (inside `CardTitle`) and
+its content in the `CardBody`, as on the gateway detail page. Every section heading
+in both columns SHALL be an `h2` with the same PatternFly `Title` size as the section
+headings of the **Gateways** and **Audit findings** tabs (WEB-PADM-04). The summary
+card SHALL therefore have its own visible section heading; its description list
+terms SHALL NOT act as the card's heading. Each card SHALL be a `section` labeled by
+its heading.
 
-Both columns SHALL start at the top of the tab panel. The first section heading of
-the main column and the section heading of the summary column SHALL share the same
-top edge.
+Both columns SHALL start at the top of the tab panel. The first card of the main
+column and the summary card SHALL share the same top edge. Each card SHALL keep the
+height of its own content; the summary card SHALL NOT stretch to the height of the
+main column.
 
-The vertical spacing SHALL be the same in both columns:
+The spacing SHALL be:
 
-- Between a section heading and the first element of its section: one PatternFly
-  medium spacer (`--pf-t--global--spacer--md`).
-- Between the elements inside the **Rules** section: one PatternFly medium spacer.
-- Between consecutive sections of the main column: the PatternFly default row gap of
-  a `DescriptionList`, which is also the space between the groups of the summary
-  column's description list.
+- Between a card heading and the card content: the PatternFly `Card` header and body
+  spacing, the same in every card.
+- Between the elements inside the **Rules** card body: one PatternFly medium spacer
+  (`--pf-t--global--spacer--md`).
+- Between consecutive cards of the main column: the PatternFly default gutter
+  (`--pf-t--global--spacer--gutter--default`), the same space as between the two
+  columns.
 
 The **Overview** tab SHALL take its spacing from PatternFly layout props, layout
 components, and spacer tokens, not from fixed pixel values
@@ -835,16 +843,16 @@ reference and production agree.
 
 - GIVEN an admin opens the **Overview** tab of a policy in a viewport at the `lg` breakpoint or wider
 - WHEN the tab renders
-- THEN the main column SHALL show the Rules section and then the Message for gateway members section, each with an `h2` section heading
-- AND the summary column SHALL show an `h2` section heading of the same size, followed by the **Applies to**, **Enforcement**, **Applied**, and **Last updated** groups
-- AND the Rules heading and the summary heading SHALL share the same top edge
-- AND each section heading SHALL be followed by one PatternFly medium spacer before its content, in both columns
+- THEN the main column SHALL show the Rules card and then the Message for gateway members card, each with an `h2` section heading in its card header
+- AND the summary column SHALL show a Policy summary card with an `h2` section heading of the same size, followed by the **Applies to**, **Enforcement**, **Applied**, and **Last updated** groups
+- AND the Rules card and the Policy summary card SHALL share the same top edge
+- AND the two columns SHALL be separated by the card borders and one PatternFly default gutter
 
 #### Scenario: WEB-PADM-18.04 -- The Overview columns stack at narrow widths
 
 - GIVEN an admin opens the **Overview** tab of a policy in a viewport narrower than the `lg` breakpoint
 - WHEN the tab renders
-- THEN the main column sections SHALL show first and the summary section SHALL show below them
+- THEN the main column cards SHALL show first and the Policy summary card SHALL show below them
 - AND the page SHALL have no horizontal overflow
 
 #### Scenario: WEB-PADM-18.05 -- A missing update time shows Unknown

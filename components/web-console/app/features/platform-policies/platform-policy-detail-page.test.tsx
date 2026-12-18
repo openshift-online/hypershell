@@ -713,7 +713,7 @@ describe("PlatformPolicyDetailPage", () => {
   });
 
   // Verifies: WEB-PADM-18.03
-  it("lays out the Overview as labeled sections with h2 headings", () => {
+  it("lays out the Overview as labeled section cards with h2 headings", () => {
     renderPage();
     const elements = screen.getAllByRole("heading", { level: 2 });
     // The same Title size as the Gateways and Audit findings headings.
@@ -727,7 +727,9 @@ describe("PlatformPolicyDetailPage", () => {
       "Policy summary",
     ]);
     for (const name of headings) {
-      expect(screen.getByRole("region", { name })).toBeTruthy();
+      // Each section is its own card so the columns read as separate blocks.
+      const region = screen.getByRole("region", { name });
+      expect(region.classList.contains("pf-v6-c-card")).toBe(true);
     }
     const summary = screen.getByRole("region", { name: "Policy summary" });
     expect(within(summary).getAllByRole("term")).toHaveLength(4);

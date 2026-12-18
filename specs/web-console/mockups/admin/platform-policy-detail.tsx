@@ -4,6 +4,10 @@ import {
   ActionList,
   ActionListItem,
   Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
   CodeBlock,
   CodeBlockCode,
   Content,
@@ -63,8 +67,8 @@ const tabPanelClassName = "pf-v6-u-pt-md";
  * value as the production story fixture. */
 const lastUpdated = "Nov 18, 2026, 3:00 PM UTC";
 
-/* One labeled Overview section: an h2 heading, then its content one medium
- * spacer below it (WEB-PADM-18). */
+/* One labeled Overview section card: an h2 heading in the card header, then its
+ * content in the card body (WEB-PADM-18). */
 function OverviewSection({
   children,
   title,
@@ -74,16 +78,18 @@ function OverviewSection({
 }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId}>
-      <Stack hasGutter>
-        <StackItem>
+    <Card aria-labelledby={headingId} component="section">
+      <CardHeader>
+        <CardTitle>
           <Title headingLevel="h2" id={headingId} size="xl">
             {title}
           </Title>
-        </StackItem>
-        {children}
-      </Stack>
-    </section>
+        </CardTitle>
+      </CardHeader>
+      <CardBody>
+        <Stack hasGutter>{children}</Stack>
+      </CardBody>
+    </Card>
   );
 }
 
@@ -166,7 +172,7 @@ export function PlatformPolicyDetailPageSurface({
                     alignItems={{ default: "alignItemsStretch" }}
                     direction={{ default: "column" }}
                     flexWrap={{ default: "nowrap" }}
-                    gap={{ default: "gapLg" }}
+                    gap={{ default: "gapMd" }}
                   >
                     <FlexItem>
                       <OverviewSection title="Rules">

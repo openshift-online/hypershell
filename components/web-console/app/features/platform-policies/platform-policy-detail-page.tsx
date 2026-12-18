@@ -28,6 +28,10 @@ import {
   Alert,
   AlertActionLink,
   Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
   Content,
   DescriptionList,
   DescriptionListDescription,
@@ -210,9 +214,9 @@ const conditionPresentation: Readonly<
 };
 
 /**
- * One labeled section of the Overview tab: an `h2` heading of the same size as
- * the other tab headings, then its content one medium spacer below it
- * (WEB-PADM-18, patterns/detail-page.md).
+ * One labeled section card of the Overview tab: an `h2` heading of the same
+ * size as the other tab headings in the card header, then its content in the
+ * card body (WEB-PADM-18, patterns/detail-page.md).
  */
 function OverviewSection({
   children,
@@ -223,16 +227,18 @@ function OverviewSection({
 }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId}>
-      <Stack hasGutter>
-        <StackItem>
+    <Card aria-labelledby={headingId} component="section">
+      <CardHeader>
+        <CardTitle>
           <Title headingLevel="h2" id={headingId} size="xl">
             {title}
           </Title>
-        </StackItem>
-        {children}
-      </Stack>
-    </section>
+        </CardTitle>
+      </CardHeader>
+      <CardBody>
+        <Stack hasGutter>{children}</Stack>
+      </CardBody>
+    </Card>
   );
 }
 
@@ -248,10 +254,9 @@ function OverviewTab({
   const rollout = rolloutSummary(policy);
   const unrecognized = additionalRules(policy.rendered);
   const hasResourceRules = policyRuleResources(policy.rendered).length > 0;
-  // Two top-aligned columns of labeled sections that stack below `lg`, main
-  // column first. Main-column sections are one description list row gap
-  // (`--pf-t--global--spacer--lg`) apart, the same space as between the
-  // summary groups (WEB-PADM-18).
+  // Two top-aligned columns of section cards that stack below `lg`, main
+  // column first. Main-column cards are one default gutter apart, the same
+  // space as between the columns; each card keeps its own height (WEB-PADM-18).
   return (
     <Grid hasGutter>
       <GridItem lg={7}>
@@ -259,7 +264,7 @@ function OverviewTab({
           alignItems={{ default: "alignItemsStretch" }}
           direction={{ default: "column" }}
           flexWrap={{ default: "nowrap" }}
-          gap={{ default: "gapLg" }}
+          gap={{ default: "gapMd" }}
         >
           <FlexItem>
             <OverviewSection title={intl.formatMessage(messages.rulesTitle)}>
