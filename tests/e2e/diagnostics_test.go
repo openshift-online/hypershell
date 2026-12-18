@@ -196,6 +196,20 @@ func TestWriteAllPodsIncludesReadinessAndFailureState(t *testing.T) {
 	}
 }
 
+func TestPodDescriptionIncludesPreviousTermination(t *testing.T) {
+	pod := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+		Name: "controller", RestartCount: 1,
+		LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+			ExitCode: 137, Reason: "OOMKilled",
+		}},
+	}}}}
+	var out strings.Builder
+	writePodDescription(&out, pod)
+	if !strings.Contains(out.String(), `previous termination reason="OOMKilled" exit=137`) {
+		t.Fatalf("pod description omitted previous termination: %s", out.String())
+	}
+}
+
 func TestDiagnosticPathComponentIsFilesystemSafe(t *testing.T) {
 	if got := diagnosticPathComponent("123/ibm:us-south"); got != "123_ibm_us-south" {
 		t.Fatalf("diagnosticPathComponent = %q", got)

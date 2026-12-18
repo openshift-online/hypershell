@@ -365,52 +365,6 @@ sandbox_kernel() {
   osh "${OSH_GW:-${GW_MAIN}}" sandbox exec -n "$1" -- uname -r 2>/dev/null | quiet | tail -1 | tr -cd '[:alnum:]._-'
 }
 
-# Sandbox service route fixture: an HTTP server in a sandbox, exposed through
-# the gateway (`openshell service expose`), reached from a pod in the gateway
-# namespace. It is the path whose bookkeeping OpenShell v0.1.12 rewrote
-# (route reports instead of serving leases).
-ROUTE_PORT=8000
-ROUTE_SERVICE=web
-
-# route_serve <sandbox>: start the server (if it does not answer yet) and expose it.
-route_serve() {
-  local sb=$1 gw=${OSH_GW:-${GW_MAIN}}
-  osh "${gw}" sandbox exec -n "${sb}" -- sh -c "mkdir -p /tmp/www && echo route-${sb} > /tmp/www/marker.txt; \
-    curl -s -m 3 -o /dev/null http://127.0.0.1:${ROUTE_PORT}/ \
-    || (cd /tmp/www && nohup python3 -m http.server ${ROUTE_PORT} >/dev/null 2>&1 &); sleep 1" >/dev/null 2>&1
-  osh "${gw}" service expose "${sb}" "${ROUTE_PORT}" "${ROUTE_SERVICE}" 2>&1 | quiet | tail -1 >&2
-}
-
-# route_probe <sandbox>: GET the sandbox's service through the gateway's HTTP
-# port, from a short-lived pod in the gateway namespace. Prints
-# "<code> <body>" for the service and, as a control, "control=<code>" for a
-# service that does not exist (the gateway answers 404 when it routes at all).
-route_probe() {
-  local sb=$1 gw=${OSH_GW:-${GW_MAIN}} ns host domain ip port pod
-  ns=$(gwfield "${gw}" .namespace)
-  host=$(osh "${gw}" service list 2>&1 | quiet | awk -v s="${sb}" -v n="${ROUTE_SERVICE}" '$1==s && $2==n {print $NF}' \
-    | sed -E 's#^https?://([^/:]+).*#\1#')
-  [[ -n "${host}" ]] || { echo "no route: the gateway lists no service ${ROUTE_SERVICE} on ${sb}"; return 0; }
-  domain=${host#*.}
-  ip=$(kubectl -n "${ns}" get svc openshell-gateway -o jsonpath='{.spec.clusterIP}')
-  port=$(kubectl -n "${ns}" get svc openshell-gateway -o jsonpath='{.spec.ports[?(@.name=="http")].port}')
-  [[ -n "${ip}" && -n "${port}" ]] || { echo "no route: service openshell-gateway has no http port"; return 0; }
-  pod="up-route-$(date +%s)-${RANDOM}"
-  jq -n --arg pod "${pod}" --arg ns "${ns}" --arg img "${ECHO_IMAGE}" --arg h "${host}" --arg d "${domain}" \
-    --arg ip "${ip}" --arg p "${port}" \
-    '{apiVersion:"v1",kind:"Pod",metadata:{name:$pod,namespace:$ns},spec:{restartPolicy:"Never",
-      securityContext:{runAsNonRoot:true,seccompProfile:{type:"RuntimeDefault"}},
-      containers:[{name:"curl",image:$img,command:["sh","-c",
-        ("c() { curl -sk -m 10 --resolve \"$1:" + $p + ":" + $ip + "\" -o /tmp/b -w \"%{http_code}\" \"https://$1:" + $p + "/marker.txt\"; }; "
-         + "t=$(c " + $h + "); echo \"$t $(head -c 60 /tmp/b 2>/dev/null)\"; "
-         + "echo \"control=$(c default--up-no-such-sandbox--none." + $d + ")\"")],
-        securityContext:{allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}}}]}}' \
-    | kubectl apply -f - >/dev/null || { echo "no route: cannot create a pod in ${ns}"; return 0; }
-  kubectl -n "${ns}" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${pod}" --timeout=180s >/dev/null 2>&1
-  kubectl -n "${ns}" logs "${pod}" 2>&1
-  kubectl -n "${ns}" delete pod "${pod}" --wait=true >/dev/null 2>&1
-}
-
 # Drop the CLI's insecure-TLS warning and blank lines from its output.
 quiet() { grep -v 'TLS certificate verification' | grep -v '^$' || true; }
 

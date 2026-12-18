@@ -241,6 +241,10 @@ starts. Only the web console Deployment mounts it, at
 `/etc/hypershell/session-database` (`oidc-integration.spec.md`, SEC-OIDC-13). Both
 steps SHALL be idempotent and SHALL reuse the existing password on a re-run.
 
+The OpenShift development overlay SHALL request 512 MiB of controller memory and
+limit it to 1 GiB. This provides headroom for concurrent gateway provisioning
+in shared CI environments while retaining a memory ceiling.
+
 The OpenShift overlay SHALL derive `GATEWAY_API_HTTP_LISTENER_NAME` from the
 shared Gateway's actual listener (preferring one literally named `grpc` for
 single-hub clusters, otherwise the listener that supplied `GATEWAY_API_BASE_DOMAIN`)
@@ -406,6 +410,12 @@ get-modify-replace of the live Deployment races status updates and fails with
 - WHEN the developer runs `make openshift-up`
 - THEN the command stops with an error that asks for an OpenShift cluster target
 - AND the command does not deploy any resources
+
+#### Scenario: DEV-OCP-02.09 -- Controller memory headroom
+
+- GIVEN an environment deployed from the OpenShift development overlay
+- THEN the controller memory request SHALL be `512Mi` and its limit SHALL be `1Gi`
+- AND the controller SHALL retain the base CPU request and limit
 
 ### Requirement: DEV-OCP-03 -- Standalone Seed Command
 

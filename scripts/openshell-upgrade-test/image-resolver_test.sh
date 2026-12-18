@@ -4,7 +4,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "${tmp}"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-mkdir -p "${tmp}/repo/components/control-plane" "${tmp}/repo/components/api-server/pkg" "${tmp}/repo/.tekton" "${tmp}/bin"
+mkdir -p "${tmp}/repo/components/control-plane" "${tmp}/repo/components/api-server/pkg" "${tmp}/repo/components/api-server/plugins/gateways" "${tmp}/repo/.tekton" "${tmp}/bin"
 git -C "${tmp}/repo" init -q
 git -C "${tmp}/repo" config user.name test
 git -C "${tmp}/repo" config user.email test@example.com
@@ -36,6 +36,20 @@ git -C "${tmp}/repo" add .
 git -C "${tmp}/repo" commit -qm 'api documentation only'
 ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml)
 [[ "${ref}" == "${KONFLUX_REGISTRY}/hypershell-control-plane-main:${pipeline_sha}" ]]
+# A plugin's Go test does not enter the controller binary unless embedded.
+printf 'package gateways\n' > "${tmp}/repo/components/api-server/plugins/gateways/integration_test.go"
+git -C "${tmp}/repo" add .
+git -C "${tmp}/repo" commit -qm 'plugin test only'
+ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml)
+[[ "${ref}" == "${KONFLUX_REGISTRY}/hypershell-control-plane-main:${pipeline_sha}" ]]
+printf '//go:embed integration_test.go\n' > "${tmp}/repo/components/api-server/plugins/gateways/embed.go"
+git -C "${tmp}/repo" add .
+git -C "${tmp}/repo" commit -qm 'embed plugin test'
+if main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml; then
+  echo 'incorrectly accepted an image when plugin files may be embedded' >&2
+  exit 1
+fi
+git -C "${tmp}/repo" reset -q --hard HEAD~1
 # In contrast, copied API code is a real image input and cannot be crossed.
 printf 'changed API source\n' > "${tmp}/repo/components/api-server/pkg/app"
 git -C "${tmp}/repo" add .

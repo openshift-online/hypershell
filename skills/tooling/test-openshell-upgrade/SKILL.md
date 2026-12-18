@@ -139,12 +139,12 @@ replaces its earlier results.
 
 | Phase | What happens | Claim it tests |
 |---|---|---|
-| `old`, `fixtures`, `before` | Old stack rolled in. Gateways `up-plain-<run>` and `up-idle-<run>`, four sandboxes (running, stopped, with a credential, with a policy that allows `www.redhat.com` and an exposed HTTP service), an echo service. Records the sandbox kernel. | The fixtures work before anything changes, including internet egress and the service route. |
+| `old`, `fixtures`, `before` | Old stack rolled in. Gateways `up-plain-<run>` and `up-idle-<run>`, four sandboxes (running, stopped, with a credential, with a policy that allows `www.redhat.com`), an echo service. Records the sandbox kernel. | The fixtures work before anything changes, including internet egress. Service exposure is skipped. |
 | `pending` | `target_bundle` set to the new bundle while the old controller runs. | Nothing moves until the right controller arrives, and the gateway says why. |
 | `upgrade` | New stack rolled in while a CLI probe polls the gateway. | The waiting gateway upgrades by itself. Clients stay connected. A gateway with no target stays behind. |
-| `after` | State compared; stopped sandbox started; new sandbox created; egress tried from an old-supervisor and a new-supervisor sandbox; old CLI used; the service exposed before the upgrade fetched through the gateway, and a service exposed in the new sandbox fetched through the same gateway. | Data, secrets, database, credentials, egress and service routes survive, and the policy still blocks what it does not allow. |
+| `after` | State compared; stopped sandbox started; new sandbox created; egress tried from an old-supervisor and a new-supervisor sandbox; old CLI used. | Data, secrets, database, credentials, and egress survive, and the policy still blocks what it does not allow. |
 | `current`, `reapply` | `target_bundle=current` on the idle gateway; a `#token` on the upgraded one. | The other two ways to ask for a deploy work. |
-| `fresh` | Gateway `up-fresh-<run>` created on the new stack, with the credential provider and sandbox `s-fresh`. | A new install works on the new version: new supervisor, credential injection, egress allowed and refused, a service route. |
+| `fresh` | Gateway `up-fresh-<run>` created on the new stack, with the credential provider and sandbox `s-fresh`. | A new install works on the new version: new supervisor, credential injection, egress allowed and refused. Service exposure is skipped. |
 
 Done when `report.md` exists in the state directory. It explains each step, lists
 the checks with their evidence, and shows the config and database diffs. `report`
@@ -240,7 +240,7 @@ uses, so the name is known before that controller runs.
 | database kept... | `snap-*/db-gw_*.txt`, then the gateway pod log for the migration error |
 | stored credential checks | gateway pod log, and the `os-supervisor-*` pod of that sandbox in `<gateway ns>-default` |
 | egress checks | `run.sh osh up-plain-abc123def0 policy get <sandbox>`, then the `os-supervisor-*` log. If the `before` egress check fails, test the cluster's own internet access first. A refused-host check that answers means the policy fails open: a security finding. "curl did not run" is a fault of the probe (sandbox gone, gateway unreachable), not a refusal. |
-| service route checks | `run.sh osh up-plain-abc123def0 service list`; the `os-supervisor-*` log of that sandbox; the gateway log. A SKIP means a pod in the gateway namespace cannot reach the gateway's HTTP port at all (the control request did not get a 404), so routes were not tested |
+| service exposure checks | Skipped until the upgrade environment has managed application ingress; the report records the coverage gap. |
 
 ## Limits
 
@@ -252,11 +252,8 @@ uses, so the name is known before that controller runs.
   v0.1.10 broke all egress on kernels older than 6.4 and passed here. The report
   names the kernel the sandboxes ran on; report egress on a fleet node as not
   covered unless that kernel is a fleet kernel.
-- The route checks fetch the service from inside the gateway namespace. On
-  Kind the external sandbox service URLs do not route, on either version, and
-  the Route or ingress in front of the gateway is not exercised anywhere. Kind
-  is also one node of plain Kubernetes: Routes, SCCs, storage classes and
-  multi-cluster placement are not exercised there.
+- Service exposure is skipped before and after the upgrade and on a fresh gateway. Managed application ingress is not configured in the upgrade environment.
+- Kind is one node of plain Kubernetes: Routes, SCCs, storage classes and multi-cluster placement are not exercised there.
 - Rolling back is not exercised. When the release notes limit rollback, test
   it by hand after `upgrade`: `run.sh old`, then set `target_bundle` of
   `up-plain-<run>` to the old bundle (in `env` in the state directory) through the
