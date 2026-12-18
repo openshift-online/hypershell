@@ -309,10 +309,38 @@ func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, 
 		}
 	}
 	if len(starting) > 0 {
-		// A partial scale-up check may revoke existing controls but never
-		// introduce a newly trusted backend.
-		merged.Upstreams = intersectStates(merged, previous.state).Upstreams
-		if err := i.verifyStarting(ctx, cfg, starting, ready); err != nil {
+		err := i.verifyStarting(ctx, cfg, starting, ready)
+		switch {
+		case err == nil:
+			// A partial scale-up check may revoke existing controls but never
+			// introduce a newly trusted backend.
+			merged.Upstreams = intersectStates(merged, previous.state).Upstreams
+		case errors.Is(err, errStarterPublished):
+			// Do not serve under a partial observation once the newcomer is
+			// published. Only a complete successful inspection can restore it.
+			i.latest.Store(nil)
+			if !merged.Client || !time.Now().Before(until) {
+				return EnvoyState{}, err
+			}
+			promoted, err := i.completeScaleUp(ctx, cfg, pods.Items)
+			if err != nil {
+				return EnvoyState{}, err
+			}
+			for n, read := range i.inspectReady(ctx, promoted, cfg) {
+				if read.err != nil {
+					return EnvoyState{}, read.err
+				}
+				id := replica(promoted[n])
+				if replicas[id] {
+					return EnvoyState{}, errors.New("duplicate serving application replica")
+				}
+				merged = intersectStates(merged, read.state)
+				replicas[id] = true
+			}
+			ready = append(ready, promoted...)
+			retained = false
+			until = started.Add(inspectionLifetime)
+		default:
 			return EnvoyState{}, err
 		}
 	}
