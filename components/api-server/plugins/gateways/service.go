@@ -344,10 +344,14 @@ func (s *sqlGatewayService) Replace(ctx context.Context, gateway *Gateway) (*Gat
 		current.ServiceDiscoveryEnabled == nil && current.GatewayServiceRouting == nil && current.ServiceExposureGeneration == 0 {
 		ctx = context.WithValue(ctx, initialServicePlacementKey{}, true)
 	}
-	gateway, err = s.gatewayDao.Replace(ctx, gateway)
+	updated, err := s.gatewayDao.Replace(ctx, gateway)
+	if stderrors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, services.HandleGetError("Gateway", "id", gateway.ID, err)
+	}
 	if err != nil {
 		return nil, services.HandleUpdateError("Gateway", err)
 	}
+	gateway = updated
 
 	// Reconcile the durable convergence state with this status write in the same
 	// transaction, under the advisory lock held above: record transition
