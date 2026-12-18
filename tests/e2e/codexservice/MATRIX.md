@@ -106,9 +106,11 @@ unexpected delivery of denied traffic. It deliberately tries to overwrite
 the gateway's reserved cookie, set a sibling-domain cookie and return two
 safe cookies. The client requires exactly the safe pair. It checks both
 grant directions, a port change and deletion followed by recreation
-with active WebSockets. Changing only `--authorization-mode` from `strip`
-to `bearer-passthrough` must also close the old socket, change the version
-and restore SSO until a fresh public grant is explicitly confirmed. Every mode change compares gateway and supervisor pod
+with active WebSockets. Changing only `--authorization-mode` between `strip`
+and `bearer-passthrough` in both directions must also close the old socket, change the version
+and restore SSO until a fresh public grant is explicitly confirmed. The revocation
+window starts when the change command returns. Every mode change compares
+gateway and supervisor pod
 and container identities, restart counters, the sandbox process nonce, the
 OpenShell declaration and the reported service version.
 
