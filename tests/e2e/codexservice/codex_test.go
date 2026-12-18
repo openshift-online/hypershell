@@ -127,6 +127,7 @@ func launch(t *testing.T, s target, token string) evidence {
 	t.Cleanup(cancel)
 	argv := []string{"python3", "-I", "-c", script, strconv.Itoa(s.port)}
 	if s.host != "" {
+		argv = append(argv, "managed")
 		argv = append([]string{"openshell", "sandbox", "exec", "-g", s.gateway, "--workspace", s.workspace, "--no-login-shell", "--timeout", "70", "-n", s.sandbox, "--"}, argv...)
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)

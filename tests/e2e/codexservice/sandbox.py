@@ -43,14 +43,16 @@ def run():
         check.bind(("127.0.0.1", port))
         port = check.getsockname()[1]
 
-    with tempfile.TemporaryDirectory() as home:
+    managed = sys.argv[2:] == ["managed"]
+    binary = "/sandbox/codex" if managed else "codex"
+    with tempfile.TemporaryDirectory(dir="/sandbox" if managed else None) as home:
         app = subprocess.Popen(
             [
-                "codex", "app-server", "--listen", f"ws://127.0.0.1:{port}",
+                binary, "app-server", "--listen", f"ws://127.0.0.1:{port}",
                 "--ws-auth", "capability-token", "--ws-token-sha256", digest,
             ],
             cwd=home,
-            env={"PATH": os.environ["PATH"], "HOME": home, "CODEX_HOME": home},
+            env={"PATH": os.environ["PATH"], "HOME": home, "CODEX_HOME": home, "SQLITE_TMPDIR": home},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -75,11 +77,11 @@ def run():
         finally:
             signal.alarm(0)
             if app.poll() is None:
-                os.killpg(app.pid, signal.SIGTERM)
+                app.terminate()
                 try:
                     app.wait(timeout=2)
                 except subprocess.TimeoutExpired:
-                    os.killpg(app.pid, signal.SIGKILL)
+                    app.kill()
                     app.wait()
 
 

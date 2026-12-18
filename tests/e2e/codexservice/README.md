@@ -17,8 +17,9 @@ This checks the workload only. Run the managed test to qualify ingress.
 
 ## Qualify a managed service
 
-Use a dedicated, disposable managed sandbox with Python 3 and Codex CLI on
-its non-login PATH. The existing OpenShell registration must use the managed
+Use a dedicated, disposable managed sandbox with Python 3 on its non-login PATH
+and the standalone Codex executable at `/sandbox/codex`. The test uses a
+private directory under `/sandbox` for Codex and its SQLite temporary files. The existing OpenShell registration must use the managed
 HTTPS gateway address on hyp0, hyp0-spoke0, hyp0-spoke1 or hyp0-spoke2.
 Use current short-lived logins for OpenShell and hsctl.
 Do not use an endpoint override, insecure TLS, or debug logging.
