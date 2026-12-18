@@ -300,22 +300,16 @@ def shadow_checks(log, replicas, workspaces):
         )
         event = vals.get("event")
         require(
-            event
-            not in {
-                "envoy_shadow_error",
-                "envoy_shadow_mismatch",
-                "listener_shadow_error",
-                "listener_shadow_invalid",
-                "listener_shadow_mismatch",
-            },
+            event in {"envoy_shadow_match", "listener_shadow_match"},
             "shadow evidence failed or differed",
         )
-        if (
-            event == "envoy_shadow_match"
-            and str(vals.get("client")).lower() == "true"
-            and int(vals["routes"])
-            and int(vals["upstreams"]) >= 2
-        ):
+        if event == "envoy_shadow_match":
+            require(
+                str(vals.get("client")).lower() == "true"
+                and int(vals["routes"]) > 0
+                and int(vals["upstreams"]) >= 2,
+                "shadow comparison lacks positive enforcement evidence",
+            )
             seen.add(vals["replica"])
         if event == "listener_shadow_match":
             checked.add((vals["gateway"], vals["pod"]))
