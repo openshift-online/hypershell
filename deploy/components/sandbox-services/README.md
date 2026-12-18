@@ -378,3 +378,41 @@ Stop expansion if sustained CPU or memory exceeds requests for five minutes,
 or if errors, throttling, eviction or unexpected denials occur. Measure an
 authenticated workload and long-lived sockets at the intended concurrency
 before increasing that cap. See the IBM 107 investigation for sampled costs.
+
+## Verification from the application Gateway
+
+Follow [the qualification procedure](verifier-qualification.md) and the
+GitOps apps-verifier runbook. Treat the pod-stream grants described above
+as transitional during the staged migration. The final mode retains the
+EndpointSlice controls and removes both port-forward grants.
+
+The application Gateway has one verifier per Envoy replica. It uses the
+controller image with the apps-verifier command. Application traffic never
+enters this process. Port 9444 is private to authorized controllers. The
+only Envoy requests are fixed loopback reads of the four required resources.
+A separate read-only apps-inventory process on port 9445 authenticates
+the requesting replica, confirms live pod identities, source addresses,
+namespace labels, sandbox ownership and the existing narrow network policy.
+It derives the listener address from pod status. The verifier cannot call
+the Kubernetes API. Both processes require separate cert-manager identities,
+and the supervisor keeps its own per-gateway root.
+
+The controller reads HYPERSHELL_APPS_VERIFIER_MODE. Absence selects the
+existing transport during migration. In shadow, compare each replica and
+each listener while leaving the original evidence authoritative. Investigate
+any verifier_reload_error, envoy_shadow_error, listener_shadow_error,
+listener_shadow_invalid or mismatch before continuing. A successful reload
+logs the public certificate serial. In enforce, rejected evidence denies
+access and there is no fallback. Before removing old permissions, verify no
+old controller pods remain. After removal, rollback requires a compatible
+verifier and controller pair. Do not restore the port-forward permissions as
+an automatic recovery action.
+
+The two TLS hops use fresh connections with a five-second limit. Every
+request carries a fresh challenge. Both ends require TLS 1.3 and reject
+any negotiated group other than X25519MLKEM768. For planned issuer changes,
+mount the new public CA alongside the current CA in overlap.pem before
+renewing either peer. Wait for every projected volume to update and for
+successful authenticated observations after the 30-second reload window.
+Remove old trust only after all peers have switched. Never publish private
+keys, raw configuration or bearer tokens as evidence.
