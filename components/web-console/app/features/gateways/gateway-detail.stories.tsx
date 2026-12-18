@@ -254,6 +254,76 @@ function withReleaseBot(
   };
 }
 
+type MembershipStatus = GatewayAccessDefaultWorkspace["status"];
+
+// How long a listed membership stays `pending` before the list reports the
+// story's state. The tab's 3-second refresh reads it pending first, which is
+// the baseline, and then observes the change (WEB-ACC-05, WEB-GLIS-18).
+const listedMembershipPendingMilliseconds = 4_000;
+
+/** The listed state: `pending` until the pending time ends, then `status`. */
+function listedMembership(
+  status: GatewayAccessDefaultWorkspace["status"],
+): () => GatewayAccessDefaultWorkspace {
+  const settlesAt = Date.now() + listedMembershipPendingMilliseconds;
+  return () =>
+    Date.now() < settlesAt
+      ? defaultWorkspaceStates.pending
+      : defaultWorkspaceStates[status];
+}
+
+/**
+ * Operations where the access list already shows Dana with the user role,
+ * `pending` first and then `status` (WEB-ACC-05 inline spinner and toasts).
+ */
+function withDanaListed(
+  operations: GatewayOperations,
+  status: GatewayAccessDefaultWorkspace["status"],
+): GatewayOperations {
+  const membership = listedMembership(status);
+  return {
+    ...operations,
+    listGatewayAccess: async (gatewayId, request, signal) => {
+      const page = await operations.listGatewayAccess(
+        gatewayId,
+        request,
+        signal,
+      );
+      if (request.type === "service_account") {
+        return page;
+      }
+      const items = [danaGrant(membership()), ...page.items];
+      return { ...page, items, total: items.length };
+    },
+  };
+}
+
+/**
+ * Operations where the service account list already shows release-bot,
+ * `pending` first and then `status` (WEB-GLIS-18 inline spinner and toasts).
+ */
+function withReleaseBotListed(
+  operations: GatewayOperations,
+  status: GatewayAccessDefaultWorkspace["status"],
+): GatewayOperations {
+  const membership = listedMembership(status);
+  return {
+    ...operations,
+    listOpenShellGatewayServiceAccounts: async (gatewayId, request, signal) => {
+      const page = await operations.listOpenShellGatewayServiceAccounts(
+        gatewayId,
+        request,
+        signal,
+      );
+      return {
+        ...page,
+        items: [{ ...releaseBot, defaultWorkspace: membership() }],
+        total: 1,
+      };
+    },
+  };
+}
+
 const ownedServiceAccounts = [
   {
     clientId: "hs-psa-Rp1Lx8",
@@ -714,6 +784,8 @@ function GatewayDetailProductionPreview({
   defaultWorkspace,
   globalMode = "audit",
   initialPolicyName,
+  listedDefaultWorkspace,
+  listedServiceAccountDefaultWorkspace,
   repositoryLinks,
   serviceAccountDefaultWorkspace,
 }: {
@@ -731,6 +803,16 @@ function GatewayDetailProductionPreview({
   defaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
   globalMode?: PolicyMode;
   initialPolicyName?: string;
+  /**
+   * The state that the access list reports for the listed user Dana after it
+   * reported `pending` first.
+   */
+  listedDefaultWorkspace?: MembershipStatus;
+  /**
+   * The state that the service account list reports for the listed account
+   * release-bot after it reported `pending` first.
+   */
+  listedServiceAccountDefaultWorkspace?: MembershipStatus;
   /** What the read of the `Repository` of a managed trust answers. */
   repositoryLinks?: RepositoryLinkStoryState;
   /**
@@ -760,17 +842,27 @@ function GatewayDetailProductionPreview({
       ),
       repositoryLinks,
     );
+    const listed =
+      listedDefaultWorkspace === undefined
+        ? base
+        : withDanaListed(base, listedDefaultWorkspace);
     const granted =
       defaultWorkspace === undefined
-        ? base
-        : withDanaGrant(base, defaultWorkspace);
+        ? listed
+        : withDanaGrant(listed, defaultWorkspace);
+    const accounts =
+      listedServiceAccountDefaultWorkspace === undefined
+        ? granted
+        : withReleaseBotListed(granted, listedServiceAccountDefaultWorkspace);
     return serviceAccountDefaultWorkspace === undefined
-      ? granted
-      : withReleaseBot(granted, serviceAccountDefaultWorkspace);
+      ? accounts
+      : withReleaseBot(accounts, serviceAccountDefaultWorkspace);
   }, [
     ciTrusts,
     defaultWorkspace,
     globalMode,
+    listedDefaultWorkspace,
+    listedServiceAccountDefaultWorkspace,
     repositoryLinks,
     serviceAccountDefaultWorkspace,
   ]);
@@ -1211,6 +1303,110 @@ export const ServiceAccountDefaultWorkspaceFailed: Story = {
     await expect(
       await setup.findByText(/could not add it to the default workspace yet/u),
     ).toBeVisible();
+  },
+};
+
+// The time a play waits for the 3-second refresh to observe a listed
+// membership change (WEB-ACC-05, WEB-GLIS-18).
+const membershipToastWait = { timeout: 10_000 };
+
+/**
+ * The toast with `title`, which PatternFly portals to the body, so the play
+ * can check its variant class.
+ */
+async function membershipToast({ canvasElement }: PlayContext, title: string) {
+  const body = within(canvasElement.ownerDocument.body);
+  const toastTitle = await body.findByText(title, {}, membershipToastWait);
+  const toast = toastTitle.closest(".pf-m-toast .pf-v6-c-alert");
+  if (!toast) {
+    throw new Error(`Toast ${title} was not found`);
+  }
+  return toast;
+}
+
+export const UserAccessDefaultWorkspacePendingRow: Story = {
+  args: { activeTab: "user-access", listedDefaultWorkspace: "pending" },
+  name: "User access default workspace pending row",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("progressbar", {
+        name: "Adding Dana Scully to the default workspace",
+      }),
+    ).toBeVisible();
+  },
+};
+
+export const UserAccessDefaultWorkspaceAddedToast: Story = {
+  args: { activeTab: "user-access", listedDefaultWorkspace: "ready" },
+  name: "User access default workspace added toast",
+  play: async (context) => {
+    const toast = await membershipToast(
+      context,
+      "Dana Scully added to the default workspace",
+    );
+    await expect(toast.className).toContain("pf-m-success");
+  },
+};
+
+export const UserAccessDefaultWorkspaceFailedToast: Story = {
+  args: { activeTab: "user-access", listedDefaultWorkspace: "failed" },
+  name: "User access default workspace failed toast",
+  play: async (context) => {
+    const toast = await membershipToast(
+      context,
+      "HyperShell couldn't add Dana Scully to the default workspace",
+    );
+    await expect(toast.className).toContain("pf-m-danger");
+    await expect(toast.textContent).toContain(
+      "HyperShell retries automatically.",
+    );
+  },
+};
+
+export const ServiceAccountDefaultWorkspacePendingRow: Story = {
+  args: {
+    activeTab: "service-accounts",
+    listedServiceAccountDefaultWorkspace: "pending",
+  },
+  name: "Service account default workspace pending row",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("progressbar", {
+        name: "Adding release-bot to the default workspace",
+      }),
+    ).toBeVisible();
+  },
+};
+
+export const ServiceAccountDefaultWorkspaceAddedToast: Story = {
+  args: {
+    activeTab: "service-accounts",
+    listedServiceAccountDefaultWorkspace: "ready",
+  },
+  name: "Service account default workspace added toast",
+  play: async (context) => {
+    const toast = await membershipToast(
+      context,
+      "release-bot added to the default workspace",
+    );
+    await expect(toast.className).toContain("pf-m-success");
+  },
+};
+
+export const ServiceAccountDefaultWorkspaceFailedToast: Story = {
+  args: {
+    activeTab: "service-accounts",
+    listedServiceAccountDefaultWorkspace: "failed",
+  },
+  name: "Service account default workspace failed toast",
+  play: async (context) => {
+    const toast = await membershipToast(
+      context,
+      "HyperShell couldn't add release-bot to the default workspace",
+    );
+    await expect(toast.className).toContain("pf-m-danger");
   },
 };
 
