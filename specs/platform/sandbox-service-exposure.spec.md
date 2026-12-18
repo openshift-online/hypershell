@@ -1833,6 +1833,27 @@ manage services on the gateway. The API SHALL compute the counts for one
 authorized list page in one batch. The count SHALL agree with the gateway's
 service collection, access policy and route expiry.
 
+The gateway list, `GET /gateways`, SHALL accept the `orderBy` terms
+`exposed_service_count asc` and `exposed_service_count desc`. For such a
+request the API SHALL order the complete gateway collection that the caller's
+visibility, `search` and `mine` filter select, numerically by the count that
+the representation carries for that caller. It SHALL apply the order before
+pagination, so `total` and every page belong to one ordered result. A gateway
+whose count is omitted for the caller, for any of the reasons above, SHALL come
+after every gateway with a count, in both directions. The order therefore
+treats a count hidden by authorization exactly like an unknown count and
+reveals nothing about it (SEC-RBAC-40, and the omitted-field order of
+STD-API-02). Gateways with equal counts, and the gateways without a count,
+SHALL be ordered by gateway ID ascending, in both directions, the stable
+gateway order of WEB-API-01. The API SHALL compute the order in the data store,
+in the list query and with the same conditions as the count. It SHALL NOT load
+the services of every gateway into memory or run a query for each gateway
+(STD-API-03). The order and the counts on the returned page SHALL come from one
+evaluation at request time, so each page is in the order of the counts it
+shows. The API SHALL reject an `exposed_service_count` term with any other
+direction with `400` naming `orderBy`. Sorting SHALL NOT change which counts a
+caller receives or what a count means.
+
 Every rejected change SHALL carry a stable reason code and a message that says
 why it was blocked and how to recover. The console and CLI SHALL show both.
 
@@ -1866,6 +1887,30 @@ console SHALL change together.
 - WHEN the caller requests `GET /api/hypershell/v1/gateways/{id}/services?search=sandbox = 'alpha' and name ilike 'a%'`
 - THEN the response SHALL contain only the matching services and `total` SHALL count only them
 - AND a request with `orderBy=secret asc`, `size=101` or a `search` on an undeclared field SHALL be rejected with `400` whose message names the parameter
+
+#### Scenario: OSG-SVCX-16.05 -- Gateway list sorted by exposed service count
+
+- GIVEN a caller who manages gateways `team-a`, `team-b`, `team-c` and `team-d`, and also manages gateway `other`, which the search does not match
+- AND `team-a` has 10 live services, `team-b` has exposure `disabled`, `team-c` has 2 live services, and the inventory of `team-d` is stale
+- WHEN the caller requests `GET /api/hypershell/v1/gateways?search=name ilike 'team%'&orderBy=exposed_service_count asc`
+- THEN the items SHALL be `team-b`, `team-c`, `team-a`, `team-d`, with `exposed_service_count` 0, 2 and 10 and no count for `team-d`
+- AND `total` SHALL be 4
+- WHEN the caller requests the same list with `orderBy=exposed_service_count desc`
+- THEN the items SHALL be `team-a`, `team-c`, `team-b`, `team-d`
+
+#### Scenario: OSG-SVCX-16.06 -- Equal counts keep one order across pages
+
+- GIVEN 25 gateways that the caller manages, each with 3 live services
+- WHEN the caller requests pages 1 and 2 with `size=20` and `orderBy=exposed_service_count desc`
+- THEN page 1 SHALL contain the first 20 gateways by gateway ID ascending and page 2 the remaining 5
+- AND `total` SHALL be 25 on both pages
+- AND the API SHALL NOT read a service collection for each gateway to compute the order
+
+#### Scenario: OSG-SVCX-16.07 -- Rejected exposed service count order
+
+- GIVEN any caller who can list gateways
+- WHEN the caller requests `GET /api/hypershell/v1/gateways?orderBy=exposed_service_count sideways`
+- THEN the API SHALL respond `400` with a message that names `orderBy`
 
 ### Requirement: OSG-SVCX-17 -- Restart a Sandbox Whose Supervisor Lacks the Listener
 

@@ -16,6 +16,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
 	pkgrbac "github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/watchheartbeat"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/sandboxEvents"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
@@ -702,6 +703,14 @@ func (h *gatewayGRPCHandler) WatchGateways(req *pb.WatchGatewaysRequest, stream 
 	clusterFilter := req.GetClusterId()
 
 	ctx := stream.Context()
+	// Send heartbeats on an opted-in stream (CTRL-WHB-02, CTRL-WHB-03). Every
+	// frame sent on stream restarts the heartbeat timer.
+	hb := watchheartbeat.Wrap(stream, func() *pb.WatchGatewaysResponse {
+		return &pb.WatchGatewaysResponse{Type: pb.EventType_EVENT_TYPE_HEARTBEAT}
+	})
+	defer hb.Stop()
+	stream = hb
+
 	sub, err := broker.Subscribe(ctx)
 	if err != nil {
 		return status.Errorf(codes.Unavailable, "failed to subscribe: %v", err)
@@ -719,6 +728,12 @@ func (h *gatewayGRPCHandler) WatchGateways(req *pb.WatchGatewaysRequest, stream 
 
 	for {
 		select {
+		case <-hb.C():
+			// A heartbeat does no database, broker, or scope work (CTRL-WHB-04).
+			if err := hb.SendHeartbeat(); err != nil {
+				slog.DebugContext(ctx, "WatchGateways heartbeat send failed", "subscriber_id", sub.ID, "error", err)
+				return err
+			}
 		case <-ctx.Done():
 			slog.DebugContext(ctx, "WatchGateways subscriber disconnected", "subscriber_id", sub.ID)
 			return nil

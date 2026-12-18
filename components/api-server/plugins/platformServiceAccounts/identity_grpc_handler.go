@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/watchheartbeat"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
@@ -69,6 +70,14 @@ func (h *identityGRPCHandler) WatchImportedPlatformServiceAccounts(_ *pb.WatchIm
 	}
 
 	ctx := stream.Context()
+	// Send heartbeats on an opted-in stream (CTRL-WHB-02, CTRL-WHB-03). Every
+	// frame sent on stream restarts the heartbeat timer.
+	hb := watchheartbeat.Wrap(stream, func() *pb.WatchImportedPlatformServiceAccountsResponse {
+		return &pb.WatchImportedPlatformServiceAccountsResponse{Type: pb.EventType_EVENT_TYPE_HEARTBEAT}
+	})
+	defer hb.Stop()
+	stream = hb
+
 	sub, err := broker.Subscribe(ctx)
 	if err != nil {
 		return status.Errorf(codes.Unavailable, "failed to subscribe: %v", err)
@@ -83,6 +92,12 @@ func (h *identityGRPCHandler) WatchImportedPlatformServiceAccounts(_ *pb.WatchIm
 
 	for {
 		select {
+		case <-hb.C():
+			// A heartbeat does no database, broker, or scope work (CTRL-WHB-04).
+			if err := hb.SendHeartbeat(); err != nil {
+				slog.DebugContext(ctx, "WatchImportedPlatformServiceAccounts heartbeat send failed", "subscriber_id", sub.ID, "error", err)
+				return err
+			}
 		case <-ctx.Done():
 			slog.DebugContext(ctx, "WatchImportedPlatformServiceAccounts subscriber disconnected", "subscriber_id", sub.ID)
 			return nil
