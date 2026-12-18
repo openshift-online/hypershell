@@ -15,6 +15,7 @@ import {
   type RunbookGatewayStepViewProps,
 } from "./runbook-gateway-step";
 import { RunbookPageSurface } from "./runbook-page";
+import { ServiceAuthenticationSurface } from "./service-authentication-page";
 
 /*
  * Production docs page states (WEB-UDOC-13). No approved mockup exists yet, so
@@ -363,4 +364,24 @@ export const RefusalSessionError = shellStory(
   refusalPath,
   "session-error",
   refusalPage,
+);
+
+/*
+ * The sandbox service authentication article is static: it renders the same
+ * content for every reader and sends no API request, so it has no error state
+ * of its own (WEB-UDOC-14).
+ */
+const serviceAuthPath = "/docs/services/authentication";
+const serviceAuthPage = () => <ServiceAuthenticationSurface />;
+
+export const ServiceAuthSignedOut = shellStory(
+  serviceAuthPath,
+  "signed-out",
+  serviceAuthPage,
+);
+
+export const ServiceAuthSignedIn = shellStory(
+  serviceAuthPath,
+  "signed-in",
+  serviceAuthPage,
 );

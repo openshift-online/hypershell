@@ -22,7 +22,13 @@ func header(k, v string) *core.HeaderValueOption {
 }
 
 func deny(code tp.StatusCode, h ...*core.HeaderValueOption) *auth.CheckResponse {
-	return &auth.CheckResponse{Status: &status.Status{Code: int32(codes.Unauthenticated)}, HttpResponse: &auth.CheckResponse_DeniedResponse{DeniedResponse: &auth.DeniedHttpResponse{Status: &tp.HttpStatus{Code: code}, Headers: h}}}
+	// Envoy sends the local response to ext_proc even though it never
+	// processed request headers. Mark the denial without granting access.
+	return &auth.CheckResponse{
+		Status:          &status.Status{Code: int32(codes.Unauthenticated)},
+		HttpResponse:    &auth.CheckResponse_DeniedResponse{DeniedResponse: &auth.DeniedHttpResponse{Status: &tp.HttpStatus{Code: code}, Headers: h}},
+		DynamicMetadata: &structpb.Struct{Fields: map[string]*structpb.Value{"denied": structpb.NewBoolValue(true)}},
+	}
 }
 
 type identity struct {
@@ -41,9 +47,11 @@ func (i identity) brokered() bool {
 	return i.Broker == "hub" && strings.TrimSpace(i.DirectoryID) != ""
 }
 
-func (c *controller) authenticate(ctx context.Context, r route, headers map[string]string) (identity, bool) {
+// authenticate checks a HyperShell SSO request. token is the caller's one
+// Authorization value, and cookies holds only the reserved platform cookies:
+// the OAuth2 Proxy never receives application cookies or credentials.
+func (c *controller) authenticate(ctx context.Context, r route, token, cookies string) (identity, bool) {
 	var i identity
-	token := headers["authorization"]
 	browser := token == ""
 	if browser {
 		base := "http://127.0.0.1:"
@@ -58,7 +66,9 @@ func (c *controller) authenticate(ctx context.Context, r route, headers map[stri
 			return i, false
 		}
 		req.Host = r.Host
-		req.Header.Set("Cookie", headers["cookie"])
+		if cookies != "" {
+			req.Header.Set("Cookie", cookies)
+		}
 		req.Header.Set("X-Forwarded-Proto", "https")
 		resp, err := client.Do(req)
 		if err != nil {
@@ -91,13 +101,35 @@ func (c *controller) authenticate(ctx context.Context, r route, headers map[stri
 }
 
 // Only successful authorization emits request-local metadata for the
-// independent Gateway RBAC check. A client header cannot provide it.
-func permit(r route, public bool, ok *auth.OkHttpResponse) *auth.CheckResponse {
-	return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: ok}, DynamicMetadata: &structpb.Struct{Fields: map[string]*structpb.Value{"authorized": structpb.NewStringValue("yes"), "host": structpb.NewStringValue(r.Host), "decision": structpb.NewStringValue(streamDecision(r, public))}}}
+// independent Gateway RBAC check. A client header cannot provide it. The
+// cookie filter tells the stream monitor whether to filter the response
+// Set-Cookie fields of the application (OSG-SVCX-13); only the OAuth2 Proxy
+// routes may set reserved cookies.
+func permit(r route, public bool, cookieFilter bool, ok *auth.OkHttpResponse) *auth.CheckResponse {
+	filter := "application"
+	if !cookieFilter {
+		filter = "platform"
+	}
+	return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: ok}, DynamicMetadata: &structpb.Struct{Fields: map[string]*structpb.Value{"authorized": structpb.NewStringValue("yes"), "host": structpb.NewStringValue(r.Host), "decision": structpb.NewStringValue(streamDecision(r, public)), responseFilterKey: structpb.NewStringValue(filter)}}}
 }
 
-// Check receives only request metadata from Envoy. OAuth endpoints
-// have separate routes. Credentials never reach the supervisor.
+// responseFilterKey names the authorization metadata that selects the
+// response cookie filter of the stream monitor.
+const responseFilterKey = "set_cookie"
+
+// setCookies replaces the forwarded Cookie header with value, or removes it.
+func setCookies(ok *auth.OkHttpResponse, value string) {
+	if value == "" {
+		ok.HeadersToRemove = append(ok.HeadersToRemove, "cookie")
+		return
+	}
+	ok.Headers = append(ok.Headers, header("cookie", value))
+}
+
+// Check receives only request metadata from Envoy. OAuth endpoints have
+// separate routes. Platform credentials never reach the supervisor; in
+// application-managed authentication one well-formed Bearer credential does
+// (OSG-SVCX-13).
 func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.CheckResponse, error) {
 	req := in.GetAttributes().GetRequest().GetHttp()
 	host := strings.TrimSuffix(req.GetHost(), ":443")
@@ -111,37 +143,66 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 	if !ok {
 		return deny(tp.StatusCode_NotFound), nil
 	}
-	h := req.Headers
 	if c.appGateway {
+		// A stale listener can merge duplicate fields and lose the original
+		// bytes. Do not authorize managed traffic until it sends raw headers.
+		if c.managed && (req.GetHeaderMap() == nil || len(req.GetHeaders()) != 0) {
+			return deny(tp.StatusCode_Forbidden), nil
+		}
 		// The application Gateway checks every request on the service
 		// filter chain. The TLS SNI must name the requested host
 		// (OSG-SVCX-08), and the host must have a served route.
 		if !c.isServed(host) || (c.managed && !c.currentSupervisor(ctx, r)) {
 			return deny(tp.StatusCode_NotFound), nil
 		}
-		// The OAuth2 Proxy serves the sign-in and callback paths of the
-		// host; it needs the session cookies but no identity header.
-		if strings.HasPrefix(req.GetPath(), "/oauth2/") {
-			return permit(r, public, &auth.OkHttpResponse{HeadersToRemove: []string{"authorization", "proxy-authorization", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"}}), nil
-		}
 	} else if in.Attributes.ContextExtensions["installation"] != r.Version {
 		return deny(tp.StatusCode_NotFound), nil
 	}
-	if origin := h["origin"]; origin != "" && origin != "https://"+host {
+	// Decide on Authorization before any authentication call or forwarding,
+	// in both modes and on the reserved OAuth paths (OSG-SVCX-13). The
+	// response never echoes the value.
+	authorization := requestFields(req, "authorization")
+	if reason := authorizationRejection(authorization, public); reason != "" {
+		cpotel.ServiceEvent(ctx, "authorization_rejected", 1)
+		return deny(tp.StatusCode_BadRequest, header("cache-control", "no-store")), nil
+	}
+	token := ""
+	if len(authorization) == 1 {
+		token = authorization[0]
+	}
+	appCookies, platformCookies, cookiesOK := splitRequestCookies(requestFields(req, "cookie"))
+	origins := requestFields(req, "origin")
+	if len(origins) > 1 || (len(origins) == 1 && origins[0] != "https://"+host) {
 		return deny(tp.StatusCode_Forbidden), nil
 	}
-	allow := &auth.OkHttpResponse{HeadersToRemove: []string{"authorization", "cookie", "proxy-authorization", "x-forwarded-access-token", "x-auth-request-access-token", "x-forwarded-user", "x-forwarded-email", "x-auth-request-user", "x-auth-request-email", "x-forwarded-groups", "x-forwarded-preferred-username", "x-auth-request-groups", "x-auth-request-preferred-username"}}
-
-	if public {
-		allow.HeadersToRemove = append(allow.HeadersToRemove, "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email")
+	// The OAuth2 Proxy serves the sign-in and callback paths of the host in
+	// both modes. It receives only the reserved cookies and no application
+	// credential or identity header.
+	if c.appGateway && reservedOAuthPath(req.GetPath()) {
+		proxied := &auth.OkHttpResponse{HeadersToRemove: append(removedHeaders(req), "authorization")}
+		setCookies(proxied, platformCookies)
+		return permit(r, public, false, disjoint(proxied)), nil
 	}
+	// Caller identity and proxy credentials are removed in both modes. The
+	// application receives only its own cookies; an ambiguous Cookie header
+	// reaches it as no Cookie header.
+	allow := &auth.OkHttpResponse{HeadersToRemove: removedHeaders(req)}
+	if !cookiesOK {
+		appCookies = ""
+	}
+	setCookies(allow, appCookies)
 	if !public {
-		i, valid := c.authenticate(ctx, r, h)
+		// HyperShell SSO uses Authorization only for platform
+		// authentication and never forwards it. A failed check never
+		// falls back to application-managed rules.
+		allow.HeadersToRemove = append(allow.HeadersToRemove, "authorization")
+		i, valid := c.authenticate(ctx, r, token, platformCookies)
 		if !valid {
-			if h["authorization"] != "" || h["cookie"] != "" {
+			if token != "" || platformCookies != "" {
 				cpotel.ServiceEvent(ctx, "auth_failure", 1)
 			}
-			if strings.HasPrefix(h["content-type"], "application/grpc") || h["authorization"] != "" || req.Method != "GET" || h["upgrade"] != "" {
+			types := requestFields(req, "content-type")
+			if len(types) > 1 || (len(types) == 1 && strings.HasPrefix(types[0], "application/grpc")) || token != "" || req.Method != "GET" || len(requestFields(req, "upgrade")) != 0 {
 				return deny(tp.StatusCode_Unauthorized), nil
 			}
 			rd := "/"
@@ -150,10 +211,10 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 			}
 			return deny(tp.StatusCode_Found, header("location", "/oauth2/start?rd="+url.QueryEscape(rd)), header("cache-control", "no-store")), nil
 		}
+		// Every caller X-HyperShell-* header is removed; add only the
+		// verified identity, which overwrites a caller value.
 		for k, v := range map[string]string{"x-hypershell-user-id": i.UID, "x-hypershell-name": i.Name, "x-hypershell-email": i.Email} {
-			if v == "" || strings.ContainsAny(v, "\r\n\x00") {
-				allow.HeadersToRemove = append(allow.HeadersToRemove, k)
-			} else {
+			if v != "" && !strings.ContainsAny(v, "\r\n\x00") {
 				allow.Headers = append(allow.Headers, header(k, v))
 			}
 		}
@@ -163,7 +224,25 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 	if !live || current.Version != r.Version || current.Generation != r.Generation || stillPublic != public || (c.appGateway && !c.isServed(host)) {
 		return deny(tp.StatusCode_NotFound), nil
 	}
-	return permit(r, public, allow), nil
+	return permit(r, public, true, disjoint(allow)), nil
+}
+
+// disjoint drops from the removal list every header that the response sets.
+// Envoy removes headers after it sets them, so an overlap would remove the
+// verified identity or the filtered Cookie header.
+func disjoint(ok *auth.OkHttpResponse) *auth.OkHttpResponse {
+	set := map[string]bool{}
+	for _, h := range ok.Headers {
+		set[strings.ToLower(h.GetHeader().GetKey())] = true
+	}
+	kept := ok.HeadersToRemove[:0]
+	for _, k := range ok.HeadersToRemove {
+		if !set[k] && !contains(kept, k) {
+			kept = append(kept, k)
+		}
+	}
+	ok.HeadersToRemove = kept
+	return ok
 }
 
 func (c *controller) isServed(host string) bool {
