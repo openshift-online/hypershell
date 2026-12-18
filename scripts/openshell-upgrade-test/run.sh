@@ -382,7 +382,6 @@ EOF
   make_sandbox s-cred --from "${SANDBOX_IMAGE_B}" --provider up-cred
   make_sandbox s-web --from "${SANDBOX_IMAGE_B}"
   allow_egress s-web
-  route_serve s-web
   osh "${GW_MAIN}" sandbox stop s-stop 2>&1 | quiet | tail -1 >&2
   # The "before" snapshot must not catch the stopped sandbox's pods mid-exit.
   local ns
@@ -435,25 +434,13 @@ EOF
   route_check before s-web "sandbox service"
 }
 
-# route_check <phase> <sandbox> <label>: the sandbox's exposed service answers
-# through the gateway. SKIP when the control shows the probe cannot reach the
-# gateway's HTTP port at all (a NetworkPolicy, for example): then the test
-# says nothing about routes.
+# Service exposure needs the managed application-ingress setup, which the
+# ephemeral upgrade environment does not yet provide. Keep the coverage gap in
+# each phase's results until the managed path can be tested.
 route_check() {
-  local phase=$1 sb=$2 label=$3 out first control
-  out=$(route_probe "${sb}")
-  first=$(head -1 <<<"${out}")
-  control=$(sed -n 's/^control=//p' <<<"${out}" | head -1)
-  if [[ "${first}" == "no route: the gateway lists no service"* ]]; then
-    # The record is gone: that is a finding about the gateway, not the probe.
-    check "${phase}" "${label} on ${sb} answers through the gateway" 1 "${first#no route: }"
-  elif [[ "${control}" != 404 ]]; then
-    check "${phase}" "${label} on ${sb} answers through the gateway" skip \
-      "the gateway answered ${control:-nothing} for a service that does not exist (expected 404): ${first}"
-  else
-    check "${phase}" "${label} on ${sb} answers through the gateway" \
-      "$([[ "${first}" == "200 route-${sb}" ]]; echo $?)" "${first}"
-  fi
+  local phase=$1 sb=$2 label=$3
+  check "${phase}" "${label} on ${sb} answers through managed application ingress" skip \
+    "service exposure is not tested: managed application ingress is not configured for this upgrade test"
 }
 
 cmd_pending() {
@@ -614,14 +601,8 @@ cmd_after() {
   egress_checks after s-web "pre-upgrade sandbox"
   allow_egress s-new
   egress_checks after s-new "new sandbox"
-  # The route exposed before the upgrade, served by the old supervisor through
-  # the upgraded gateway, and a route exposed after it on the same gateway.
-  # route_probe calls the gateway Service's http port from inside the gateway
-  # namespace: it covers the gateway's service routing, which an OpenShell bump
-  # can change, but not the Route or Gateway listener in front of it (see Limits).
-  # Verifies: OSG-ROUT-13.05
+  # Record that service continuity is not covered for either sandbox.
   route_check after s-web "pre-upgrade sandbox service"
-  route_serve s-new
   route_check after s-new "post-upgrade sandbox service"
 
   out=$(CLI_TAG="${OLD_TAG}" osh "${GW_MAIN}" sandbox list 2>&1 | quiet)
@@ -727,7 +708,6 @@ cmd_fresh() {
   check fresh "sandbox sees only a placeholder" "$([[ "${out}" == env=placeholder ]]; echo $?)" "${out}"
   allow_egress s-fresh
   egress_checks fresh s-fresh "new sandbox"
-  route_serve s-fresh
   route_check fresh s-fresh "new sandbox service"
 }
 
@@ -753,6 +733,9 @@ render_report() {
 # OpenShell upgrade test: ${OLD_TAG} to ${NEW_TAG}
 
 **Result: ${passed} checks passed, ${failed} failed, ${skipped} skipped.**
+
+**Coverage gap: sandbox service exposure is skipped before and after the upgrade
+and on fresh gateways; managed application ingress is not configured for this test.**
 
 This test answers one question: can gateways that already exist move to the
 new OpenShell version without losing anything?
@@ -786,9 +769,6 @@ before an upgrade:
   egress path: the supervisor's proxy and network rules.
 - A small echo service in the cluster. It returns the Authorization header it
   receives, so the test can see whether the gateway injects the credential.
-- An HTTP server in the egress sandbox, exposed with \`openshell service expose\`.
-  A pod in the gateway namespace fetches it through the gateway's HTTP port.
-  This is the sandbox service route path.
 
 These checks prove the fixtures work before anything changes. A failure here is
 a problem with the test or the cluster, not with the upgrade.
@@ -833,9 +813,7 @@ compares. Then it uses the fixtures the way a user would after an upgrade:
   \`${UPGRADE_TEST_DENIED_HOST}\`, a host outside its policy. A pass on refusal shows
   the policy still decides; it does not fail open.
 - It lists sandboxes with the old CLI version.
-- It fetches the service exposed before the upgrade, which the old supervisor
-  still serves, through the upgraded gateway. Then it exposes a service in the
-  new sandbox and fetches that one through the same gateway.
+- Service exposure checks are skipped; managed application ingress is not configured.
 
 $(checks_table after)
 
@@ -887,8 +865,8 @@ upgrade gets none of that history, so the test also creates gateway
 \`${GW_FRESH}\` on the new stack. On it, it creates the same credential provider
 and one sandbox, \`s-fresh\`, that uses it. The sandbox must run the new
 supervisor, get the credential injected, see only a placeholder, reach
-\`${UPGRADE_TEST_EGRESS_HOST}\` through its policy, be refused \`${UPGRADE_TEST_DENIED_HOST}\`,
-and serve an exposed service through the gateway.
+\`${UPGRADE_TEST_EGRESS_HOST}\` through its policy and be refused \`${UPGRADE_TEST_DENIED_HOST}\`.
+Service exposure is not tested.
 
 A failure here with steps 1 to 6 passing means the new version breaks new
 installs, not upgrades.
@@ -899,9 +877,9 @@ $(checks_table fresh)
 
 - The web console is not swapped.
 - A gateway pinned to an old image cannot be created through the API.
-- Anything listed as SKIP above.
+- Sandbox service exposure before and after the upgrade, including on a fresh gateway, is skipped: managed application ingress is not configured for this upgrade test.
+- Anything else listed as SKIP above.
 $([[ "${UPGRADE_TEST_DRIVER}" == kind ]] && printf '%s\n' \
-  "- On Kind the external sandbox service URLs do not route; the route checks use the in-cluster path only." \
   "- Kind is one node of plain Kubernetes. Routes, storage classes and multi-cluster placement are not exercised.")
 
 ## Evidence
