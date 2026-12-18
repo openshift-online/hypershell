@@ -346,7 +346,7 @@ func (c *controller) readDiscovery(ctx context.Context, g Gateway, send func(*pb
 		if err != nil {
 			return fmt.Errorf("load discovery reader credentials for gateway %s: %w", g.Name, err)
 		}
-		return c.watchWithReader(g.Name, cert, time.Now(), func(cert tls.Certificate, accepted func()) error {
+		return c.watchWithReader(ctx, g.Name, cert, time.Now(), func(cert tls.Certificate, accepted func()) error {
 			return watchRoutes(ctx, g, cert, pool, send, accepted)
 		})
 	}

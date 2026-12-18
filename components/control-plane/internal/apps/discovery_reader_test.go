@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 // A gateway in the grant file form (OSG-SVXT-07) accepts a renewed reader
 // certificate only after the kubelet refreshes its grant mount. Until then
 // discovery uses the previous certificate, which the gateway still accepts.
+// Verifies: OSG-SVXT-07.04
 func TestDiscoveryReaderFallsBackToAcceptedCertificateAfterRenewal(t *testing.T) {
 	issuer := newTestIssuer(t)
 	now := time.Now()
@@ -25,7 +27,7 @@ func TestDiscoveryReaderFallsBackToAcceptedCertificateAfterRenewal(t *testing.T)
 
 	c := &controller{}
 	// The gateway accepts the first certificate.
-	if err := c.watchWithReader("gw", old, now, func(cert tls.Certificate, accepted func()) error {
+	if err := c.watchWithReader(t.Context(), "gw", old, now, func(cert tls.Certificate, accepted func()) error {
 		accepted()
 		return errors.New("stream rotated")
 	}); err == nil || err.Error() != "stream rotated" {
@@ -35,7 +37,7 @@ func TestDiscoveryReaderFallsBackToAcceptedCertificateAfterRenewal(t *testing.T)
 	type call struct{ renewed bool }
 	run := func(c *controller, current tls.Certificate, at time.Time, gateway func(tls.Certificate, func()) error) ([]call, error) {
 		var calls []call
-		err := c.watchWithReader("gw", current, at, func(cert tls.Certificate, accepted func()) error {
+		err := c.watchWithReader(t.Context(), "gw", current, at, func(cert tls.Certificate, accepted func()) error {
 			calls = append(calls, call{renewed: same(cert, renewed)})
 			return gateway(cert, accepted)
 		})
@@ -51,8 +53,8 @@ func TestDiscoveryReaderFallsBackToAcceptedCertificateAfterRenewal(t *testing.T)
 		return errors.New("stream rotated")
 	}
 	calls, err := run(c, renewed, now, lagging)
-	if len(calls) != 2 || !calls[0].renewed || calls[1].renewed || err == nil || err.Error() != "stream rotated" {
-		t.Fatalf("calls = %v, err = %v; want the renewed certificate, then the previous one", calls, err)
+	if len(calls) != 2 || !calls[0].renewed || calls[1].renewed || !errors.Is(err, denied) || !strings.Contains(err.Error(), "previous discovery reader certificate: stream rotated") {
+		t.Fatalf("calls = %v, err = %v; want the renewed certificate, then the previous one, with both errors", calls, err)
 	}
 	if prev, ok := c.readers.previous("gw", renewed, now); !ok || !same(prev, old) {
 		t.Fatal("a fallback stream must not replace the accepted certificate")

@@ -2,8 +2,12 @@ package apps
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -60,6 +64,10 @@ func (r *readerCache) previous(gateway string, current tls.Certificate, now time
 }
 
 // rejectedReader reports whether the gateway refused the reader identity.
+// OpenShell checks the grant after the TLS handshake and answers an
+// ungranted fingerprint with PermissionDenied and an expired certificate with
+// Unauthenticated (crates/openshell-server/src/auth/discovery.rs, grant, at
+// v0.1.12-rhaiv.3).
 func rejectedReader(err error) bool {
 	c := status.Code(err)
 	return c == codes.PermissionDenied || c == codes.Unauthenticated
@@ -67,8 +75,9 @@ func rejectedReader(err error) bool {
 
 // watchWithReader opens discovery with the current reader certificate. When
 // the gateway rejects it before any snapshot arrives, it retries once with
-// the last accepted certificate (see readerCache).
-func (c *controller) watchWithReader(gateway string, current tls.Certificate, now time.Time, watch func(cert tls.Certificate, accepted func()) error) error {
+// the last accepted certificate (see readerCache). The rejection is logged,
+// and returned with the retry's error when the retry fails too.
+func (c *controller) watchWithReader(ctx context.Context, gateway string, current tls.Certificate, now time.Time, watch func(cert tls.Certificate, accepted func()) error) error {
 	delivered := false
 	err := watch(current, func() {
 		delivered = true
@@ -81,5 +90,9 @@ func (c *controller) watchWithReader(gateway string, current tls.Certificate, no
 	if !ok {
 		return err
 	}
-	return watch(prev, func() {})
+	slog.WarnContext(ctx, "Gateway rejected the renewed discovery reader certificate; using the previous one until its grant updates", "gateway", gateway, "error", redactError(err))
+	if retryErr := watch(prev, func() {}); retryErr != nil {
+		return errors.Join(err, fmt.Errorf("previous discovery reader certificate: %w", retryErr))
+	}
+	return nil
 }

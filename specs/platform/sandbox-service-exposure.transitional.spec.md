@@ -79,8 +79,10 @@ removal conditions hold; until then, remove each part on its own.
 > 2. Delete the one-line `OSG-SVXT-07` note in `sandbox-service-exposure.spec.md`
 >    (OSG-SVCX-06).
 > 3. Delete the grant file key, its volume and mount, and the chart-version
->    choice in `components/control-plane/internal/helm/service_exposure.go`, and
->    the `grants.json` writes in `components/control-plane/internal/apps/`.
+>    choice in `components/control-plane/internal/helm/service_exposure.go`,
+>    the `grants.json` writes in `components/control-plane/internal/apps/`, and
+>    the reader fallback in `components/control-plane/internal/apps/discovery_reader.go`
+>    with the `readers` cache it uses.
 > 4. Run `make check`. It fails on every `Verifies:` marker that still names
 >    OSG-SVXT-07. Delete those test cases and the ID from each marker.
 
@@ -672,6 +674,18 @@ OSG-SVCX-03 step 4, and revoking the reader (OSG-SVCX-06) SHALL also replace the
 grant with an empty reader list. OpenShell rereads the file on requests and
 watch refreshes, so the revocation applies without a gateway restart.
 
+The gateway reads the grant file from a mounted Secret, which the kubelet
+refreshes some time after the controller writes the fingerprint of a renewed
+reader certificate. Until then the gateway rejects the renewed certificate
+(`PermissionDenied`) and still accepts the previous one. When the gateway
+rejects the current reader certificate before it sends a snapshot, the
+controller SHALL retry discovery once with the last certificate that the
+gateway accepted, provided that certificate has not expired and the current
+reader Secret exists, and SHALL log the rejection. Without a current reader
+Secret, as after revocation, the controller SHALL NOT use an earlier
+certificate. (Source: reader renewal on grant file gateways, found in code
+review of #1578.)
+
 A full provisioning pass that moves the gateway to a chart at or above
 `0.1.13-rhaiv.1` SHALL render the form of OSG-SVCX-06 and SHALL remove the grant
 file key and its mount in the same Helm upgrade. Withdrawal (OSG-SVCX-05 step 5)
@@ -699,6 +713,15 @@ SHALL remove whichever form is deployed.
 - WHEN the controller evaluates an exposure change
 - THEN `service_exposure_state` SHALL be `unsupported` with a reason that names the chart version
 - AND the controller SHALL apply nothing
+
+#### Scenario: OSG-SVXT-07.04 -- A reader renewal does not disconnect a grant file gateway
+
+- GIVEN an enabled `managed` gateway in the grant file form whose discovery accepted reader certificate A
+- AND cert-manager has renewed the reader to certificate B while the gateway's grant mount still holds the fingerprint of A
+- WHEN the gateway rejects B with `PermissionDenied` before sending a snapshot
+- THEN the controller SHALL continue discovery with A while A has not expired
+- AND it SHALL log the rejection
+- AND once the reader Secret is deleted, the controller SHALL NOT present A
 
 ## Related Specs
 
