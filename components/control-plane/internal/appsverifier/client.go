@@ -19,12 +19,12 @@ func NewClient(installation string) *Client {
 	return &Client{source: &credentials{dir: ClientDir, identity: controllerDNS(installation)}, pod: self(), installation: installation}
 }
 
-func (c *Client) ask(ctx context.Context, ip string, replica Workload, t *Target) (Evidence, error) {
+func (c *Client) ask(ctx context.Context, ip string, replica Workload, t *Target, local bool) (Evidence, error) {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil || !addr.IsGlobalUnicast() || addr.Zone() != "" || replica.UID == "" || replica.ContainerID == "" || c.pod.UID == "" {
 		return Evidence{}, errDenied
 	}
-	q := Request{Installation: c.installation, Controller: c.pod, Replica: replica, Target: t}
+	q := Request{LocalAuthorization: local, Installation: c.installation, Controller: c.pod, Replica: replica, Target: t}
 	return exchange[Request, Evidence](ctx, c.source, net.JoinHostPort(ip, "9444"), verifierDNS, q)
 }
 
@@ -32,7 +32,7 @@ func (c *Client) Inspect(ctx context.Context, ip string, replica Workload, scope
 	if scope.SystemNamespace != c.installation || scope.GatewayNamespace != gatewayNS {
 		return EnvoyEvidence{}, errDenied
 	}
-	e, err := c.ask(ctx, ip, replica, nil)
+	e, err := c.ask(ctx, ip, replica, nil, scope.LocalAuthorization)
 	if err != nil {
 		return EnvoyEvidence{}, err
 	}
@@ -51,7 +51,7 @@ var (
 )
 
 func (c *Client) Probe(ctx context.Context, ip string, replica Workload, t Target, sni string, pool *x509.CertPool) ([]*x509.Certificate, error) {
-	e, err := c.ask(ctx, ip, replica, &t)
+	e, err := c.ask(ctx, ip, replica, &t, false)
 	if err != nil {
 		return nil, err
 	}

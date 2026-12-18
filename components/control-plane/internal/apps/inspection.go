@@ -55,7 +55,7 @@ type activeConfirmer struct {
 }
 
 func envoyScope(cfg Config) appsverifier.EnvoyScope {
-	return appsverifier.EnvoyScope{SystemNamespace: cfg.SystemNamespace, GatewayNamespace: cfg.GatewayNamespace, Domain: cfg.Domain}
+	return appsverifier.EnvoyScope{LocalAuthorization: cfg.LocalAuthorization, SystemNamespace: cfg.SystemNamespace, GatewayNamespace: cfg.GatewayNamespace, Domain: cfg.Domain}
 }
 
 func checkedEnvoy(scope appsverifier.EnvoyScope, e appsverifier.EnvoyEvidence) (EnvoyState, error) {

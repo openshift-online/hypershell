@@ -158,7 +158,7 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		req.Connected = c.connected[g.Name]
 		for _, r := range c.index {
 			if r.Gateway.Name == g.Name && time.Now().Before(r.Until) {
-				req.Services = append(req.Services, &pb.SandboxService{Host: r.Host, Workspace: r.Workspace, Sandbox: r.Sandbox, Name: r.Service, Version: r.Generation, ExpiresUnix: r.Until.Unix(), PublicAccess: c.public[r.Host] == r.Version})
+				req.Services = append(req.Services, &pb.SandboxService{Host: r.Host, Workspace: r.Workspace, Sandbox: r.Sandbox, Name: r.Service, Version: r.Generation, ExpiresUnix: r.Until.Unix(), PublicAccess: c.appliedPublicLocked(r)})
 			}
 		}
 		c.mu.RUnlock()
@@ -261,6 +261,7 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			}
 		} else {
 			delete(c.syncExpiry, g.Name)
+			notify(c.edgeChanged)
 		}
 		if c.enabled[g.Name] != enabled || c.disabled[g.Name] != (err == nil && !enabled && !pending) {
 			c.signalLocked(g.Name)
@@ -282,6 +283,7 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			}
 			delete(c.public, host)
 		}
+		notify(c.edgeChanged)
 		for _, p := range reply.GetServices() {
 			r, ok := c.index[p.Host]
 			if ok && r.Gateway.Name == g.Name && r.Generation == p.Version && p.PublicAccess && time.Now().Before(r.Until) {

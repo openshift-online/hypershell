@@ -96,6 +96,7 @@ func (c *controller) acceptLeases(batch []*pb.ServiceLease, renewed []string, st
 		legacy := status.Code(err) == codes.Unimplemented
 		if !legacy {
 			delete(c.syncExpiry, name)
+			notify(c.edgeChanged)
 		}
 		if err == nil || legacy {
 			ev.lease = nil

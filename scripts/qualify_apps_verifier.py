@@ -103,6 +103,38 @@ def identity(pod):
     return pod["metadata"]["uid"], tuple(sorted(s["containerID"] for s in pod["status"]["containerStatuses"]))
 
 
+def local_filter(spec, installation):
+    patches = spec["configPatches"]
+    clusters = [p["patch"]["value"] for p in patches if p["applyTo"] == "CLUSTER"]
+    name = "hypershell-service-authz." + installation
+    require(len(clusters) == 1, "expected one local authorization cluster")
+    target = clusters[0]
+    endpoints = target["load_assignment"]["endpoints"]
+    require(
+        target["name"] == name
+        and target["type"] == "STATIC"
+        and len(endpoints) == 1
+        and len(endpoints[0]["lb_endpoints"]) == 1,
+        "unexpected authorization destination",
+    )
+    address = endpoints[0]["lb_endpoints"][0]["endpoint"]["address"]["socket_address"]
+    require(
+        address["address"] == "127.0.0.1"
+        and address["port_value"] == 9446
+        and target["transport_socket"]["typed_config"]["sni"]
+        == "apps-verifier.hypershell-apps.svc.cluster.local",
+        "authorization must stay in the Envoy pod",
+    )
+    filters = [p["patch"]["value"] for p in patches if p["applyTo"] == "HTTP_FILTER"]
+    require(
+        [f["name"] for f in filters] == ["envoy.filters.http.ext_authz", "envoy.filters.http.ext_proc"]
+        and all(f["typed_config"]["grpc_service"]["envoy_grpc"]["cluster_name"] == name for f in filters)
+        and filters[0]["typed_config"]["encode_raw_headers"] is True
+        and filters[1]["typed_config"]["processing_mode"]["response_trailer_mode"] == "SEND",
+        "local authorization or stream monitor missing",
+    )
+
+
 def check_pods(cluster, opt):
     gateway = cluster.get("gateway.gateway.networking.k8s.io/" + APPS, APPS)
     require(all(ready(gateway, c) for c in ("Accepted", "Programmed")), "Gateway unavailable")
@@ -152,10 +184,16 @@ def check_pods(cluster, opt):
     for svc in cluster.get("services", APPS)["items"]:
         for port in svc["spec"].get("ports", []):
             require(
-                not {str(port.get(k)) for k in ("port", "targetPort")} & {"9444", "15000"},
+                not {str(port.get(k)) for k in ("port", "targetPort")} & {"9444", "9446", "15000"},
                 "a Service exposes verifier or Envoy admin",
             )
-    mode = {"stage": None, "shadow": "shadow", "enforce": "enforce", "retired": "enforce"}[opt.phase]
+    mode = {
+        "stage": None,
+        "shadow": "shadow",
+        "enforce": "enforce",
+        "retired": "enforce",
+        "local": "enforce",
+    }[opt.phase]
     all_pods = list(pods)
     for ns, name in [(opt.installation, CONTROLLER), (APPS, "apps-inventory")]:
         workload = cluster.get("deployment/" + name, ns)
@@ -186,6 +224,15 @@ def check_pods(cluster, opt):
                     if e["name"] == "HYPERSHELL_APPS_VERIFIER_MODE"
                 ]
                 require(configured == ([] if mode is None else [mode]), "controller mode drift")
+                local = [
+                    e.get("value")
+                    for e in container.get("env", [])
+                    if e["name"] == "HYPERSHELL_APPS_LOCAL_AUTHORIZATION"
+                ]
+                require(local == (["true"] if opt.phase == "local" else []), "local authorization mode drift")
+    if opt.phase == "local":
+        name = "envoyfilter.networking.istio.io/hsapp-client-tls-authz-" + opt.installation
+        local_filter(cluster.get(name, APPS)["spec"], opt.installation)
     return {p["metadata"]["name"] for p in pods}, {identity(p) for p in all_pods}
 
 
@@ -220,7 +267,7 @@ def active_parent(parent, generation):
 
 def permission_checks(cluster, opt):
     ns = opt.installation
-    retired = opt.phase == "retired"
+    retired = opt.phase in ("retired", "local")
     for role, expected in [(PARENT, True), (PROBE, not retired)]:
         require(
             cluster.can(ns, CONTROLLER, ns, "bind", "clusterroles.rbac.authorization.k8s.io/" + role)
@@ -430,7 +477,7 @@ def arguments():
     for name in ("context", "cluster-id", "controller-image", "verifier-image", "protected", "public"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--installation", choices=TARGETS, required=True)
-    parser.add_argument("--phase", choices=("stage", "shadow", "enforce", "retired"), required=True)
+    parser.add_argument("--phase", choices=("stage", "shadow", "enforce", "retired", "local"), required=True)
     parser.add_argument("--supervisor", metavar="NAMESPACE/POD", action="append", required=True)
     parser.add_argument("--seconds", type=int, default=390)
     expectation = parser.add_mutually_exclusive_group()

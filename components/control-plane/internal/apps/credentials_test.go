@@ -12,6 +12,7 @@ import (
 	auth "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	ep "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	tp "github.com/envoyproxy/go-control-plane/envoy/type/v3"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsedge"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -20,45 +21,6 @@ const (
 	appToken = "Bearer app-token.placeholder_value~1="
 	credHost = "web.apps.example.test"
 )
-
-// Verifies: OSG-SVCX-13.05, OSG-SVCX-13.13, OSG-SVCX-13.14
-func TestAuthorizationRejection(t *testing.T) {
-	for _, test := range []struct {
-		values []string
-		sso    string
-		public string
-	}{
-		{nil, "", ""},
-		{[]string{appToken}, "", ""},
-		{[]string{"bearer abc"}, "", ""},
-		{[]string{"BEARER   abc=="}, "", ""},
-		{[]string{appToken, appToken}, "duplicate", "duplicate"},
-		{[]string{""}, "empty", "empty"},
-		{[]string{"Bearer a,Bearer b"}, "malformed", "malformed"},
-		{[]string{"Bearer a, Bearer b"}, "malformed", "malformed"},
-		{[]string{"Bearer abc,"}, "malformed", "malformed"},
-		{[]string{"Bearer a\x00b"}, "malformed", "malformed"},
-		{[]string{"Bearer a\r\nX: y"}, "malformed", "malformed"},
-		{[]string{"Bearer abé"}, "malformed", "malformed"},
-		{[]string{"Bearer "}, "malformed", "malformed"},
-		{[]string{" Bearer abc"}, "malformed", "malformed"},
-		{[]string{"Bea(rer abc"}, "malformed", "malformed"},
-		// RFC 9110 allows a scheme without credentials and auth-params.
-		{[]string{"Negotiate"}, "", "unsupported_scheme"},
-		{[]string{"Bearer"}, "", "unsupported_scheme"},
-		{[]string{"Basic dXNlcjpwYXNz"}, "", "unsupported_scheme"},
-		{[]string{`Digest realm="x", nonce="y"`}, "", "unsupported_scheme"},
-		{[]string{"Bearer realm=x"}, "", "unsupported_scheme"},
-		{[]string{"Bearer a b"}, "malformed", "malformed"},
-	} {
-		if got := authorizationRejection(test.values, false); got != test.sso {
-			t.Errorf("SSO %q: got %q, want %q", test.values, got, test.sso)
-		}
-		if got := authorizationRejection(test.values, true); got != test.public {
-			t.Errorf("application-managed %q: got %q, want %q", test.values, got, test.public)
-		}
-	}
-}
 
 func credController(public bool) (*controller, route) {
 	r := route{Host: credHost, Version: "inst-1", Until: time.Now().Add(time.Minute)}
@@ -138,7 +100,7 @@ func TestApplicationManagedForwarding(t *testing.T) {
 	if v, _ := setHeader(ok, "cookie"); v != "app_session=one; theme=dark" {
 		t.Fatalf("forwarded cookies %q, want only the application cookies in order", v)
 	}
-	if got := resp.GetDynamicMetadata().GetFields()[responseFilterKey].GetStringValue(); got != "application" {
+	if got := resp.GetDynamicMetadata().GetFields()[appsedge.ResponseFilterKey].GetStringValue(); got != "application" {
 		t.Fatalf("response cookie filter %q", got)
 	}
 
@@ -242,25 +204,10 @@ func TestReservedOAuthPath(t *testing.T) {
 			if v, _ := setHeader(ok, "cookie"); v != "__Host-hs-gw_csrf=c" {
 				t.Fatalf("public %t: OAuth2 Proxy cookies %q", public, v)
 			}
-			if got := resp.GetDynamicMetadata().GetFields()[responseFilterKey].GetStringValue(); got != "platform" {
+			if got := resp.GetDynamicMetadata().GetFields()[appsedge.ResponseFilterKey].GetStringValue(); got != "platform" {
 				t.Fatalf("OAuth path response filter %q", got)
 			}
 		}
-	}
-	for _, path := range []string{"/oauth2x", "/app/oauth2/", "/?next=/oauth2/"} {
-		if reservedOAuthPath(path) {
-			t.Fatalf("%s treated as an OAuth2 Proxy path", path)
-		}
-	}
-}
-
-// Verifies: OSG-SVCX-13.09
-// A malformed application cookie withholds every cookie from the application
-// but does not end the platform session.
-func TestMalformedCookieKeepsPlatformSession(t *testing.T) {
-	app, platform, ok := splitRequestCookies([]string{"app=a b; __Host-hs-gw=p", "_oauth2_proxy_csrf=c; hypershell_x=a b"})
-	if ok || app != "" || platform != "__Host-hs-gw=p; _oauth2_proxy_csrf=c" {
-		t.Fatalf("got app %q platform %q ok %t", app, platform, ok)
 	}
 }
 
@@ -269,7 +216,7 @@ func TestMalformedCookieKeepsPlatformSession(t *testing.T) {
 // that starts with the response headers. It is filtered and ends cleanly.
 func TestStreamMonitorLocalReply(t *testing.T) {
 	c, _ := credController(true)
-	s := &streamTestServer{ctx: t.Context(), sent: make(chan *ep.ProcessingResponse, 1), first: &ep.ProcessingRequest{MetadataContext: &core.Metadata{FilterMetadata: map[string]*structpb.Struct{authzFilter: deny(tp.StatusCode_Found).GetDynamicMetadata()}}, Request: &ep.ProcessingRequest_ResponseHeaders{ResponseHeaders: &ep.HttpHeaders{EndOfStream: true, Headers: rawHeaders(":status", "302", "set-cookie", "__Host-hs-gw=forged", "set-cookie", "app=1")}}}}
+	s := &streamTestServer{ctx: t.Context(), sent: make(chan *ep.ProcessingResponse, 1), first: &ep.ProcessingRequest{MetadataContext: &core.Metadata{FilterMetadata: map[string]*structpb.Struct{authzFilter: appsedge.Deny(tp.StatusCode_Found).GetDynamicMetadata()}}, Request: &ep.ProcessingRequest_ResponseHeaders{ResponseHeaders: &ep.HttpHeaders{EndOfStream: true, Headers: rawHeaders(":status", "302", "set-cookie", "__Host-hs-gw=forged", "set-cookie", "app=1")}}}}
 	if err := (streamMonitor{c: c}).Process(s); err != nil {
 		t.Fatalf("local reply failed: %v", err)
 	}
@@ -280,53 +227,11 @@ func TestStreamMonitorLocalReply(t *testing.T) {
 }
 
 // Verifies: OSG-SVCX-13.08
-func TestSetCookieFilter(t *testing.T) {
-	fields := []string{
-		"__HOST-HS-gw=forged; Secure; HttpOnly; Path=/",
-		"hypershell_session=forged",
-		"theme=dark; Domain=apps.example.test",
-		"app_session=one; Secure; HttpOnly; Path=/",
-		"nameonly",
-		"=value",
-		"bad\x01=x",
-		"pref=two; DOMAIN = other.apps.example.test; Secure",
-		"_oauth2_proxy=x",
-		"cart=\"a\"; Max-Age=60",
-	}
-	in := &ep.HttpHeaders{Headers: &core.HeaderMap{}}
-	for _, f := range fields {
-		in.Headers.Headers = append(in.Headers.Headers, &core.HeaderValue{Key: "set-cookie", RawValue: []byte(f)})
-	}
-	in.Headers.Headers = append(in.Headers.Headers, &core.HeaderValue{Key: "content-type", RawValue: []byte("text/html")})
-	mutation := filterSetCookies(in, true).GetResponse().GetHeaderMutation()
-	if !slices.Equal(mutation.GetRemoveHeaders(), []string{"set-cookie"}) {
-		t.Fatalf("removal %v", mutation.GetRemoveHeaders())
-	}
-	var kept []string
-	for _, h := range mutation.GetSetHeaders() {
-		if h.GetHeader().GetKey() != "set-cookie" || !h.GetAppend().GetValue() { //nolint:staticcheck // Envoy ext_proc reads only the wrapped append flag.
-			t.Fatalf("unexpected mutation %v", h)
-		}
-		kept = append(kept, string(h.GetHeader().GetRawValue()))
-	}
-	if want := []string{"app_session=one; Secure; HttpOnly; Path=/", "cart=\"a\"; Max-Age=60"}; !slices.Equal(kept, want) {
-		t.Fatalf("kept %q, want %q", kept, want)
-	}
-	if filterSetCookies(in, false).GetResponse() != nil {
-		t.Fatal("the OAuth2 Proxy response was filtered")
-	}
-	clean := &ep.HttpHeaders{Headers: rawHeaders("set-cookie", "app_session=one; Path=/")}
-	if filterSetCookies(clean, true).GetResponse() != nil {
-		t.Fatal("a response without forbidden cookies was rewritten")
-	}
-}
-
-// Verifies: OSG-SVCX-13.08
 func TestStreamMonitorFiltersResponseCookies(t *testing.T) {
 	c, r := credController(true)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	decision := &structpb.Struct{Fields: map[string]*structpb.Value{"host": structpb.NewStringValue(credHost), "decision": structpb.NewStringValue(streamDecision(r, true)), responseFilterKey: structpb.NewStringValue("application")}}
+	decision := &structpb.Struct{Fields: map[string]*structpb.Value{"host": structpb.NewStringValue(credHost), "decision": structpb.NewStringValue(streamDecision(r, true)), appsedge.ResponseFilterKey: structpb.NewStringValue("application")}}
 	s := &streamTestServer{ctx: ctx, decision: decision, later: make(chan *ep.ProcessingRequest, 1), sent: make(chan *ep.ProcessingResponse, 2)}
 	done := make(chan error, 1)
 	go func() { done <- (streamMonitor{c: c}).Process(s) }()

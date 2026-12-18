@@ -60,12 +60,18 @@ func (c *controller) events(name string) *gatewayEvents {
 }
 
 func (c *controller) inventoryChangedLocked(name string) {
+	notify(c.edgeChanged)
 	if ev := c.pending[name]; ev != nil {
 		notify(ev.inventory)
 	}
 }
 
 func (c *controller) signalLocked(name string) {
+	notify(c.edgeChanged)
+	if c.edgePods != nil && c.edgeNamespaces != nil {
+		notify(c.edgePods.wake)
+		notify(c.edgeNamespaces.wake)
+	}
 	if ev := c.pending[name]; ev != nil {
 		notify(ev.manage)
 		notify(ev.inventory)
@@ -120,9 +126,10 @@ func (c *controller) drift(ctx context.Context) {
 	}
 }
 
-// Shared informers hold only metadata. They select the gateway to wake,
-// never authorize requests, prove ownership or replace a live read before
-// mutation. In particular there is no Secret watch.
+// Shared informers select the gateway to wake. Local authorization also
+// retains a narrow projection of pod and namespace identity, fenced by
+// periodic authoritative lists. Writes still require live ownership checks.
+// There is no Secret watch.
 func (c *controller) watchResources(ctx context.Context, in *ingress) error {
 	const managed = labelManagedBy + "=" + appManagedBy
 	for _, gvr := range []schema.GroupVersionResource{
@@ -139,6 +146,12 @@ func (c *controller) watchResources(ctx context.Context, in *ingress) error {
 			selector = "openshell.ai/boundary-role=supervisor"
 		}
 		inf := dynamicinformer.NewFilteredDynamicInformer(in.d, gvr, meta.NamespaceAll, 0, cache.Indexers{}, func(opts *meta.ListOptions) { opts.LabelSelector = selector }).Informer()
+		edge := in.cfg.LocalAuthorization && (gvr.Resource == "pods" || gvr.Resource == "namespaces")
+		if edge {
+			if err := c.startEdgeWatch(ctx, gvr.Resource, selector, inf); err != nil {
+				return err
+			}
+		}
 		if err := inf.SetTransform(func(o any) (any, error) {
 			obj, ok := o.(*unstructured.Unstructured)
 			if !ok {
@@ -151,6 +164,9 @@ func (c *controller) watchResources(ctx context.Context, in *ingress) error {
 			m.UID = obj.GetUID()
 			labels := obj.GetLabels()
 			m.Labels = map[string]string{labelController: labels[labelController], labelAppGateway: labels[labelAppGateway]}
+			if edge {
+				return projectEdgeIdentity(m, obj, gvr.Resource), nil
+			}
 			return m, nil
 		}); err != nil {
 			return fmt.Errorf("configure application %s metadata cache: %w", gvr.Resource, err)
@@ -159,14 +175,14 @@ func (c *controller) watchResources(ctx context.Context, in *ingress) error {
 			if deleted, ok := obj.(cache.DeletedFinalStateUnknown); ok {
 				obj = deleted.Obj
 			}
-			if m, ok := obj.(*meta.PartialObjectMetadata); ok {
+			if m, ok := watchMetadata(obj); ok {
 				c.observed(in, gvr, m)
 			}
 		}
 		if _, err := inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
 			AddFunc: handle, DeleteFunc: handle, UpdateFunc: func(old, next any) {
-				prev, ok := old.(*meta.PartialObjectMetadata)
-				cur, valid := next.(*meta.PartialObjectMetadata)
+				prev, ok := watchMetadata(old)
+				cur, valid := watchMetadata(next)
 				if ok && valid && prev.ResourceVersion == cur.ResourceVersion {
 					return
 				}
@@ -186,8 +202,8 @@ func (c *controller) watchResources(ctx context.Context, in *ingress) error {
 func (c *controller) observed(in *ingress, gvr schema.GroupVersionResource, m *meta.PartialObjectMetadata) {
 	// Pod metadata updates also cover a container restart under the same UID.
 	// Recheck the listener without discarding a still-valid result on an
-	// annotation-only change. Authorization independently compares the live
-	// supervisor container ID on each request.
+	// annotation-only change. Authorization checks the container ID against
+	// the listener proof independently of this notification.
 	if gvr.Resource == "pods" && m.UID != "" && c.verificationMode() == "enforce" && workspaceOwner(m.Namespace) != "" {
 		c.mu.Lock()
 		for _, check := range c.listenerChecks {

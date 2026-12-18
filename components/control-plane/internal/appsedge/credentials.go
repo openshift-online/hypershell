@@ -1,4 +1,4 @@
-package apps
+package appsedge
 
 import (
 	"strings"
@@ -32,9 +32,7 @@ func reservedCookie(name string) bool {
 	return false
 }
 
-// requestFields returns every value of one request header as Envoy received
-// it. Managed ingress requires header_map (encode_raw_headers) for exact
-// values and duplicate checks. Other paths may use the sanitized map.
+// Raw headers preserve duplicates. The managed path rejects sanitized maps.
 func requestFields(req *auth.AttributeContext_HttpRequest, name string) []string {
 	if hm := req.GetHeaderMap(); hm != nil {
 		var values []string

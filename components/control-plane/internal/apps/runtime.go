@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 
@@ -775,6 +776,14 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 		return err
 	}
 	c.inspection, _ = in.confirm.(*activeConfirmer)
+	if cfg.LocalAuthorization {
+		if c.inspection == nil || cfg.Issuer != appsverifier.Hyp0Issuer {
+			return errors.New("unsupported local authorization installation")
+		}
+		c.edgeChanged = make(chan struct{}, 1)
+		c.edgeApplied = map[string]string{}
+		in.authz = func() (authzPublication, error) { return localPublication(authz) }
+	}
 	c.ingress = in
 	c.appGateway = true
 	c.routeSlots = make(chan struct{}, 4)
@@ -786,6 +795,10 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 	go c.reportServiceLevels(ctx)
 	go c.clusterLoop(ctx, in)
 	go c.fleet(ctx, in.d, conn, clusterID, admin, cfg, keys, in)
+	if cfg.LocalAuthorization {
+		c.publishPolicies(ctx, cfg.SystemNamespace, authz)
+		return nil
+	}
 	l, err := net.Listen("tcp", fmt.Sprintf(":%d", authzPort))
 	if err != nil {
 		return err
