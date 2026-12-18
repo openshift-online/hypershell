@@ -795,7 +795,7 @@ Below the header and above the tabs, the page SHALL show an inline info alert fo
 
 A repository-managed account SHALL also show the repository-managed info alert of WEB-PSA-25, below any status alert.
 
-The tabs SHALL be Details, Owners, and Gateways, in that order (`patterns/detail-tab-section.md`). Each tab panel SHALL mount when selected and unmount when left. The Owners and Gateways tabs SHALL load their data only while selected (WEB-GLIS-21).
+The tabs SHALL be Details, Owners, and Gateways, in that order (`patterns/detail-tab-section.md`). Each tab panel SHALL mount when selected and unmount when left. The Owners and Gateways tabs SHALL load their data only while selected (WEB-GLIS-21). On every tab, the tab content SHALL start one PatternFly medium spacer (`--pf-t--global--spacer--md`) below the bottom border of the tab bar, in every state of the tab, with its inline start edge aligned with the tab bar. This is the tab content spacing of `patterns/detail-tab-section.md`, which the gateway detail page (WEB-GLIS-07) and the platform policy detail view (WEB-PADM-18) also use.
 
 The page SHALL present these states:
 
@@ -840,6 +840,13 @@ When a refetch returns `404` or `403`, the account is gone or no longer visible 
 - THEN the page SHALL show the not found warning
 - AND the console SHALL stop requesting the account every 5 seconds
 - AND the Actions menu SHALL be disabled
+
+#### Scenario: WEB-PSA-16.05 -- Tab content has space below the tab bar
+
+- GIVEN a user opens the detail page of `fleet-bot`
+- WHEN the user selects the Details, Owners, and Gateways tabs in turn
+- THEN on each tab, the first element of the tab content SHALL start one PatternFly medium spacer below the bottom border of the tab bar
+- AND the inline start edge of the tab content SHALL align with the start edge of the tab bar
 
 ---
 
@@ -928,7 +935,7 @@ The tab SHALL show loading, load error with retry, and refresh states like the o
 
 ### Requirement: WEB-PSA-19 -- Add and Remove Owners
 
-**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. The Person field is a dialog typeahead picker and SHALL meet `web-console/architecture.spec.md` WEB-UIEX-09, using the shared picker behavior of the gateway management UI package (WEB-PSA-23). Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
+**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. The Person field is a dialog typeahead picker and SHALL meet `web-console/architecture.spec.md` WEB-UIEX-09, using the shared picker behavior of the gateway management UI package (WEB-PSA-23). Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected, because the console knows the request cannot succeed without one (`patterns/form-section.md`, disabled submit). While no person is selected, the Person field SHALL also show visible helper text next to it that says to select an owner. The text SHALL NOT be only a tooltip or only screen-reader text, and it SHALL go away when a person is selected.
 
 On submit, the console SHALL send `POST .../owners` with `{"username": "<selected username>"}` (PLAT-PSA-22) and map the response:
 
@@ -979,6 +986,16 @@ For Add owner and Remove owner, a `404` other than `user_not_found` means that t
 - WHEN the user removes `lokafor` and the API returns `404`
 - THEN the console SHALL refresh the account, its owners, and the list
 - AND the Owners table SHALL no longer list `lokafor`
+
+#### Scenario: WEB-PSA-19.05 -- The disabled Add action states what is missing
+
+- GIVEN an owner opened **Add owner** for `fleet-bot`
+- AND no person is selected
+- WHEN the modal renders
+- THEN the submit action SHALL be disabled
+- AND visible helper text next to the Person field SHALL say to select an owner
+- WHEN the owner selects `dana`
+- THEN that helper text SHALL go away and the submit action SHALL be enabled
 
 ---
 

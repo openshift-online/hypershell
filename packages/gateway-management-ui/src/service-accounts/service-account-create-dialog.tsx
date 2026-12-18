@@ -36,6 +36,7 @@ import {
   type OpenShellGatewayServiceAccountRecord,
   type OpenShellGatewayServiceAccountRole,
 } from "../application/gateway-types";
+import type { DefaultWorkspaceHandoff } from "../access/default-workspace-observation";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
 import { formatDateTime } from "../shared/date-format";
@@ -155,12 +156,23 @@ export function ServiceAccountCreateDialog({
   gatewayId,
   isOpen,
   onClose,
+  onMembershipFollow,
   registerLeaveGuard,
 }: {
   capabilities: OpenShellGatewayServiceAccountCapabilities;
   gatewayId: string;
   isOpen: boolean;
-  onClose: () => void;
+  /**
+   * Called when the dialog closes. After a creation, `handoff` carries the
+   * default-workspace membership state that the setup result last showed, so
+   * the tab does not report the same outcome again (WEB-GLIS-18).
+   */
+  onClose: (handoff?: DefaultWorkspaceHandoff) => void;
+  /**
+   * Called with the created account's ID before the list refreshes, so the
+   * tab holds back its membership toast while this dialog reports it.
+   */
+  onMembershipFollow?: (accountId: string) => void;
   registerLeaveGuard?: (guard: ServiceAccountLeaveGuard | null) => void;
 }) {
   const intl = useIntl();
@@ -230,6 +242,11 @@ export function ServiceAccountCreateDialog({
   const selectedExpiration = Number(
     useWatch({ control, name: "expirationSeconds" }),
   );
+  const selectedExpirationText = useWatch({
+    control,
+    name: "expirationSeconds",
+  });
+  const selectedName = useWatch({ control, name: "name" });
   const selectedRole = useWatch({ control, name: "role" });
   const selectedExpirationDays = options.find(
     ({ seconds }) => seconds === selectedExpiration,
@@ -267,6 +284,7 @@ export function ServiceAccountCreateDialog({
       // The mutation resolves with void. The one-time secret therefore never
       // becomes TanStack mutation data; it exists only in this mounted view.
       setHandoff(result);
+      onMembershipFollow?.(result.serviceAccount.id);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -335,6 +353,9 @@ export function ServiceAccountCreateDialog({
   }, [registerLeaveGuard, leaveGuard]);
 
   const clearAndClose = () => {
+    const shownAccount = handoff
+      ? (createdAccount ?? handoff.serviceAccount)
+      : undefined;
     setHandoff(undefined);
     setIsAcknowledged(false);
     setIsConfirmingLoss(false);
@@ -342,7 +363,17 @@ export function ServiceAccountCreateDialog({
     setIsRoleOpen(false);
     creation.reset();
     setSkippedDefaultWorkspace(false);
-    onClose();
+    onClose(
+      shownAccount
+        ? {
+            key: shownAccount.id,
+            state:
+              shownAccount.role === "openshell-user"
+                ? shownAccount.defaultWorkspace
+                : undefined,
+          }
+        : undefined,
+    );
   };
   const requestClose = () => {
     if (handoff && !isAcknowledged) {
@@ -358,6 +389,7 @@ export function ServiceAccountCreateDialog({
     creation.error instanceof GatewayOperationError
       ? creation.error
       : undefined;
+  const creationDenied = creationError?.kind === "denied";
   const uncertainFailure =
     creation.isError &&
     (!creationError || ["unavailable", "unknown"].includes(creationError.kind));
@@ -423,7 +455,9 @@ export function ServiceAccountCreateDialog({
                         ? messages.serviceAccountCreateUncertainBody
                         : nameExistsFailure
                           ? messages.serviceAccountNameExistsBody
-                          : messages.serviceAccountCreateErrorBody,
+                          : creationDenied
+                            ? messages.serviceAccountCreateDenied
+                            : messages.serviceAccountCreateErrorBody,
                     )}
                   </Alert>
                 </StackItem>
@@ -440,7 +474,7 @@ export function ServiceAccountCreateDialog({
                     >
                       <TextInput
                         aria-describedby={
-                          fieldState.error
+                          field.value.trim() === "" || fieldState.error
                             ? "service-account-name-error"
                             : undefined
                         }
@@ -456,7 +490,10 @@ export function ServiceAccountCreateDialog({
                       />
                       <FieldError
                         id="service-account-name-error"
-                        message={fieldState.error?.message}
+                        message={
+                          fieldState.error?.message ??
+                          (field.value.trim() === "" ? required : undefined)
+                        }
                       />
                     </FormGroup>
                   )}
@@ -725,7 +762,17 @@ export function ServiceAccountCreateDialog({
         ) : (
           <>
             <Button
-              isDisabled={creation.isPending}
+              isDisabled={
+                selectedName.trim() === "" ||
+                !capabilities.allowedRoles.includes(
+                  selectedRole as OpenShellGatewayServiceAccountRole,
+                ) ||
+                !options.some(
+                  ({ seconds }) => String(seconds) === selectedExpirationText,
+                ) ||
+                creationDenied ||
+                creation.isPending
+              }
               isLoading={creation.isPending}
               onClick={() => {
                 void submit();

@@ -550,8 +550,8 @@ The review-cutover action SHALL open a modal confirmation with the
 `destructive-action` pattern. It SHALL name the gateway and the number of
 affected services, list or link to their current addresses, and explain that
 those addresses stop working permanently (including in-cluster addresses),
-that services move to new addresses under the application domain with sign-in
-required, that the gateway restarts once, and that the change cannot be undone.
+that services move to new addresses under the application domain with
+HyperShell SSO (WEB-GLIS-33), that the gateway restarts once, and that the change cannot be undone.
 When the review lists `restart_required` sandboxes, the dialog SHALL state their
 number and names and that their services stay unreachable until each one is
 restarted after the cutover completes.
@@ -564,7 +564,9 @@ cutover SHALL show the reason and the recovery step without reporting success.
 
 On a `legacy` gateway, the disable-exposure confirmation (WEB-GLIS-33.05) SHALL
 also say that the gateway's current addresses stop working permanently and that
-a later re-enable uses the application domain with sign-in required.
+a later re-enable uses the application domain with HyperShell SSO. These
+dialogs SHALL name the mode **HyperShell SSO**, the terminology contract of
+WEB-GLIS-33 (spec review of #1529, resolved gap 2).
 
 The panel and actions SHALL follow the visibility rules of WEB-GLIS-33.03: a
 `gateway:viewer`, or a `platform:admin` without a gateway role, SHALL NOT see
@@ -574,7 +576,7 @@ them.
 
 - GIVEN a gateway owner on the Services tab of a `legacy_routing` gateway whose review allows a cutover
 - WHEN the owner opens the review and confirms
-- THEN the dialog SHALL state the number of affected services, the permanent loss of their current addresses, the new sign-in-protected addresses and the gateway restart
+- THEN the dialog SHALL state the number of affected services, the permanent loss of their current addresses, the new addresses with HyperShell SSO and the gateway restart
 - AND the console SHALL send the reviewed version with the confirmation and show the cutover as in progress until the API reports it completed
 
 #### Scenario: OSG-SVXT-05.02 -- Cutover not available

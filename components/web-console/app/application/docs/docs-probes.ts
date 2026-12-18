@@ -17,7 +17,8 @@ export type DocsRouteTemplate =
   | "/docs/cli/install-hsctl"
   | "/docs/refusals/resource-limits"
   | "/docs/runbooks/github-jira"
-  | "/docs/runbooks/gitlab-jira";
+  | "/docs/runbooks/gitlab-jira"
+  | "/docs/services/authentication";
 
 export type DocsSessionState = "signed-in" | "signed-out";
 

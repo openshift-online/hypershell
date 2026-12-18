@@ -697,7 +697,7 @@ components:
               type: integer
               format: int32
               readOnly: true
-              description: Unexpired public and protected services on this gateway at list time. Omitted without service management access or a fresh managed inventory.
+              description: Unexpired public and protected services on this gateway at list time. Omitted without service management access or a fresh managed inventory. The gateway list orders by it with `orderBy` `exposed_service_count asc` or `exposed_service_count desc`.
             active_sandbox_count:
               type: integer
               format: int32
@@ -1239,6 +1239,13 @@ components:
           applied before pagination so the first page holds the newest
           accessible gateways overall and equal creation timestamps are
           deterministic across pages.
+
+          The gateway list also orders by the server-computed
+          `exposed_service_count asc` or `exposed_service_count desc`
+          (OSG-SVCX-16), before pagination. A gateway whose count is omitted
+          for the caller sorts after every gateway with a count in both
+          directions, and equal counts are ordered by gateway identifier
+          ascending. Any other direction is rejected with 400 naming orderBy.
         schema:
           type: string
       fields:

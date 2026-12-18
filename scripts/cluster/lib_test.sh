@@ -1064,8 +1064,31 @@ else
   echo 'FAIL: deploy/base/postgres.yaml does not serve TLS from hypershell-postgres-tls'
 fi
 
+# Exercise the same rendered deployment the driver applies to the PR.
+controller_memory_fixture() (
+  # shellcheck source=drivers/openshift.sh
+  source "${SCRIPT_DIR}/drivers/openshift.sh"
+  OPENSHIFT_NAMESPACE="$1"
+  OPENSHIFT_KEYCLOAK_NAMESPACE="$1-keycloak"
+  OPENSHIFT_ENVIRONMENT_ID="$1"
+  GATEWAY_API_BASE_DOMAIN=example.test
+  GATEWAY_API_HTTP_LISTENER_NAME=https
+  local file
+  file="$(render_openshift_manifests)"
+  trap 'unlink "$file"' EXIT
+  awk '
+    /^---$/ {deployment=0; controller=0}
+    /^kind: Deployment$/ {deployment=1}
+    deployment && /^  name: hypershell-controller$/ {controller=1}
+    controller && /name: GOMEMLIMIT$/ {getline; print $2}
+    controller && /memory:/ {print $2}
+  ' "$file" | sort | paste -sd, -
+)
+
 # --- Overlay still renders ---
 if command -v kustomize >/dev/null 2>&1; then
+  assert_eq '256Mi,256MiB,512Mi' "$(controller_memory_fixture hypershell-ci-pr-123)" 'controller headroom in PR environment'
+  assert_eq '128Mi,256Mi' "$(controller_memory_fixture alice)" 'developer controller defaults unchanged'
   if kustomize build --load-restrictor=LoadRestrictionsNone "${REPO_ROOT}/deploy/openshift" >/dev/null; then
     PASS=$((PASS + 1))
   else
@@ -1084,6 +1107,26 @@ if command -v kustomize >/dev/null 2>&1; then
       --platform-namespace alice \
       --keycloak-namespace alice-keycloak \
     > "${os_out}"; then
+    # Verifies: DEV-OCP-02.09
+    if python3 - "${os_out}" <<'PYCODE'
+import sys
+import yaml
+with open(sys.argv[1], encoding="utf-8") as stream:
+    deployments = [item for item in yaml.safe_load_all(stream)
+                   if item and item.get("kind") == "Deployment"
+                   and item.get("metadata", {}).get("name") == "hypershell-controller"]
+assert len(deployments) == 1
+controller = next(c for c in deployments[0]["spec"]["template"]["spec"]["containers"]
+                  if c["name"] == "controller")
+assert controller["resources"]["requests"] == {"cpu": "100m", "memory": "512Mi"}
+assert controller["resources"]["limits"] == {"cpu": "500m", "memory": "1Gi"}
+PYCODE
+    then
+      PASS=$((PASS + 1))
+    else
+      FAIL=$((FAIL + 1))
+      echo 'FAIL: OpenShift controller resource headroom differs from DEV-OCP-02.09'
+    fi
     if grep -q 'kind: Route' "${os_out}"; then
       PASS=$((PASS + 1))
     else

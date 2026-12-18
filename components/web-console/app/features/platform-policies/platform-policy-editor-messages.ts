@@ -421,21 +421,6 @@ export const editorMessages = defineMessages({
     defaultMessage: "Try again. Your draft is still here.",
     description: "Body of the alert when a policy write fails otherwise.",
   },
-  loadFailedTitle: {
-    id: "app.platformPolicies.editor.loadFailedTitle",
-    defaultMessage: "Couldn't load the policy",
-    description: "Title when the policy to edit could not be loaded.",
-  },
-  loadingPolicy: {
-    id: "app.platformPolicies.editor.loadingPolicy",
-    defaultMessage: "Loading policy",
-    description: "Accessible label while the policy to edit loads.",
-  },
-  retry: {
-    id: "app.platformPolicies.editor.retry",
-    defaultMessage: "Try again",
-    description: "Button that retries loading the policy.",
-  },
   sidePanelLabel: {
     id: "app.platformPolicies.editor.sidePanelLabel",
     defaultMessage: "Cedar reference, snippets, and test",

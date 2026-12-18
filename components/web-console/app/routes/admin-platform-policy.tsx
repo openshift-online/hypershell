@@ -1,3 +1,4 @@
+import { useRetry } from "@openshift-online/hypershell-gateway-management-ui";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -87,6 +88,8 @@ function PlatformPolicyRouteContent() {
   const debouncedGatewaySearch = useDebouncedPolicySearch(
     gatewaysState.search.trim(),
   );
+  // The Gateways tab reads its sub-collection only while it is active
+  // (WEB-PADM-04.08).
   const gatewaysQuery = usePlatformPolicyGateways(
     policyId,
     {
@@ -114,6 +117,8 @@ function PlatformPolicyRouteContent() {
     },
     activeTab === "findings",
   );
+  // The findings page is read whichever tab is open, because the Audit
+  // findings tab title shows its count (WEB-PADM-04.08, Approved Departures).
   const findingsQuery = usePlatformPolicyFindings(policyId, {
     ...(findingsState.gatewayId ? { gatewayId: findingsState.gatewayId } : {}),
     order: findingsState.order,
@@ -163,6 +168,13 @@ function PlatformPolicyRouteContent() {
       return next;
     }, urlStateNavigateOptions("page-correction"));
   }, [findingsPageCorrection, gatewaysPageCorrection, setSearchParams]);
+  // A Retry refetch of a failed tab query keeps the alert on screen with
+  // Retry disabled until it settles (WEB-PADM-04.07).
+  const gatewaysRetry = useRetry(() => gatewaysQuery.refetch());
+  const findingsRetry = useRetry(() => findingsQuery.refetch());
+  // A Retry refetch of the failed policy read keeps the load error on screen
+  // until it settles (error-recovery).
+  const policyRetry = useRetry(() => policyQuery.refetch());
   const [dialog, setDialog] = useState<PlatformPolicyDialog>();
   const enforcing = dialog?.kind === "policy-mode" && dialog.to === "enforce";
   const policyImpactQuery = usePlatformPolicyImpact(policyId, enforcing);
@@ -195,9 +207,21 @@ function PlatformPolicyRouteContent() {
         isLoading: policyImpactQuery.isPending,
       }}
       findings={{
-        isError: findingsQuery.isError,
+        // The tab title shows the server total for the current filters, and
+        // no count while that total is not known (WEB-PADM-04).
+        count:
+          findingsQuery.isSuccess && !findingsQuery.isPlaceholderData
+            ? findingsQuery.data.total
+            : undefined,
+        isError: findingsQuery.isError || findingsRetry.isRetrying,
         isLoading: isPageLoading(findingsQuery, findingsPageCorrection),
+        isRefreshing: findingsQuery.isFetching && !findingsQuery.isPending,
+        isRetrying: findingsRetry.isRetrying,
         items: findingsQuery.data?.items ?? [],
+        onRefresh: () => {
+          void findingsQuery.refetch();
+        },
+        onRetry: findingsRetry.retry,
         total: findingsQuery.data?.total ?? 0,
       }}
       findingsState={findingsState}
@@ -208,18 +232,25 @@ function PlatformPolicyRouteContent() {
         items: gatewayOptionsQuery.data?.items ?? [],
       }}
       gateways={{
-        isError: gatewaysQuery.isError,
+        isError: gatewaysQuery.isError || gatewaysRetry.isRetrying,
         isLoading: isPageLoading(gatewaysQuery, gatewaysPageCorrection),
+        isRefreshing: gatewaysQuery.isFetching && !gatewaysQuery.isPending,
+        isRetrying: gatewaysRetry.isRetrying,
         items: gatewaysQuery.data?.items ?? [],
+        onRefresh: () => {
+          void gatewaysQuery.refetch();
+        },
+        onRetry: gatewaysRetry.retry,
         total: gatewaysQuery.data?.total ?? 0,
       }}
       gatewaysState={gatewaysState}
-      isError={policyQuery.isError}
-      isLoading={policyQuery.isPending}
+      isError={policyQuery.isError || policyRetry.isRetrying}
+      isLoading={policyQuery.isPending && !policyRetry.isRetrying}
       isNotFound={
         policyQuery.isError &&
         platformPolicyFailureKind(policyQuery.error) === "not-found"
       }
+      isRetrying={policyRetry.isRetrying}
       isWriting={writes.isWriting}
       links={{
         editHref: platformPolicyEditPath,
@@ -255,9 +286,7 @@ function PlatformPolicyRouteContent() {
           urlStateNavigateOptions(reason),
         );
       }}
-      onRetry={() => {
-        void policyQuery.refetch();
-      }}
+      onRetry={policyRetry.retry}
       onTabChange={(tab) => {
         setSearchParams(
           (previous) =>

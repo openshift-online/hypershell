@@ -41,7 +41,6 @@ import {
   type ResourceTableState,
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
-import { WorkspaceList } from "../shared/workspace-list";
 import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
@@ -52,7 +51,11 @@ import {
 import { AccessRemoveAction, AccessRoleControl } from "./access-row-actions";
 import { grantDisplayName, roleLabel, rowDisabledReason } from "./access-role";
 import {
-  DefaultWorkspaceStatus,
+  DefaultWorkspaceToasts,
+  useDefaultWorkspaceOutcomes,
+} from "./default-workspace-outcomes";
+import {
+  DefaultWorkspaceCell,
   isDefaultWorkspacePending,
 } from "./default-workspace-status";
 import { GrantAccessDialog } from "./grant-access-dialog";
@@ -303,6 +306,16 @@ export function AccessPage({
   });
   const page = access.data;
   const capabilities = page?.capabilities;
+  // Report each observed default-workspace outcome once (WEB-ACC-05).
+  const membershipOutcomes = useDefaultWorkspaceOutcomes({
+    isActive,
+    query: access,
+    toRow: (grant: GatewayAccessGrantRecord) => ({
+      key: grant.userId,
+      name: grantDisplayName(grant),
+      state: grant.role === "user" ? grant.defaultWorkspace : undefined,
+    }),
+  });
   const canManage = capabilities?.canManageAccess ?? false;
   // Grant access is the toolbar action and, with no grants yet, the next step
   // in the empty state (WEB-GLIS-31). Users who cannot manage access see
@@ -465,32 +478,19 @@ export function AccessPage({
     {
       id: "workspaces",
       label: intl.formatMessage(messages.accessWorkspacesColumn),
-      render: (grant) => {
-        if (grant.role !== "user") {
-          return intl.formatMessage(messages.adminWorkspaceAccess);
-        }
-        const workspaces =
-          page?.workspaceVisibility.status === "unavailable" ? (
-            intl.formatMessage(messages.workspacesUnavailable)
-          ) : (
-            <WorkspaceList
-              emptyLabel={intl.formatMessage(messages.noWorkspaces)}
-              workspaces={grant.workspaces}
-            />
-          );
-        // The membership state comes from the database, so it shows even
-        // when workspace memberships cannot be read (WEB-ACC-05).
-        return grant.defaultWorkspace ? (
-          <Stack hasGutter>
-            <StackItem>{workspaces}</StackItem>
-            <StackItem>
-              <DefaultWorkspaceStatus state={grant.defaultWorkspace} />
-            </StackItem>
-          </Stack>
+      render: (grant) =>
+        grant.role === "user" ? (
+          <DefaultWorkspaceCell
+            isVisibilityUnavailable={
+              page?.workspaceVisibility.status === "unavailable"
+            }
+            name={grantDisplayName(grant)}
+            state={grant.defaultWorkspace}
+            workspaces={grant.workspaces}
+          />
         ) : (
-          workspaces
-        );
-      },
+          intl.formatMessage(messages.adminWorkspaceAccess)
+        ),
       // The access list cannot sort by workspaces (GTW-ACC-03).
       sortable: false,
       width: 50,
@@ -689,11 +689,17 @@ export function AccessPage({
           capabilities={capabilities}
           gatewayId={gatewayId}
           isOpen
-          onClose={() => {
+          onClose={(handoff) => {
+            membershipOutcomes.release(handoff);
             setIsAddOpen(false);
           }}
+          onMembershipFollow={membershipOutcomes.hold}
         />
       ) : null}
+      <DefaultWorkspaceToasts
+        onDismiss={membershipOutcomes.dismiss}
+        outcomes={membershipOutcomes.outcomes}
+      />
     </Stack>
   );
 }

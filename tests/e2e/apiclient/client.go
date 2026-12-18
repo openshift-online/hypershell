@@ -35,11 +35,10 @@ type Client struct {
 }
 
 // New builds a wrapper around the generated SDK client for baseURL authenticated
-// with token. httpClient is used for the raw helper only and SHOULD trust the
-// cluster CA; the embedded SDK client reaches the API through http.DefaultTransport
-// (see harness.InstallDefaultCA). A non-nil httpClient is required.
-func New(baseURL, token string, httpClient *http.Client) (*Client, error) {
-	sdk, err := sdkclient.NewClient(baseURL, token)
+// with token. httpClient is required for raw requests. The SDK uses the default
+// transport (see harness.InstallDefaultCA) unless overridden in opts.
+func New(baseURL, token string, httpClient *http.Client, opts ...sdkclient.ClientOption) (*Client, error) {
+	sdk, err := sdkclient.NewClient(baseURL, token, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("construct SDK client: %w", err)
 	}

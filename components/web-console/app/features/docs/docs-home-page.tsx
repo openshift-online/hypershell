@@ -66,6 +66,11 @@ export function DocsHomeSurface() {
                 <FormattedMessage {...docsMessages.homeLimitsLink} />
               </Link>
             ),
+            servicesLink: (
+              <Link to={routePaths.docsServicesAuthentication}>
+                <FormattedMessage {...docsMessages.homeServicesLink} />
+              </Link>
+            ),
           }}
         />
       </Content>

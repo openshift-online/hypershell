@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { expect, userEvent, within } from "storybook/test";
 
 import type { PlatformPolicyEvaluation } from "../../application/platform-policies/platform-policy-types";
 import type { CedarSnippetId, CedarSnippetValues } from "./cedar-snippets";
@@ -22,14 +23,20 @@ function PlatformPolicyFormProductionPreview({
   initialPanel,
   initialSnippet,
   initialSnippetValues,
+  missingDetails = false,
 }: {
   cedar: string;
   evaluation: PlatformPolicyEvaluation;
   initialPanel?: PlatformPolicyEditorPanel;
   initialSnippet?: CedarSnippetId;
   initialSnippetValues?: CedarSnippetValues;
+  /** Starts with an empty Name and User message (WEB-PADM-16). */
+  missingDetails?: boolean;
 }) {
-  const [values, setValues] = useState(() => editorFormValues(cedar));
+  const [values, setValues] = useState(() => ({
+    ...editorFormValues(cedar),
+    ...(missingDetails ? { name: "", userMessage: "" } : {}),
+  }));
   const [testValues, setTestValues] = useState(editorTestValues);
   return (
     <PlatformPolicyFormPage
@@ -68,6 +75,26 @@ export const Default: Story = {
 
 export const ValidationProblems: Story = {
   args: { cedar: invalidCedar, evaluation: invalidEvaluation },
+};
+
+// A submit with missing required details marks each field and moves focus to
+// the first invalid one, Name (WEB-PADM-16.01).
+export const ValidationFailure: Story = {
+  args: {
+    cedar: validCedar,
+    evaluation: validEvaluation,
+    missingDetails: true,
+  },
+  name: "Validation failure",
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement);
+    await userEvent.click(body.getByRole("button", { name: "Create policy" }));
+    await expect(body.getByText("Enter a name.")).toBeVisible();
+    await expect(
+      body.getByText("Enter a message for gateway members."),
+    ).toBeVisible();
+    await expect(body.getByRole("textbox", { name: "Name" })).toHaveFocus();
+  },
 };
 
 export const Snippets: Story = {

@@ -1,0 +1,114 @@
+# Real Envoy listener exercising the request and stream filters over hybrid TLS.
+# The test supplies only paths to temporary certificates, and ephemeral ports.
+node: {id: gateway, cluster: local}
+static_resources:
+  listeners:
+  - name: application
+    address: {socket_address: {address: 127.0.0.1, port_value: {{.Front}}}}
+    filter_chains:
+    - transport_socket:
+        name: envoy.transport_sockets.tls
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+          common_tls_context:
+            tls_params: &tls
+              tls_minimum_protocol_version: TLSv1_3
+              tls_maximum_protocol_version: TLSv1_3
+              ecdh_curves: [X25519MLKEM768]
+            tls_certificates:
+            - certificate_chain: {filename: "{{.App}}/app.crt"}
+              private_key: {filename: "{{.App}}/app.key"}
+      filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: loopback
+          http_protocol_options: {enable_trailers: true}
+          upgrade_configs: [{upgrade_type: websocket}]
+          route_config:
+            name: application
+            virtual_hosts:
+            - name: application
+              domains: ["*"]
+              routes:
+              - match: {prefix: "/"}
+                route: {cluster: app, timeout: 0s}
+          http_filters:
+          - name: envoy.filters.http.ext_authz
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+              transport_api_version: V3
+              failure_mode_allow: false
+              include_tls_session: true
+              encode_raw_headers: true
+              status_on_error: {code: Forbidden}
+              grpc_service: {envoy_grpc: {cluster_name: local}, timeout: 3s}
+          - name: envoy.filters.http.ext_proc
+            typed_config: {{.Stream}}
+          - name: envoy.filters.http.rbac
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+              rules:
+                action: ALLOW
+                policies:
+                  authorized:
+                    permissions:
+                    - metadata:
+                        filter: envoy.filters.http.ext_authz
+                        path: [{key: authorized}]
+                        value: {string_match: {exact: "yes"}}
+                    principals: [{any: true}]
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+  - name: app
+    http_protocol_options: {enable_trailers: true}
+    connect_timeout: 1s
+    load_assignment:
+      cluster_name: app
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address: {socket_address: {address: 127.0.0.1, port_value: {{.Backend}}}}
+    transport_socket:
+      name: envoy.transport_sockets.tls
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+        sni: "{{.Host}}"
+        common_tls_context:
+          tls_params: *tls
+          validation_context:
+            trusted_ca: {filename: "{{.App}}/ca.crt"}
+            match_typed_subject_alt_names:
+            - san_type: DNS
+              matcher: {exact: "*.apps.example.invalid"}
+  - name: local
+    connect_timeout: 1s
+    typed_extension_protocol_options:
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        explicit_http_config:
+          http2_protocol_options:
+            connection_keepalive: {interval: 2s, timeout: 1s}
+    load_assignment:
+      cluster_name: local
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address: {socket_address: {address: 127.0.0.1, port_value: {{.Local}}}}
+    transport_socket:
+      name: envoy.transport_sockets.tls
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+        sni: "{{.Peer}}"
+        common_tls_context:
+          tls_params: *tls
+          tls_certificates:
+          - certificate_chain: {filename: "{{.Client}}/client.crt"}
+            private_key: {filename: "{{.Client}}/client.key"}
+          validation_context:
+            trusted_ca: {filename: "{{.Client}}/ca.crt"}
+            match_typed_subject_alt_names:
+            - san_type: DNS
+              matcher: {exact: "*.apps.example.invalid"}

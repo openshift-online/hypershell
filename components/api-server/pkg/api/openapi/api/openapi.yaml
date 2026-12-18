@@ -6907,7 +6907,8 @@ components:
           exposed_service_count:
             description: Unexpired public and protected services on this gateway at
               list time. Omitted without service management access or a fresh managed
-              inventory.
+              inventory. The gateway list orders by it with `orderBy` `exposed_service_count
+              asc` or `exposed_service_count desc`.
             format: int32
             readOnly: true
             type: integer

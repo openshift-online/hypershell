@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/watchheartbeat"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
@@ -73,6 +74,14 @@ func (h *policyGRPCHandler) ListPlatformGatewayPolicies(ctx context.Context, req
 
 func (h *policyGRPCHandler) WatchPlatformGatewayPolicies(_ *pb.WatchPlatformGatewayPoliciesRequest, stream grpc.ServerStreamingServer[pb.WatchPlatformGatewayPoliciesResponse]) error {
 	ctx := stream.Context()
+	// Send heartbeats on an opted-in stream (CTRL-WHB-02, CTRL-WHB-03). Every
+	// frame sent on stream restarts the heartbeat timer.
+	hb := watchheartbeat.Wrap(stream, func() *pb.WatchPlatformGatewayPoliciesResponse {
+		return &pb.WatchPlatformGatewayPoliciesResponse{Type: pb.EventType_EVENT_TYPE_HEARTBEAT}
+	})
+	defer hb.Stop()
+	stream = hb
+
 	sub, err := brokerSubscribe(ctx, h.brokerFunc, "WatchPlatformGatewayPolicies")
 	if err != nil {
 		return err
@@ -82,6 +91,12 @@ func (h *policyGRPCHandler) WatchPlatformGatewayPolicies(_ *pb.WatchPlatformGate
 	}
 	for {
 		select {
+		case <-hb.C():
+			// A heartbeat does no database, broker, or scope work (CTRL-WHB-04).
+			if err := hb.SendHeartbeat(); err != nil {
+				slog.DebugContext(ctx, "WatchPlatformGatewayPolicies heartbeat send failed", "error", err)
+				return err
+			}
 		case <-ctx.Done():
 			return nil
 		case evt, ok := <-sub.Events:

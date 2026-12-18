@@ -2,14 +2,19 @@ package apps
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,6 +27,7 @@ import (
 const inspectionLifetime = 150 * time.Second
 
 type inspection struct {
+	ready    []*core.Pod
 	scope    [4]string
 	through  uint64
 	state    EnvoyState
@@ -30,8 +36,16 @@ type inspection struct {
 }
 
 type activeConfirmer struct {
-	kube   kubernetes.Interface
-	config *rest.Config
+	sidecar interface {
+		Probe(context.Context, string, appsverifier.Workload, appsverifier.Target, string, *x509.CertPool) ([]*x509.Certificate, error)
+	}
+	cursor   atomic.Uint64
+	kube     kubernetes.Interface
+	config   *rest.Config
+	verifier func(context.Context, *core.Pod, appsverifier.EnvoyScope) (appsverifier.EnvoyEvidence, error)
+	mode     string
+	shadowMu sync.Mutex
+	reported map[string]shadowMatch
 	// Serialise inspections, including publication of a negative result. Readers
 	// in the request path never wait on Kubernetes.
 	mu        sync.Mutex
@@ -40,23 +54,149 @@ type activeConfirmer struct {
 	read      func(context.Context, *core.Pod, Config) (EnvoyState, error)
 }
 
-func (i *activeConfirmer) inspectPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
+func envoyScope(cfg Config) appsverifier.EnvoyScope {
+	return appsverifier.EnvoyScope{LocalAuthorization: cfg.LocalAuthorization, SystemNamespace: cfg.SystemNamespace, GatewayNamespace: cfg.GatewayNamespace, Domain: cfg.Domain}
+}
+
+func checkedEnvoy(scope appsverifier.EnvoyScope, e appsverifier.EnvoyEvidence) (EnvoyState, error) {
+	if err := appsverifier.ValidateEnvoyEvidence(scope, e); err != nil {
+		return EnvoyState{}, err
+	}
+	state := EnvoyState{Client: e.Client, Routes: map[string]bool{}, Upstreams: map[string]bool{}}
+	for _, h := range e.Routes {
+		state.Routes[h] = true
+	}
+	for _, name := range e.Upstreams {
+		state.Upstreams[name] = true
+	}
+	return state, nil
+}
+
+func (i *activeConfirmer) legacyPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
 	if i.read != nil {
 		return i.read(ctx, p, cfg)
 	}
 	endpoint := i.kube.CoreV1().RESTClient().Post().Namespace(p.Namespace).Resource("pods").Name(p.Name).SubResource("portforward").URL()
-	raw, err := activeEnvoyConfig(ctx, i.config, endpoint)
+	scope := envoyScope(cfg)
+	e, err := legacyEnvoy(ctx, i.config, endpoint, scope)
 	if err != nil {
 		return EnvoyState{}, err
 	}
-	return parseEnvoyDump(raw, cfg)
+	return checkedEnvoy(scope, e)
+}
+
+func (i *activeConfirmer) verifierPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
+	if i.verifier == nil {
+		return EnvoyState{}, errors.New("missing application verifier")
+	}
+	scope := envoyScope(cfg)
+	e, err := i.verifier(ctx, p, scope)
+	if err != nil {
+		// Only the authenticated transport can classify an interruption.
+		// A malformed, stale or rejected response must invalidate evidence.
+		if errors.Is(err, appsverifier.ErrInterrupted) {
+			return EnvoyState{}, appsverifier.ErrInterrupted
+		}
+		return EnvoyState{}, errors.New("application verifier rejected or unavailable")
+	}
+	return checkedEnvoy(scope, e)
+}
+
+func (i *activeConfirmer) inspectPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
+	switch i.mode {
+	case "":
+		return i.legacyPod(ctx, p, cfg)
+	case "enforce":
+		return i.verifierPod(ctx, p, cfg)
+	case "shadow":
+		// Run in parallel within the existing per-replica deadline. Join
+		// before advancing to the next replica to retain the stream budget.
+		started := time.Now()
+		var shadow replicaResult
+		var shadowElapsed time.Duration
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			shadow.state, shadow.err = i.verifierPod(ctx, p, cfg)
+			shadowElapsed = time.Since(started)
+		})
+		old, err := i.legacyPod(ctx, p, cfg)
+		oldElapsed := time.Since(started)
+		wg.Wait()
+		i.reportComparison(ctx, p, replicaResult{state: old, err: err}, shadow, oldElapsed, shadowElapsed)
+		return old, err
+	default:
+		return EnvoyState{}, errors.New("unknown application verifier mode")
+	}
+}
+
+type shadowMatch struct {
+	until             time.Time
+	client            bool
+	routes, upstreams int
+}
+
+// Count differences in both directions. Equal cardinality is not evidence
+// that both observations contain the same routes or controls.
+func differenceCount(a, b map[string]bool) int {
+	n := 0
+	for key, value := range a {
+		if other, ok := b[key]; !ok || other != value {
+			n++
+		}
+	}
+	return n
+}
+
+// Compare each pair exactly once. Never retry away a disagreement. Timings
+// measure both completions from the same start, including transport and
+// inventory checks. They are not Envoy configuration versions.
+func (i *activeConfirmer) reportComparison(ctx context.Context, p *core.Pod, legacy, verifier replicaResult, legacyElapsed, verifierElapsed time.Duration) {
+	a, b := legacy.state, verifier.state
+	event := "envoy_shadow_match"
+	if legacy.err != nil || verifier.err != nil {
+		event = "envoy_shadow_error"
+	} else if a.Client != b.Client || !maps.Equal(a.Upstreams, b.Upstreams) || !maps.Equal(a.Routes, b.Routes) {
+		event = "envoy_shadow_mismatch"
+	}
+	cpotel.ServiceEvent(ctx, event, 1)
+	i.shadowMu.Lock()
+	defer i.shadowMu.Unlock()
+	key := replica(p)
+	const message = "Application Gateway verifier comparison"
+	if event != "envoy_shadow_match" {
+		// Always report the first match after a mismatch or error. Recovery
+		// cannot make the original observation pass qualification.
+		delete(i.reported, key)
+		if event == "envoy_shadow_error" {
+			slog.WarnContext(ctx, message, "event", event, "replica", p.Name,
+				"legacy_failed", legacy.err != nil, "verifier_failed", verifier.err != nil,
+				"legacy_ms", legacyElapsed.Milliseconds(), "verifier_ms", verifierElapsed.Milliseconds())
+			return
+		}
+		slog.WarnContext(ctx, message, "event", event, "replica", p.Name,
+			"legacy_client", a.Client, "verifier_client", b.Client,
+			"legacy_only_routes", differenceCount(a.Routes, b.Routes), "verifier_only_routes", differenceCount(b.Routes, a.Routes),
+			"legacy_only_upstreams", differenceCount(a.Upstreams, b.Upstreams), "verifier_only_upstreams", differenceCount(b.Upstreams, a.Upstreams),
+			"legacy_ms", legacyElapsed.Milliseconds(), "verifier_ms", verifierElapsed.Milliseconds())
+		return
+	}
+	if i.reported == nil {
+		i.reported = map[string]shadowMatch{}
+	}
+	now := time.Now()
+	if prior := i.reported[key]; now.Before(prior.until) && a.Client == prior.client && len(a.Routes) == prior.routes && len(a.Upstreams) == prior.upstreams {
+		return
+	}
+	maps.DeleteFunc(i.reported, func(_ string, state shadowMatch) bool { return !now.Before(state.until) })
+	i.reported[key] = shadowMatch{now.Add(time.Minute), a.Client, len(a.Routes), len(a.Upstreams)}
+	slog.InfoContext(ctx, message, "event", event, "replica", p.Name, "client", a.Client, "routes", len(a.Routes), "upstreams", len(a.Upstreams))
 }
 
 // Only a transport interruption qualifies. Rejected credentials, malformed
 // data and a successful read showing absent controls always fail closed.
 func inspectionInterrupted(err error) bool {
 	var network net.Error
-	return errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+	return errors.Is(err, appsverifier.ErrInterrupted) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &network) && network.Timeout()) ||
 		strings.HasSuffix(err.Error(), "error dialing backend: EOF")
 }
@@ -209,10 +349,38 @@ func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, 
 		}
 	}
 	if len(starting) > 0 {
-		// A partial scale-up check may revoke existing controls but never
-		// introduce a newly trusted backend.
-		merged.Upstreams = intersectStates(merged, previous.state).Upstreams
-		if err := i.verifyStarting(ctx, cfg, starting, ready); err != nil {
+		err := i.verifyStarting(ctx, cfg, starting, ready)
+		switch {
+		case err == nil:
+			// A partial scale-up check may revoke existing controls but never
+			// introduce a newly trusted backend.
+			merged.Upstreams = intersectStates(merged, previous.state).Upstreams
+		case errors.Is(err, errStarterPublished):
+			// Do not serve under a partial observation once the newcomer is
+			// published. Only a complete successful inspection can restore it.
+			i.latest.Store(nil)
+			if !merged.Client || !time.Now().Before(until) {
+				return EnvoyState{}, err
+			}
+			promoted, err := i.completeScaleUp(ctx, cfg, pods.Items)
+			if err != nil {
+				return EnvoyState{}, err
+			}
+			for n, read := range i.inspectReady(ctx, promoted, cfg) {
+				if read.err != nil {
+					return EnvoyState{}, read.err
+				}
+				id := replica(promoted[n])
+				if replicas[id] {
+					return EnvoyState{}, errors.New("duplicate serving application replica")
+				}
+				merged = intersectStates(merged, read.state)
+				replicas[id] = true
+			}
+			ready = append(ready, promoted...)
+			retained = false
+			until = started.Add(inspectionLifetime)
+		default:
 			return EnvoyState{}, err
 		}
 	}
@@ -220,7 +388,7 @@ func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, 
 		return EnvoyState{}, errors.New("application ingress inspection expired")
 	}
 	merged.retained = retained
-	result = &inspection{scope: scope, through: through, state: merged, replicas: replicas, until: until}
+	result = &inspection{ready: ready, scope: scope, through: through, state: merged, replicas: replicas, until: until}
 	return merged, nil
 }
 
@@ -245,6 +413,12 @@ func (c *controller) routeVerifiedLocked(host string, now time.Time) bool {
 	r, ok := c.index[host]
 	if !ok || c.clusterReason != "" || !c.inspection.permits(r, now) {
 		return false
+	}
+	if c.verificationMode() == "enforce" {
+		proof := c.listenerChecks[c.listenerKey(r)]
+		if proof == nil || proof.containerID == "" || !proof.state.serves() || !now.Before(proof.verifiedAt.Add(listenerCertificateOfflineMax)) {
+			return false
+		}
 	}
 	v, ok := c.ingress.proofs.Load(host)
 	return ok && v.(routeProof).generation == r.Generation

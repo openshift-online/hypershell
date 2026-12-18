@@ -465,6 +465,133 @@ describe("platform policy admin routes", () => {
     expect(await screen.findByText("lin.chen")).toBeTruthy();
   });
 
+  // Verifies: WEB-PADM-04.08
+  it("shows the findings count on the Overview tab and reads gateways only on their tab", async () => {
+    operations.listFindings.mockResolvedValue({
+      items: baselineFindings,
+      page: 1,
+      size: 20,
+      total: 37,
+    });
+    renderRoute("/admin/platform-policies/policy-baseline");
+
+    expect(
+      await screen.findByRole("tab", { name: "Audit findings (37)" }),
+    ).toBeTruthy();
+    expect(operations.listFindings).toHaveBeenCalledTimes(1);
+    expect(operations.listPolicyGateways).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Gateways" }));
+
+    expect(
+      await screen.findByRole("link", { name: "payments-gateway" }),
+    ).toBeTruthy();
+    expect(operations.listPolicyGateways).toHaveBeenCalledTimes(1);
+    expect(operations.listFindings).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-PADM-04.08
+  it("shows no findings count until the findings total is known", async () => {
+    const resolvers: ((total: number) => void)[] = [];
+    operations.listFindings.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push((total) => {
+            resolve({ items: baselineFindings, page: 1, size: 20, total });
+          });
+        }),
+    );
+    renderRoute("/admin/platform-policies/policy-baseline");
+
+    expect(
+      await screen.findByRole("tab", { name: "Audit findings" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /\(0\)/u })).toBeNull();
+
+    act(() => {
+      for (const resolve of resolvers) {
+        resolve(37);
+      }
+    });
+
+    expect(
+      await screen.findByRole("tab", { name: "Audit findings (37)" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-04.07
+  it("replaces a Gateways tab load error with the rows after Retry", async () => {
+    operations.listPolicyGateways.mockRejectedValueOnce(
+      new PlatformPolicyOperationError("unavailable"),
+    );
+    renderRoute("/admin/platform-policies/policy-baseline?tab=gateways");
+
+    expect(
+      await screen.findByText("Couldn't load the gateways of this policy"),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Refresh gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Rollout condition" }),
+    ).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(
+      await screen.findByRole("link", { name: "payments-gateway" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Couldn't load the gateways of this policy"),
+    ).toBeNull();
+    expect(operations.listPolicyGateways).toHaveBeenCalledTimes(2);
+  });
+
+  // Verifies: WEB-PADM-04.07
+  it("keeps the Audit findings alert when Retry fails again", async () => {
+    const title = "Couldn't load audit findings";
+    operations.listFindings.mockRejectedValue(
+      new PlatformPolicyOperationError("unavailable"),
+    );
+    renderRoute("/admin/platform-policies/policy-baseline?tab=findings");
+    expect(await screen.findByText(title)).toBeTruthy();
+
+    const rejecters: (() => void)[] = [];
+    operations.listFindings.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejecters.push(() => {
+            reject(new PlatformPolicyOperationError("unavailable"));
+          });
+        }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    // The alert stays, with Retry disabled, while the refetch is in flight.
+    expect(screen.getByText(title)).toBeTruthy();
+    const retrying = screen.getByRole("button", { name: /Retry/u });
+    expect(retrying).toHaveProperty("disabled", true);
+
+    act(() => {
+      for (const reject of rejecters) {
+        reject();
+      }
+    });
+
+    await waitFor(() => {
+      const retry = screen.getByRole("button", { name: "Retry" });
+      expect(retry).toHaveProperty("disabled", false);
+    });
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Audit findings" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Audit findings" })).toBeTruthy();
+  });
+
   // Verifies: WEB-PADM-14.01
   it("shows a Policy deleted toast on the list after a delete", async () => {
     operations.deletePolicy.mockResolvedValue(undefined);

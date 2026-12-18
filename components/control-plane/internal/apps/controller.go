@@ -41,6 +41,9 @@ import (
 )
 
 type Config struct {
+	// LocalAuthorization is a deployment setting, never a gateway input.
+	LocalAuthorization bool `json:"-"`
+
 	SystemNamespace, PodCIDR, ProxyImage, IssuerIP string
 	AdminID, AdminSecretFile                       string
 	Domain, Issuer, IssuerCA                       string
@@ -80,12 +83,15 @@ type route struct {
 	Until                       time.Time
 }
 type controller struct {
-	readyWorkspaces         map[string]map[string]types.UID
-	pending                 map[string]*gatewayEvents
-	routeSlots, manageSlots chan struct{}
-	podReads                supervisorReads
-	restart                 RestartSandbox
-	syncExpiry              map[string]time.Time
+	edgeChanged              chan struct{}
+	edgeApplied              map[string]string
+	edgePods, edgeNamespaces *edgeWatch
+	readyWorkspaces          map[string]map[string]types.UID
+	pending                  map[string]*gatewayEvents
+	routeSlots, manageSlots  chan struct{}
+	podReads                 supervisorReads
+	restart                  RestartSandbox
+	syncExpiry               map[string]time.Time
 	auth.UnimplementedAuthorizationServer
 	mu        sync.RWMutex
 	health    map[string]*discoveryHealth
@@ -190,7 +196,18 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 	defer c.mu.Unlock()
 	if c.managed {
 		h := c.healthLocked(g.Name)
+		if h.disconnected || c.connected[g.Name] != c.enabled[g.Name] {
+			c.inventoryChangedLocked(g.Name)
+		}
 		h.disconnected, h.last = false, time.Now()
+		if ev := c.pending[g.Name]; ev != nil {
+			if len(s.Routes) != 0 || !c.enabled[g.Name] {
+				ev.emptySince = time.Time{}
+			} else if ev.emptySince.IsZero() || !c.connected[g.Name] {
+				ev.emptySince = h.last
+				notify(ev.manage)
+			}
+		}
 		c.connected[g.Name] = c.enabled[g.Name]
 		if !c.enabled[g.Name] {
 			next = nil
@@ -207,6 +224,7 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 	}
 	if e := c.pending[g.Name]; e != nil && live(c.views[g.Name]) != live(next) {
 		notify(e.manage)
+		notify(e.inventory)
 	}
 	c.views[g.Name] = next
 	c.reindexLocked(time.Now())
@@ -266,8 +284,12 @@ func (c *controller) reindexLocked(now time.Time) {
 		}
 	}
 	for host, r := range index {
-		if c.index[host].Generation != r.Generation {
+		if old := c.index[host]; old.Generation != r.Generation {
 			c.signalLocked(r.Gateway.Name)
+		} else if !old.Until.Equal(r.Until) {
+			// A late renewal can arrive after the advertised refresh deadline.
+			// This only wakes the in-memory diff, never Kubernetes reconciliation.
+			c.inventoryChangedLocked(r.Gateway.Name)
 		}
 	}
 	c.index = index
@@ -294,7 +316,14 @@ func (c *controller) lookup(host string) (route, bool, bool) {
 
 func (c *controller) watch(ctx context.Context, g Gateway) error {
 	if c.managed {
-		defer func() { c.mu.Lock(); c.connected[g.Name] = false; c.mu.Unlock() }()
+		defer func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.connected[g.Name] {
+				c.connected[g.Name] = false
+				c.inventoryChangedLocked(g.Name)
+			}
+		}()
 	}
 	return rotateDiscovery(ctx, func(ctx context.Context, send func(*pb.ServiceRouteSnapshot) error) error {
 		return c.readDiscovery(ctx, g, send)
@@ -364,6 +393,9 @@ func RunWithReadiness(ctx context.Context, kube kubernetes.Interface, path strin
 		return err
 	}
 	cfg.applyIngressDefaults()
+	if err := cfg.configureLocalAuthorization(conn != nil); err != nil {
+		return err
+	}
 	if conn != nil {
 		return runManaged(ctx, kube, cfg, conn, &ingress{cfg: cfg, d: d, readiness: readiness}, clusterID, restart)
 	}
@@ -484,6 +516,15 @@ func (c *controller) currentSupervisor(ctx context.Context, r route) bool {
 	if p == nil || p.Status.PodIP != r.IP {
 		return false
 	}
+	if c.verificationMode() == "enforce" {
+		c.mu.RLock()
+		proof := c.listenerChecks[c.listenerKey(r)]
+		current := proof != nil && proof.state.serves() && proof.containerID != "" && proof.containerID == workload(p, "supervisor").ContainerID
+		c.mu.RUnlock()
+		if !current {
+			return false
+		}
+	}
 	owner, ok := identifySupervisor(p, r.Gateway)
 	return ok && owner.listener && owner.id == r.SandboxID && owner.name == r.Sandbox && owner.version == r.PodUID
 }
@@ -508,4 +549,19 @@ func newController(ctx context.Context, kube kubernetes.Interface, cfg Config, c
 	admin := keycloak.NewAppsClient(serverURL, realm, cfg.AdminID, strings.TrimSpace(string(secret)), client)
 	c := &controller{restart: restart, managed: conn != nil, proxies: map[string]Gateway{}, disabled: map[string]bool{}, connected: map[string]bool{}, enabled: map[string]bool{}, public: map[string]string{}, kube: kube, domain: cfg.Domain, views: map[string][]route{}, verifiers: map[string]*oidc.IDTokenVerifier{}, records: map[string]routingRecord{}, exposure: map[string][2]string{}, served: map[string]bool{}, servedBy: map[string]string{}, listenerProbe: newListenerProbe(kube), listenerChecks: map[types.UID]*listenerCheck{}}
 	return c, admin, keys, nil
+}
+
+func (cfg *Config) configureLocalAuthorization(managed bool) error {
+	switch os.Getenv("HYPERSHELL_APPS_LOCAL_AUTHORIZATION") {
+	case "", "false":
+		cfg.LocalAuthorization = false
+	case "true":
+		if !managed || os.Getenv("HYPERSHELL_APPS_VERIFIER_MODE") != "enforce" {
+			return errors.New("local authorization requires managed verifier enforcement")
+		}
+		cfg.LocalAuthorization = true
+	default:
+		return errors.New("invalid application local authorization setting")
+	}
+	return nil
 }

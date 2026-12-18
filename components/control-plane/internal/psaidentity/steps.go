@@ -65,6 +65,11 @@ type Identity struct {
 	// ExpectedIssuer is the realm issuer used when Account.ExpectedIssuer is
 	// empty (the reconciler path).
 	ExpectedIssuer string
+	// AccessTokenLifespanSeconds is the access.token.lifespan of the client of
+	// every imported account, on the provision and the pass paths. Zero means
+	// the default (HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS,
+	// PLAT-PSA-29).
+	AccessTokenLifespanSeconds int
 }
 
 // Namespace is the namespace of the account ServiceAccounts.
@@ -113,6 +118,7 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 	result, err := i.Keycloak.ConvergeImportedClient(ctx, serviceaccountkeycloak.ImportedClientSpec{
 		AccountID: account.ID, DisplayName: clientID(account.ID), Subject: Subject(ns, account.ID),
 		Enabled: account.Enabled, ExpectedIssuer: issuer, DetachedCleanup: account.DetachedCleanup,
+		AccessTokenLifespanSeconds: i.AccessTokenLifespanSeconds,
 	})
 	var remain *serviceaccountkeycloak.DefaultScopesRemainError
 	switch {

@@ -1,8 +1,4 @@
 /* patternfly-gap: specs/web-console/gateway-provision-placement.spec.md - the approved recommendation card positions provider wordmarks within the card, which PatternFly Card does not provide as a composition prop */
-.provision-choice-tooltip {
-  display: inline-block;
-}
-
 .gateway-set-card--recommended {
   min-height: 220px;
 }

@@ -939,7 +939,7 @@ e2e-tracing:
 
 .PHONY: test-release-bundle
 test-release-bundle:
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_release_bundle.py
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_release_bundle.py scripts/test_qualify_apps_verifier.py
 
 .PHONY: test-delivery-replay
 # Pure-logic tests of the Delivery tab replay (FLT-DLV-21); no network.

@@ -254,6 +254,7 @@ export {
   type ResourceTableStateChangeReason,
 } from "./shared/resource-table";
 export { ResourceRefreshButton } from "./shared/resource-refresh-button";
+export { detailTabPanelClassName } from "./shared/detail-tab-panel";
 export { AlertModalHeader } from "./shared/alert-modal-header";
 export { modalMenuAppendTo } from "./shared/modal-menu";
 export {
@@ -262,6 +263,7 @@ export {
   type DialogTypeaheadOptionKind,
 } from "./shared/dialog-typeahead";
 export { useDebouncedValue } from "./shared/use-debounced-value";
+export { useRetry, type RetryAction } from "./shared/use-retry";
 export { SecretValueField } from "./shared/secret-value-field";
 
 // Shared connection commands and presentation reused by the console docs

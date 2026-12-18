@@ -147,6 +147,10 @@ if lifecycle_phase_needs_pr "${PHASE}"; then
   if [[ -z "${head_sha}" ]]; then
     _skip "could not resolve the pull request head commit"
   fi
+  if [[ "${PHASE}" == code-review ]]; then
+    upgrade_state="$(python3 -I "${_dir}/lib/upgrade-check.py" "${REPO}" "${pr_number}" "${head_sha}" 2>/dev/null || echo pending)"
+    [[ "${upgrade_state}" != pending ]] || _skip "waiting for the OpenShift E2E and OpenShell upgrade test on ${head_sha}"
+  fi
   _relay LIFECYCLE_PR_NUMBER "${pr_number}"
   _relay LIFECYCLE_PR_HEAD_SHA "${head_sha}"
 elif lifecycle_phase_creates_pr "${PHASE}"; then

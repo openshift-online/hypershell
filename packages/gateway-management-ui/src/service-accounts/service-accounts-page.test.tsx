@@ -115,27 +115,31 @@ function renderPage(
       queries: { retry: false },
     },
   });
-  return {
-    ...render(
-      <IntlProvider locale="en">
-        <QueryClientProvider client={queryClient}>
-          <GatewayUiProvider
-            currentUser={currentUser}
-            gateways={operations}
-            navigation={{
-              collectionHref: "/",
-              createHref: "/gateways/new",
-              detailHref: (id) => `/gateways/${id}`,
-              navigate: vi.fn(),
-            }}
-          >
-            <ServiceAccountsPage gatewayId="gateway-1" {...props} />
-          </GatewayUiProvider>
-        </QueryClientProvider>
-      </IntlProvider>,
-    ),
-    queryClient,
+  const navigate = vi.fn();
+  const tree = (pageProps: Partial<ServiceAccountsPageProps>) => (
+    <IntlProvider locale="en">
+      <QueryClientProvider client={queryClient}>
+        <GatewayUiProvider
+          currentUser={currentUser}
+          gateways={operations}
+          navigation={{
+            collectionHref: "/",
+            createHref: "/gateways/new",
+            detailHref: (id) => `/gateways/${id}`,
+            navigate,
+          }}
+        >
+          <ServiceAccountsPage gatewayId="gateway-1" {...pageProps} />
+        </GatewayUiProvider>
+      </QueryClientProvider>
+    </IntlProvider>
+  );
+  const view = render(tree(props));
+  /** Renders the page with new props, as the host does on a tab change. */
+  const rerenderPage = (pageProps: Partial<ServiceAccountsPageProps>) => {
+    view.rerender(tree({ ...props, ...pageProps }));
   };
+  return { ...view, queryClient, rerenderPage };
 }
 
 async function openCreateDialog(user: ReturnType<typeof userEvent.setup>) {
@@ -533,47 +537,420 @@ describe("ServiceAccountsPage", () => {
     expect(mocks.get).not.toHaveBeenCalled();
   });
 
-  // Verifies: WEB-GLIS-18.08
-  it("shows the default-workspace state of user rows", async () => {
-    mocks.list.mockResolvedValue(
-      page([
+  describe("default-workspace membership", () => {
+    const ciPipeline: OpenShellGatewayServiceAccountRecord = {
+      ...account,
+      id: "account-ci",
+      name: "ci-pipeline",
+      role: "openshell-user",
+      workspaces: [],
+    };
+    const failure: OpenShellGatewayServiceAccountRecord["defaultWorkspace"] = {
+      message: "OpenShell is not reachable",
+      reason: "openshell_unavailable",
+      status: "failed",
+    };
+
+    /** The `<tr>` of the row that shows `text`. */
+    function rowOf(text: string): HTMLElement {
+      const row = screen.getByText(text).closest("tr");
+      if (!row) {
+        throw new Error(`no table row shows ${text}`);
+      }
+      return row;
+    }
+
+    function listedWorkspaces(text: string): string[] {
+      return within(rowOf(text))
+        .queryAllByRole("listitem")
+        .map((item) => item.textContent.trim());
+    }
+
+    function spinnerOf(name: string) {
+      return within(rowOf(name)).queryByRole("progressbar", {
+        name: `Adding ${name} to the default workspace`,
+      });
+    }
+
+    function toast(title: string): HTMLElement | null {
+      return (
+        screen.queryByText(title)?.closest<HTMLElement>(".pf-v6-c-alert") ??
+        null
+      );
+    }
+
+    async function findToast(title: string): Promise<HTMLElement> {
+      const titleElement = await screen.findByText(title);
+      const alert = titleElement.closest<HTMLElement>(".pf-v6-c-alert");
+      if (!alert) {
+        throw new Error(`${title} is not a toast`);
+      }
+      return alert;
+    }
+
+    /** Serves the list from a page that the test changes. */
+    function serveAccounts(
+      initial: readonly OpenShellGatewayServiceAccountRecord[],
+    ) {
+      let items = initial;
+      mocks.list.mockImplementation(() => Promise.resolve(page(items)));
+      return (next: readonly OpenShellGatewayServiceAccountRecord[]) => {
+        items = next;
+      };
+    }
+
+    /** Reads the list again with the toolbar refresh action. */
+    async function refreshAccounts(user: ReturnType<typeof userEvent.setup>) {
+      const button = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Refresh gateway service accounts",
+      });
+      await waitFor(() => {
+        expect(button.disabled).toBe(false);
+      });
+      const calls = mocks.list.mock.calls.length;
+      await user.click(button);
+      await waitFor(() => {
+        expect(mocks.list.mock.calls.length).toBeGreaterThan(calls);
+        expect(button.disabled).toBe(false);
+      });
+    }
+
+    // Verifies: WEB-GLIS-18.08
+    it("lists default with an inline spinner for a pending row only", async () => {
+      mocks.list.mockResolvedValue(
+        page([
+          account,
+          { ...ciPipeline, defaultWorkspace: { status: "pending" } },
+          {
+            ...ciPipeline,
+            defaultWorkspace: { status: "ready" },
+            id: "account-release",
+            name: "release-bot",
+            workspaces: ["default"],
+          },
+          {
+            ...ciPipeline,
+            defaultWorkspace: failure,
+            id: "account-scanner",
+            name: "scanner",
+          },
+          { ...ciPipeline, id: "account-nightly", name: "nightly" },
+        ]),
+      );
+      renderPage();
+
+      await screen.findByText("ci-pipeline");
+      expect(listedWorkspaces("ci-pipeline")).toEqual(["default"]);
+      expect(spinnerOf("ci-pipeline")).not.toBeNull();
+      expect(listedWorkspaces("release-bot")).toEqual(["default"]);
+      expect(spinnerOf("release-bot")).toBeNull();
+      expect(listedWorkspaces("scanner")).toEqual([]);
+      expect(spinnerOf("scanner")).toBeNull();
+      expect(spinnerOf("nightly")).toBeNull();
+      expect(
+        within(rowOf("deploy-bot")).getByText("All workspaces"),
+      ).toBeTruthy();
+      expect(screen.queryByText(/to the default workspace/u)).toBeNull();
+      expect(screen.queryByText(/HyperShell retries/u)).toBeNull();
+      const toasts = screen.getByRole("list", { name: "Notifications" });
+      expect(toasts.className).toContain("pf-m-toast");
+      expect(toasts.getAttribute("aria-live")).toBe("polite");
+      expect(within(toasts).queryAllByRole("listitem")).toHaveLength(0);
+    });
+
+    // Verifies: WEB-GLIS-18.08, WEB-GLIS-18.09
+    it("refreshes every 3 seconds while pending and shows one success toast", async () => {
+      const user = userEvent.setup();
+      const serve = serveAccounts([
+        { ...ciPipeline, defaultWorkspace: { status: "pending" } },
+      ]);
+      renderPage();
+      await screen.findByText("ci-pipeline");
+      const firstCalls = mocks.list.mock.calls.length;
+
+      serve([
+        {
+          ...ciPipeline,
+          defaultWorkspace: { status: "ready" },
+          workspaces: ["default"],
+        },
+      ]);
+      // The 3-second refresh, not the 5-second transitional one, reads it.
+      await new Promise((resolve) => setTimeout(resolve, 3_600));
+      expect(mocks.list.mock.calls.length).toBeGreaterThan(firstCalls);
+      const alert = await findToast(
+        "ci-pipeline added to the default workspace",
+      );
+      expect(alert.className).toContain("pf-m-success");
+      expect(spinnerOf("ci-pipeline")).toBeNull();
+      expect(listedWorkspaces("ci-pipeline")).toEqual(["default"]);
+
+      await refreshAccounts(user);
+      expect(
+        screen.getAllByText("ci-pipeline added to the default workspace"),
+      ).toHaveLength(1);
+      const calls = mocks.list.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 5_500));
+      expect(mocks.list.mock.calls.length).toBe(calls);
+      // The success toast timed out after 3 seconds.
+      expect(toast("ci-pipeline added to the default workspace")).toBeNull();
+    }, 25_000);
+
+    // Verifies: WEB-GLIS-18.10
+    it("shows one danger toast for an observed failed membership", async () => {
+      const user = userEvent.setup();
+      const serve = serveAccounts([
+        { ...ciPipeline, defaultWorkspace: { status: "pending" } },
+      ]);
+      renderPage();
+      await screen.findByText("ci-pipeline");
+
+      serve([{ ...ciPipeline, defaultWorkspace: failure }]);
+      await refreshAccounts(user);
+      const alert = await findToast(
+        "HyperShell couldn't add ci-pipeline to the default workspace",
+      );
+      expect(alert.className).toContain("pf-m-danger");
+      expect(alert.textContent).toContain(
+        "OpenShell is not reachable. HyperShell retries automatically.",
+      );
+      expect(
+        within(alert).queryByRole("button", { name: /Retry/u }),
+      ).toBeNull();
+      expect(listedWorkspaces("ci-pipeline")).toEqual([]);
+
+      await refreshAccounts(user);
+      expect(
+        screen.getAllByText(
+          "HyperShell couldn't add ci-pipeline to the default workspace",
+        ),
+      ).toHaveLength(1);
+      await user.click(within(alert).getByRole("button", { name: "Close" }));
+      await waitFor(() => {
+        expect(
+          toast("HyperShell couldn't add ci-pipeline to the default workspace"),
+        ).toBeNull();
+      });
+    });
+
+    // Verifies: WEB-GLIS-18.11
+    it("does not replay an outcome after a return, and follows a pending row after one", async () => {
+      const user = userEvent.setup();
+      const serve = serveAccounts([
+        { ...ciPipeline, defaultWorkspace: { status: "pending" } },
+      ]);
+      const view = renderPage();
+      await screen.findByText("ci-pipeline");
+
+      // Leave and return while pending; the later ready read shows a toast.
+      view.rerenderPage({ isActive: false });
+      view.rerenderPage({ isActive: true });
+      await refreshAccounts(user);
+      serve([{ ...ciPipeline, defaultWorkspace: { status: "ready" } }]);
+      await refreshAccounts(user);
+      await findToast("ci-pipeline added to the default workspace");
+
+      // Leaving removes the toast, and the return shows none.
+      view.rerenderPage({ isActive: false });
+      expect(toast("ci-pipeline added to the default workspace")).toBeNull();
+      view.rerenderPage({ isActive: true });
+      await refreshAccounts(user);
+      expect(screen.queryByText(/to the default workspace/u)).toBeNull();
+    });
+
+    // Verifies: WEB-GLIS-18.12
+    it("shows no toast for an outcome that the setup modal showed", async () => {
+      const created: OpenShellGatewayServiceAccountRecord = {
+        ...ciPipeline,
+        defaultWorkspace: { status: "pending" },
+      };
+      let state: OpenShellGatewayServiceAccountRecord["defaultWorkspace"] = {
+        status: "pending",
+      };
+      let isCreated = false;
+      mocks.create.mockImplementation(() => {
+        isCreated = true;
+        return Promise.resolve({
+          credential: { ...connection, clientSecret: "literal-client-secret" },
+          serviceAccount: created,
+        });
+      });
+      mocks.list.mockImplementation(() =>
+        Promise.resolve(
+          page(
+            isCreated
+              ? [account, { ...created, defaultWorkspace: state }]
+              : [account],
+          ),
+        ),
+      );
+      mocks.get.mockImplementation(() =>
+        Promise.resolve({
+          connection,
+          serviceAccount: { ...created, defaultWorkspace: state },
+        }),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText("deploy-bot");
+
+      const createDialog = await openCreateDialog(user);
+      await user.click(
+        within(createDialog).getByRole("button", {
+          name: "Create gateway service account",
+        }),
+      );
+      const setupDialog = await screen.findByRole("dialog", {
+        name: "Set up ci-pipeline",
+      });
+      state = { status: "ready" };
+      await waitFor(
+        () => {
+          expect(setupDialog.textContent).toContain(
+            "Service account created. It can now use the default workspace.",
+          );
+        },
+        { timeout: 8_000 },
+      );
+      expect(toast("ci-pipeline added to the default workspace")).toBeNull();
+
+      await user.click(
+        within(setupDialog).getByRole("checkbox", {
+          name: "I saved the client secret in a secure secret manager.",
+        }),
+      );
+      await user.click(
+        within(setupDialog).getByRole("button", { name: "Finish setup" }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      await refreshAccounts(user);
+      expect(toast("ci-pipeline added to the default workspace")).toBeNull();
+    }, 20_000);
+
+    // Verifies: WEB-GLIS-18.12
+    it("shows the toast for an outcome observed after the setup modal closed while pending", async () => {
+      const created: OpenShellGatewayServiceAccountRecord = {
+        ...ciPipeline,
+        defaultWorkspace: { status: "pending" },
+      };
+      let state: OpenShellGatewayServiceAccountRecord["defaultWorkspace"] = {
+        status: "pending",
+      };
+      let isCreated = false;
+      mocks.create.mockImplementation(() => {
+        isCreated = true;
+        return Promise.resolve({
+          credential: { ...connection, clientSecret: "literal-client-secret" },
+          serviceAccount: created,
+        });
+      });
+      mocks.list.mockImplementation(() =>
+        Promise.resolve(
+          page(
+            isCreated
+              ? [account, { ...created, defaultWorkspace: state }]
+              : [account],
+          ),
+        ),
+      );
+      mocks.get.mockImplementation(() =>
+        Promise.resolve({
+          connection,
+          serviceAccount: { ...created, defaultWorkspace: state },
+        }),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText("deploy-bot");
+
+      const createDialog = await openCreateDialog(user);
+      await user.click(
+        within(createDialog).getByRole("button", {
+          name: "Create gateway service account",
+        }),
+      );
+      const setupDialog = await screen.findByRole("dialog", {
+        name: "Set up ci-pipeline",
+      });
+      await user.click(
+        within(setupDialog).getByRole("checkbox", {
+          name: "I saved the client secret in a secure secret manager.",
+        }),
+      );
+      await user.click(
+        within(setupDialog).getByRole("button", { name: "Finish setup" }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(screen.queryByText(/to the default workspace/u)).toBeNull();
+
+      state = failure;
+      await refreshAccounts(user);
+      await findToast(
+        "HyperShell couldn't add ci-pipeline to the default workspace",
+      );
+    }, 20_000);
+
+    // Verifies: WEB-GLIS-18.13
+    it("follows a role update to openshell-user", async () => {
+      const user = userEvent.setup();
+      const serve = serveAccounts([account]);
+      renderPage();
+      await screen.findByText("deploy-bot");
+
+      serve([
         {
           ...account,
           defaultWorkspace: { status: "pending" },
-          id: "account-2",
-          name: "pending-bot",
           role: "openshell-user",
         },
+      ]);
+      await refreshAccounts(user);
+      await waitFor(() => {
+        expect(spinnerOf("deploy-bot")).not.toBeNull();
+      });
+      serve([
         {
           ...account,
-          defaultWorkspace: {
-            message: "OpenShell is not reachable",
-            reason: "openshell_unavailable",
-            status: "failed",
-          },
-          id: "account-3",
-          name: "failed-bot",
+          defaultWorkspace: { status: "ready" },
           role: "openshell-user",
+          workspaces: ["default"],
         },
-        {
-          ...account,
-          id: "account-4",
-          name: "legacy-bot",
-          role: "openshell-user",
-        },
-      ]),
-    );
-    renderPage();
+      ]);
+      await refreshAccounts(user);
+      await findToast("deploy-bot added to the default workspace");
+    });
 
-    expect(await screen.findByText("pending-bot")).toBeTruthy();
-    expect(screen.getByText("Adding to the default workspace")).toBeTruthy();
-    expect(screen.getByText("Not added to the default workspace")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "OpenShell is not reachable. HyperShell retries automatically.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText("Added to the default workspace")).toBeNull();
+    // Verifies: WEB-GLIS-18.14
+    it("shows default with the spinner when workspace memberships are unavailable", async () => {
+      mocks.list.mockResolvedValue({
+        ...page([
+          { ...ciPipeline, defaultWorkspace: { status: "pending" } },
+          {
+            ...ciPipeline,
+            defaultWorkspace: { status: "ready" },
+            id: "account-release",
+            name: "release-bot",
+          },
+          account,
+        ]),
+        workspaceVisibility: { status: "unavailable" },
+      });
+      renderPage();
+
+      await screen.findByText("ci-pipeline");
+      expect(listedWorkspaces("ci-pipeline")).toEqual(["default"]);
+      expect(spinnerOf("ci-pipeline")).not.toBeNull();
+      expect(
+        within(rowOf("release-bot")).getByText("Unavailable"),
+      ).toBeTruthy();
+      expect(
+        within(rowOf("deploy-bot")).getByText("All workspaces"),
+      ).toBeTruthy();
+    });
   });
 
   // Verifies: OSG-SACC-11.03
@@ -804,6 +1181,68 @@ describe("ServiceAccountsPage", () => {
     ).toBeTruthy();
     expect(within(dialog).getByDisplayValue("release-bot")).toBeTruthy();
     expect(dialog.textContent).toContain("delete it and create a replacement");
+    expect(mocks.create).toHaveBeenCalledOnce();
+  });
+
+  it("disables create until the required name is complete", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("deploy-bot");
+
+    await user.click(
+      screen.getByRole("button", { name: "Create gateway service account" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Create gateway service account",
+    });
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    const name = within(dialog).getByRole("textbox", {
+      name: "Service account name",
+    });
+
+    expect(submit.disabled).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+    await user.type(name, "release-bot");
+    expect(submit.disabled).toBe(false);
+    await user.clear(name);
+    expect(submit.disabled).toBe(true);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  // Verifies: OSG-SACC-11
+  it("explains a denied create and keeps create disabled", async () => {
+    mocks.create.mockRejectedValue(new GatewayOperationError("denied"));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("deploy-bot");
+
+    await user.click(
+      screen.getByRole("button", { name: "Create gateway service account" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Create gateway service account",
+    });
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Service account name" }),
+      "release-bot",
+    );
+    await user.click(submit);
+
+    expect(
+      await within(dialog).findByText(
+        "You don't have permission to create a gateway service account for this gateway.",
+      ),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toContain(
+      "Review the values and try again.",
+    );
+    expect(submit.disabled).toBe(true);
+    expect(within(dialog).getByDisplayValue("release-bot")).toBeTruthy();
     expect(mocks.create).toHaveBeenCalledOnce();
   });
 

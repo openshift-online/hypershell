@@ -53,7 +53,7 @@ func TestGatewayControlRemovalStopsAtFirstFailure(t *testing.T) {
 	k.PrependReactor("delete", "backendtlspolicies", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("injected delete failure")
 	})
-	if err := in.removeGatewayControls(t.Context(), g); err == nil {
+	if err := in.removeGatewayControls(t.Context(), g, false); err == nil {
 		t.Fatal("failed backend policy removal reported success")
 	}
 	for _, item := range []struct {

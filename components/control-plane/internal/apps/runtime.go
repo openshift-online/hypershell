@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 
@@ -25,7 +26,6 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
@@ -129,6 +129,9 @@ func reportUnmet(ctx context.Context, conn grpc.ClientConnInterface, in *ingress
 		forEachManaged(ctx, client, clusterID, func(gw *pb.Gateway) {
 			state, reason, ok := observe(recordOf(gw), unmet)
 			if !ok {
+				return
+			}
+			if gw.GetServiceExposureState() == state && gw.GetServiceExposureReason() == reason && gw.GetObservedServiceExposureGeneration() == gw.GetServiceExposureGeneration() {
 				return
 			}
 			req := &pb.SyncServicesRequest{Namespace: gw.GetNamespace(), ObservedExposureGeneration: gw.GetServiceExposureGeneration(), ExposureState: state, ExposureReason: reason}
@@ -465,7 +468,7 @@ func (c *controller) suspendedBackends(ev *gatewayEvents, candidates []route, ga
 			live[r.Host] = r.Generation
 			continue
 		}
-		check := c.listenerChecks[types.UID(r.PodUID)]
+		check := c.listenerChecks[c.listenerKey(r)]
 		if gateLost || (withheld[r.Host] == ReasonListenerCertificate && check != nil && check.gateway == r.Gateway.Name && (check.running || check.state.serves())) {
 			suspended = append(suspended, r)
 			live[r.Host] = r.Generation
@@ -510,6 +513,8 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		if c.clusterGeneration != generation {
 			return
 		}
+		// Whether an enabled report is ready also depends on served hosts.
+		c.inventoryChangedLocked(g.Name)
 		if ok {
 			c.exposure[g.Name] = [2]string{state, reason}
 		} else {
@@ -569,7 +574,7 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		defer c.mu.RUnlock()
 		return c.clusterGeneration == generation && c.clusterReason == ""
 	}
-	res, err := in.reconcileGatewayGrant(ctx, g, services, authReady, len(candidates) > 0 || releaseErr != nil, suspended, currentGate)
+	res, err := in.reconcileGatewayGrant(ctx, g, services, authReady, len(candidates) > 0 || releaseErr != nil, suspended, currentGate, candidates...)
 	if err != nil {
 		if ev != nil {
 			ev.owned.Store(true)
@@ -636,6 +641,9 @@ func (c *controller) probeAndRelease(ctx context.Context, in *ingress, g Gateway
 	var errs []error
 	if serve && len(candidates) > 0 {
 		parentErr := in.ensureGrant(ctx, g, EndpointGrantRole)
+		if parentErr == nil && c.verificationMode() != "" {
+			parentErr = in.prepareProbeRoot(ctx, g)
+		}
 		if parentErr != nil {
 			errs = append(errs, parentErr)
 		}
@@ -649,7 +657,17 @@ func (c *controller) probeAndRelease(ctx context.Context, in *ingress, g Gateway
 			if !checked[scoped.Namespace] {
 				checked[scoped.Namespace] = true
 				if c.liveWorkspace(ctx, scoped) {
-					if err := in.ensureGrant(ctx, scoped, ProbeGrantRole); err != nil {
+					// Bootstrap the narrow policy before attachment.
+					if c.verificationMode() != "" {
+						if _, e := in.apply(ctx, gvrNetworkPolicy, buildNetworkPolicy(in.cfg, scoped)); e != nil {
+							errs = append(errs, e)
+							withheld[r.Host] = ReasonListenerCertificate
+							continue
+						}
+					}
+					if c.verificationMode() == "enforce" {
+						wanted[scoped.Namespace] = true
+					} else if err := in.ensureGrant(ctx, scoped, ProbeGrantRole); err != nil {
 						errs = append(errs, err)
 					} else {
 						wanted[scoped.Namespace] = true
@@ -662,6 +680,9 @@ func (c *controller) probeAndRelease(ctx context.Context, in *ingress, g Gateway
 				withheld[r.Host] = ReasonListenerCertificate
 			}
 		}
+	}
+	if c.verificationMode() == "enforce" {
+		wanted = nil
 	}
 	if err := in.pruneWorkspaceObjects(ctx, g, gvrRoleBinding, grantName(ProbeGrantRole, in.cfg.SystemNamespace), wanted); err != nil {
 		errs = append(errs, err)
@@ -733,6 +754,9 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 			slog.WarnContext(ctx, "Application Gateway confirmation unavailable", "error", confirmErr)
 		}
 	}
+	if err := configureVerifier(in, cfg); err != nil {
+		return err
+	}
 	if gate := IngressGate(cfg); gate != "" {
 		return reportUnmet(ctx, conn, in, clusterID, gate)
 	}
@@ -752,6 +776,14 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 		return err
 	}
 	c.inspection, _ = in.confirm.(*activeConfirmer)
+	if cfg.LocalAuthorization {
+		if c.inspection == nil || cfg.Issuer != appsverifier.Hyp0Issuer {
+			return errors.New("unsupported local authorization installation")
+		}
+		c.edgeChanged = make(chan struct{}, 1)
+		c.edgeApplied = map[string]string{}
+		in.authz = func() (authzPublication, error) { return localPublication(authz) }
+	}
 	c.ingress = in
 	c.appGateway = true
 	c.routeSlots = make(chan struct{}, 4)
@@ -763,6 +795,10 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 	go c.reportServiceLevels(ctx)
 	go c.clusterLoop(ctx, in)
 	go c.fleet(ctx, in.d, conn, clusterID, admin, cfg, keys, in)
+	if cfg.LocalAuthorization {
+		c.publishPolicies(ctx, cfg.SystemNamespace, authz)
+		return nil
+	}
 	l, err := net.Listen("tcp", fmt.Sprintf(":%d", authzPort))
 	if err != nil {
 		return err

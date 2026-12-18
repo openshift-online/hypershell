@@ -549,7 +549,7 @@ All fields in the table below SHALL be present on the Gateway response schema an
 
 `service_discovery_enabled` is the table's other exception: a user-intent field that an owner or administrator of a `managed` Gateway MAY change through REST `PATCH` (PLAT-DATA-23, SEC-RBAC-40). It is not a workload field.
 
-The Gateway list and Gateway REST representations SHALL also carry two read-only, computed values that are not stored columns: `can_manage_services` (the caller holds `gateway:owner` or `gateway:admin` on a `managed` Gateway, SEC-RBAC-40) and `exposed_service_count` (OSG-SVCX-16, omitted when unknown or not authorized).
+The Gateway list and Gateway REST representations SHALL also carry two read-only, computed values that are not stored columns: `can_manage_services` (the caller holds `gateway:owner` or `gateway:admin` on a `managed` Gateway, SEC-RBAC-40) and `exposed_service_count` (OSG-SVCX-16, omitted when unknown or not authorized). The gateway list MAY be sorted by `exposed_service_count`, with omitted counts last (OSG-SVCX-16).
 
 `dev_build` and `dev_build_metadata` SHALL be platform-managed desired-spec fields
 (control-plane-only, like `image`) because a change to either must be re-applied onto
@@ -558,7 +558,7 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 
 | Field | Type | Description |
 |---|---|---|
-| `image` | string | Gateway container image reference (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.12-rhaiv.2@sha256:...`) |
+| `image` | string | Gateway container image reference (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.12-rhaiv.3@sha256:...`) |
 | `supervisor_image` | string | Supervisor sidecar container image (default supplied by `GATEWAY_SUPERVISOR_IMAGE` env var on the control-plane deployment; see `deploy/base/platform-resources/controller.yaml`) |
 | `server_dns_names` | string[] | DNS names for TLS certificate SANs |
 | `oidc` | JSONB | OIDC authentication config: `{issuer, audience, jwks_ttl, roles_claim, admin_role, user_role, scopes_claim}` |

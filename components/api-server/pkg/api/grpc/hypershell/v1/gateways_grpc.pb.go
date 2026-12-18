@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	GatewayService_SyncServices_FullMethodName             = "/hypershell.v1.GatewayService/SyncServices"
+	GatewayService_SyncServiceLeases_FullMethodName        = "/hypershell.v1.GatewayService/SyncServiceLeases"
 	GatewayService_ReportServiceRouting_FullMethodName     = "/hypershell.v1.GatewayService/ReportServiceRouting"
 	GatewayService_GetGateway_FullMethodName               = "/hypershell.v1.GatewayService/GetGateway"
 	GatewayService_CreateGateway_FullMethodName            = "/hypershell.v1.GatewayService/CreateGateway"
@@ -39,6 +40,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type GatewayServiceClient interface {
 	SyncServices(ctx context.Context, in *SyncServicesRequest, opts ...grpc.CallOption) (*SyncServicesResponse, error)
+	SyncServiceLeases(ctx context.Context, in *SyncServiceLeasesRequest, opts ...grpc.CallOption) (*SyncServiceLeasesResponse, error)
 	ReportServiceRouting(ctx context.Context, in *ReportServiceRoutingRequest, opts ...grpc.CallOption) (*ReportServiceRoutingResponse, error)
 	GetGateway(ctx context.Context, in *GetGatewayRequest, opts ...grpc.CallOption) (*GetGatewayResponse, error)
 	CreateGateway(ctx context.Context, in *CreateGatewayRequest, opts ...grpc.CallOption) (*CreateGatewayResponse, error)
@@ -65,6 +67,16 @@ func (c *gatewayServiceClient) SyncServices(ctx context.Context, in *SyncService
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SyncServicesResponse)
 	err := c.cc.Invoke(ctx, GatewayService_SyncServices_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gatewayServiceClient) SyncServiceLeases(ctx context.Context, in *SyncServiceLeasesRequest, opts ...grpc.CallOption) (*SyncServiceLeasesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncServiceLeasesResponse)
+	err := c.cc.Invoke(ctx, GatewayService_SyncServiceLeases_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +217,7 @@ func (c *gatewayServiceClient) FinalizeGatewayDeletion(ctx context.Context, in *
 // for forward compatibility.
 type GatewayServiceServer interface {
 	SyncServices(context.Context, *SyncServicesRequest) (*SyncServicesResponse, error)
+	SyncServiceLeases(context.Context, *SyncServiceLeasesRequest) (*SyncServiceLeasesResponse, error)
 	ReportServiceRouting(context.Context, *ReportServiceRoutingRequest) (*ReportServiceRoutingResponse, error)
 	GetGateway(context.Context, *GetGatewayRequest) (*GetGatewayResponse, error)
 	CreateGateway(context.Context, *CreateGatewayRequest) (*CreateGatewayResponse, error)
@@ -229,6 +242,9 @@ type UnimplementedGatewayServiceServer struct{}
 
 func (UnimplementedGatewayServiceServer) SyncServices(context.Context, *SyncServicesRequest) (*SyncServicesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SyncServices not implemented")
+}
+func (UnimplementedGatewayServiceServer) SyncServiceLeases(context.Context, *SyncServiceLeasesRequest) (*SyncServiceLeasesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncServiceLeases not implemented")
 }
 func (UnimplementedGatewayServiceServer) ReportServiceRouting(context.Context, *ReportServiceRoutingRequest) (*ReportServiceRoutingResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportServiceRouting not implemented")
@@ -301,6 +317,24 @@ func _GatewayService_SyncServices_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(GatewayServiceServer).SyncServices(ctx, req.(*SyncServicesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GatewayService_SyncServiceLeases_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncServiceLeasesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayServiceServer).SyncServiceLeases(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GatewayService_SyncServiceLeases_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayServiceServer).SyncServiceLeases(ctx, req.(*SyncServiceLeasesRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -524,6 +558,10 @@ var GatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SyncServices",
 			Handler:    _GatewayService_SyncServices_Handler,
+		},
+		{
+			MethodName: "SyncServiceLeases",
+			Handler:    _GatewayService_SyncServiceLeases_Handler,
 		},
 		{
 			MethodName: "ReportServiceRouting",

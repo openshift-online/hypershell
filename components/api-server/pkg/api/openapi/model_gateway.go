@@ -90,7 +90,7 @@ type Gateway struct {
 	CredentialDriver *string `json:"credential_driver,omitempty"`
 	// How the OpenShell Kubernetes driver maps workspaces to namespaces. \"shared\" places all sandboxes in the gateway namespace; \"managed\" auto-creates per-workspace namespaces; \"operator\" uses pre-provisioned namespaces. Platform-managed (PLAT-DATA-23): the API server defaults it to \"managed\" at create, and no caller can set or change it. Always present on a stored gateway.
 	WorkspaceMode *string `json:"workspace_mode,omitempty"`
-	// Unexpired public and protected services on this gateway at list time. Omitted without service management access or a fresh managed inventory.
+	// Unexpired public and protected services on this gateway at list time. Omitted without service management access or a fresh managed inventory. The gateway list orders by it with `orderBy` `exposed_service_count asc` or `exposed_service_count desc`.
 	ExposedServiceCount *int32 `json:"exposed_service_count,omitempty"`
 	// Number of active (Running or Pending) agent sandboxes observed in the gateway namespace by the control plane
 	ActiveSandboxCount *int32 `json:"active_sandbox_count,omitempty"`

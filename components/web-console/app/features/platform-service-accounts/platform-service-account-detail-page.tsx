@@ -1,3 +1,4 @@
+import { detailTabPanelClassName } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   Alert,
   AlertActionLink,
@@ -38,7 +39,6 @@ import {
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { platformServiceAccountActionAvailability } from "./platform-service-account-actions";
 import { platformServiceAccountDetailMessages as messages } from "./platform-service-account-detail-messages";
-import styles from "./platform-service-account-detail-page.module.css";
 import { PlatformServiceAccountDetailsTab } from "./platform-service-account-details-tab";
 import {
   PlatformServiceAccountDialogs,
@@ -535,7 +535,7 @@ function LoadedDetailPage({
                   </TabTitleText>
                 }
               >
-                <div className={styles.tabPanel}>
+                <div className={detailTabPanelClassName}>
                   <PlatformServiceAccountDetailsTab account={account} />
                 </div>
               </Tab>
@@ -547,7 +547,7 @@ function LoadedDetailPage({
                   </TabTitleText>
                 }
               >
-                <div className={styles.tabPanel}>
+                <div className={detailTabPanelClassName}>
                   <PlatformServiceAccountOwnersTab
                     account={account}
                     collectionHref={collectionHref}
@@ -563,7 +563,7 @@ function LoadedDetailPage({
                   </TabTitleText>
                 }
               >
-                <div className={styles.tabPanel}>
+                <div className={detailTabPanelClassName}>
                   <PlatformServiceAccountGatewaysTab
                     account={account}
                     gatewayHref={gatewayHref}

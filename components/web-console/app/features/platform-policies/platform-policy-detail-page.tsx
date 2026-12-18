@@ -1,16 +1,19 @@
 import {
   additionalRules,
   formatDateTime,
+  gatewayMessages,
   GatewayStatus,
   policyFindingDetail,
   policyMessages,
   CedarCodeBlock,
+  detailTabPanelClassName,
   PolicyCedarRule,
   PolicyModeLabel,
   PolicyModeWithReason,
   PolicyOutcomeLabel,
   policyRuleResources,
   PolicyRulesTable,
+  ResourceRefreshButton,
   ResourceTable,
   type PolicyFindingOutcome,
   type PolicyMode,
@@ -22,16 +25,18 @@ import {
 import {
   ActionList,
   ActionListItem,
+  Alert,
+  AlertActionLink,
   Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
   Content,
   DescriptionList,
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
-  EmptyState,
-  EmptyStateActions,
-  EmptyStateBody,
-  EmptyStateFooter,
   ExpandableSection,
   Flex,
   FlexItem,
@@ -59,7 +64,7 @@ import {
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { ExternalLinkAltIcon, TimesIcon } from "@patternfly/react-icons";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useIntl } from "react-intl";
 
 import {
@@ -77,6 +82,10 @@ import {
   PlatformPolicyWriteAlert,
   type PlatformPolicyImpactView,
 } from "./platform-policy-dialogs";
+import {
+  PlatformPolicyLoadState,
+  type PlatformPolicyLoadStatus,
+} from "./platform-policy-load-state";
 import { platformPolicyPageSizes } from "./platform-policy-query-keys";
 import {
   gatewayLabel,
@@ -96,18 +105,36 @@ import {
   type PlatformPolicyGatewaysState,
 } from "./platform-policy-url-state";
 
-/** One server page of the policy findings sub-collection (PLAT-PGP-21). */
-export interface PlatformPolicyFindingsView {
+/**
+ * The load and refresh state of one detail tab's query, with the actions that
+ * refetch only that query (WEB-PADM-04, patterns/detail-tab-section.md).
+ */
+export interface PlatformPolicyTabQueryView {
+  /** The query failed, or a Retry refetch after a failure is in flight. */
   isError: boolean;
   isLoading: boolean;
+  /** A refetch of the tab's query is in flight. */
+  isRefreshing: boolean;
+  /** A Retry refetch after a failure is in flight. */
+  isRetrying: boolean;
+  onRefresh: () => void;
+  onRetry: () => void;
+}
+
+/** One server page of the policy findings sub-collection (PLAT-PGP-21). */
+export interface PlatformPolicyFindingsView extends PlatformPolicyTabQueryView {
+  /**
+   * The server `total` for the current gateway and outcome filters, shown in
+   * the tab title. Undefined while it is not known, so the title shows no
+   * count rather than zero (WEB-PADM-04, UIS-PERF-02).
+   */
+  count: number | undefined;
   items: readonly PlatformPolicyFinding[];
   total: number;
 }
 
 /** One server page of the policy gateways sub-collection (PLAT-PGP-23). */
-export interface PlatformPolicyGatewaysView {
-  isError: boolean;
-  isLoading: boolean;
+export interface PlatformPolicyGatewaysView extends PlatformPolicyTabQueryView {
   items: readonly PlatformPolicyGatewayStatus[];
   total: number;
 }
@@ -144,6 +171,8 @@ export interface PlatformPolicyDetailPageProps {
   isError: boolean;
   isLoading: boolean;
   isNotFound: boolean;
+  /** A Retry refetch of the failed policy read is in flight. */
+  isRetrying?: boolean;
   isWriting: boolean;
   links: PlatformPolicyDetailLinks;
   onConfirmDialog: (dialog: PlatformPolicyDialog) => void;
@@ -184,6 +213,35 @@ const conditionPresentation: Readonly<
   unsupported: { appearance: "danger", label: "rolloutUnsupported" },
 };
 
+/**
+ * One labeled section card of the Overview tab: an `h2` heading of the same
+ * size as the other tab headings in the card header, then its content in the
+ * card body (WEB-PADM-18, patterns/detail-page.md).
+ */
+function OverviewSection({
+  children,
+  title,
+}: {
+  children: React.ReactNode;
+  title: string;
+}) {
+  const headingId = useId();
+  return (
+    <Card aria-labelledby={headingId} component="section">
+      <CardHeader>
+        <CardTitle>
+          <Title headingLevel="h2" id={headingId} size="xl">
+            {title}
+          </Title>
+        </CardTitle>
+      </CardHeader>
+      <CardBody>
+        <Stack hasGutter>{children}</Stack>
+      </CardBody>
+    </Card>
+  );
+}
+
 function OverviewTab({
   globalMode,
   policy,
@@ -195,114 +253,215 @@ function OverviewTab({
   const [isCedarExpanded, setIsCedarExpanded] = useState(false);
   const rollout = rolloutSummary(policy);
   const unrecognized = additionalRules(policy.rendered);
+  const hasResourceRules = policyRuleResources(policy.rendered).length > 0;
+  // Two top-aligned columns of section cards that stack below `lg`, main
+  // column first. Main-column cards are one default gutter apart, the same
+  // space as between the columns; each card keeps its own height (WEB-PADM-18).
   return (
     <Grid hasGutter>
       <GridItem lg={7}>
-        <Stack hasGutter>
-          <StackItem>
-            <Title headingLevel="h2" size="xl">
-              {intl.formatMessage(messages.rulesTitle)}
-            </Title>
-          </StackItem>
-          <StackItem>
-            {policyRuleResources(policy.rendered).length ? (
-              <PolicyRulesTable name={policy.name} rules={policy.rendered} />
-            ) : unrecognized.length ? null : (
-              <Content component="p">
-                {intl.formatMessage(messages.noRecognizedRules)}
-              </Content>
-            )}
-          </StackItem>
-          {unrecognized.map((rule, index) => (
-            <StackItem key={`${String(index)}-${rule.cedar}`}>
-              <PolicyCedarRule rule={rule} />
-            </StackItem>
-          ))}
-          <StackItem>
-            <ExpandableSection
-              isExpanded={isCedarExpanded}
-              onToggle={(_event, expanded) => {
-                setIsCedarExpanded(expanded);
-              }}
-              toggleText={intl.formatMessage(messages.cedarSourceTitle)}
+        <Flex
+          alignItems={{ default: "alignItemsStretch" }}
+          direction={{ default: "column" }}
+          flexWrap={{ default: "nowrap" }}
+          gap={{ default: "gapMd" }}
+        >
+          <FlexItem>
+            <OverviewSection title={intl.formatMessage(messages.rulesTitle)}>
+              {hasResourceRules ? (
+                <StackItem>
+                  <PolicyRulesTable
+                    name={policy.name}
+                    rules={policy.rendered}
+                  />
+                </StackItem>
+              ) : null}
+              {!hasResourceRules && unrecognized.length === 0 ? (
+                <StackItem>
+                  <Content component="p">
+                    {intl.formatMessage(messages.noRecognizedRules)}
+                  </Content>
+                </StackItem>
+              ) : null}
+              {unrecognized.map((rule, index) => (
+                <StackItem key={`${String(index)}-${rule.cedar}`}>
+                  <PolicyCedarRule rule={rule} />
+                </StackItem>
+              ))}
+              <StackItem>
+                <ExpandableSection
+                  isExpanded={isCedarExpanded}
+                  onToggle={(_event, expanded) => {
+                    setIsCedarExpanded(expanded);
+                  }}
+                  toggleText={intl.formatMessage(messages.cedarSourceTitle)}
+                >
+                  <CedarCodeBlock source={policy.cedar} />
+                </ExpandableSection>
+              </StackItem>
+            </OverviewSection>
+          </FlexItem>
+          <FlexItem>
+            <OverviewSection
+              title={intl.formatMessage(policyMessages.messageForUsers)}
             >
-              <CedarCodeBlock source={policy.cedar} />
-            </ExpandableSection>
-          </StackItem>
-          <StackItem>
-            <Title headingLevel="h2" size="xl">
-              {intl.formatMessage(policyMessages.messageForUsers)}
-            </Title>
-            <Content component="blockquote">{policy.userMessage}</Content>
-            {policy.documentationUrl ? (
-              <Button
-                component="a"
-                href={policy.documentationUrl}
-                icon={<ExternalLinkAltIcon />}
-                iconPosition="end"
-                isInline
-                rel="noopener noreferrer"
-                target="_blank"
-                variant="link"
-              >
-                {intl.formatMessage(policyMessages.policyDocumentation)}
-              </Button>
-            ) : null}
-          </StackItem>
-        </Stack>
+              <StackItem>
+                <Content component="blockquote">{policy.userMessage}</Content>
+              </StackItem>
+              {policy.documentationUrl ? (
+                <StackItem>
+                  <Button
+                    component="a"
+                    href={policy.documentationUrl}
+                    icon={<ExternalLinkAltIcon />}
+                    iconPosition="end"
+                    isInline
+                    rel="noopener noreferrer"
+                    target="_blank"
+                    variant="link"
+                  >
+                    {intl.formatMessage(policyMessages.policyDocumentation)}
+                  </Button>
+                </StackItem>
+              ) : null}
+            </OverviewSection>
+          </FlexItem>
+        </Flex>
       </GridItem>
       <GridItem lg={5}>
-        <DescriptionList>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.columnAppliesTo)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {intl.formatMessage(
-                messages.appliesTo,
-                policyTargetSummary(policy.target),
-              )}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.columnEnforcement)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {intl.formatMessage(messages.enforcementValue, {
-                mode: policy.effectiveMode,
-                reason: globalMode === "enforce" ? "platform" : "policy",
-              })}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.columnApplied)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              <GatewayStatus
-                label={intl.formatMessage(messages.appliedOn, {
-                  applied: rollout.applied,
-                  total: rollout.total,
-                })}
-                status={rolloutStatusToken[rollout.appearance]}
-              />
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          {policy.updatedAt ? (
-            <DescriptionListGroup>
-              <DescriptionListTerm>
-                {intl.formatMessage(messages.lastUpdated)}
-              </DescriptionListTerm>
-              <DescriptionListDescription>
-                {formatDateTime(intl, policy.updatedAt)}
-              </DescriptionListDescription>
-            </DescriptionListGroup>
-          ) : null}
-        </DescriptionList>
+        <OverviewSection title={intl.formatMessage(messages.summaryTitle)}>
+          <StackItem>
+            <DescriptionList>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.columnAppliesTo)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {intl.formatMessage(
+                    messages.appliesTo,
+                    policyTargetSummary(policy.target),
+                  )}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.columnEnforcement)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {intl.formatMessage(messages.enforcementValue, {
+                    mode: policy.effectiveMode,
+                    reason: globalMode === "enforce" ? "platform" : "policy",
+                  })}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.columnApplied)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  <GatewayStatus
+                    label={intl.formatMessage(messages.appliedOn, {
+                      applied: rollout.applied,
+                      total: rollout.total,
+                    })}
+                    status={rolloutStatusToken[rollout.appearance]}
+                  />
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.lastUpdated)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {/* A missing or invalid time is the localized Unknown. */}
+                  {formatDateTime(intl, policy.updatedAt)}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+            </DescriptionList>
+          </StackItem>
+        </OverviewSection>
       </GridItem>
     </Grid>
   );
+}
+
+/**
+ * The heading block of a detail tab: a section heading, a short description,
+ * and a refresh action that refetches only the tab's query. It stays visible
+ * in every state of the tab (WEB-PADM-04, patterns/detail-tab-section.md).
+ */
+function TabSectionHeading({
+  description,
+  query,
+  refreshLabel,
+  title,
+}: {
+  description: string;
+  query: PlatformPolicyTabQueryView;
+  refreshLabel: string;
+  title: string;
+}) {
+  return (
+    <Flex
+      alignItems={{ default: "alignItemsFlexStart" }}
+      flexWrap={{ default: "wrap" }}
+      justifyContent={{ default: "justifyContentSpaceBetween" }}
+    >
+      <FlexItem>
+        <Title headingLevel="h2" size="xl">
+          {title}
+        </Title>
+        <Content component="p">{description}</Content>
+      </FlexItem>
+      <FlexItem>
+        <ResourceRefreshButton
+          ariaLabel={refreshLabel}
+          isRefreshing={query.isRefreshing}
+          onRefresh={query.onRefresh}
+        />
+      </FlexItem>
+    </Flex>
+  );
+}
+
+/**
+ * The rows region of a detail tab: a labelled spinner while the first page
+ * loads, or an inline danger alert with Retry when the tab's query fails.
+ * Retry is disabled and shows progress while its refetch is in flight; a
+ * failed refetch keeps the alert (patterns/error-recovery.md).
+ */
+function TabStatusContent({
+  errorTitle,
+  loadingLabel,
+  query,
+}: {
+  errorTitle: string;
+  loadingLabel: string;
+  query: PlatformPolicyTabQueryView;
+}) {
+  const intl = useIntl();
+  if (query.isError) {
+    return (
+      <Alert
+        actionLinks={
+          <AlertActionLink
+            isDisabled={query.isRetrying}
+            onClick={query.onRetry}
+            spinnerAriaValueText={intl.formatMessage(gatewayMessages.retrying)}
+            {...(query.isRetrying ? { isLoading: true } : {})}
+          >
+            {intl.formatMessage(gatewayMessages.retry)}
+          </AlertActionLink>
+        }
+        isInline
+        title={errorTitle}
+        variant="danger"
+      >
+        {intl.formatMessage(messages.loadErrorBody)}
+      </Alert>
+    );
+  }
+  return <Spinner aria-label={loadingLabel} />;
 }
 
 const conditionOptions: readonly PolicyRolloutCondition[] = [
@@ -446,20 +605,17 @@ function GatewaysTab({
     );
   };
 
-  let statusContent: React.ReactNode;
-  if (gateways.isLoading) {
-    statusContent = (
-      <Spinner aria-label={intl.formatMessage(messages.gatewaysLoading)} />
-    );
-  } else if (gateways.isError) {
-    statusContent = (
-      <Content component="p">
-        {intl.formatMessage(messages.gatewaysError)}
-      </Content>
-    );
-  }
+  // The toolbar stays while the rows region shows the load state.
+  const statusContent =
+    gateways.isError || gateways.isLoading ? (
+      <TabStatusContent
+        errorTitle={intl.formatMessage(messages.gatewaysError)}
+        loadingLabel={intl.formatMessage(messages.gatewaysLoading)}
+        query={gateways}
+      />
+    ) : undefined;
 
-  return (
+  const table = (
     <ResourceTable
       ariaLabel={intl.formatMessage(messages.gatewaysTableLabel)}
       columns={columns}
@@ -524,6 +680,20 @@ function GatewaysTab({
       state={tableState}
       statusContent={statusContent}
     />
+  );
+
+  return (
+    <Stack hasGutter>
+      <StackItem>
+        <TabSectionHeading
+          description={intl.formatMessage(messages.gatewaysDescription)}
+          query={gateways}
+          refreshLabel={intl.formatMessage(messages.gatewaysRefresh)}
+          title={intl.formatMessage(messages.gatewaysTitle)}
+        />
+      </StackItem>
+      <StackItem>{table}</StackItem>
+    </Stack>
   );
 }
 
@@ -750,20 +920,17 @@ function FindingsTab({
     );
   };
 
-  let statusContent: React.ReactNode;
-  if (findings.isLoading) {
-    statusContent = (
-      <Spinner aria-label={intl.formatMessage(messages.findingsLoading)} />
-    );
-  } else if (findings.isError) {
-    statusContent = (
-      <Content component="p">
-        {intl.formatMessage(messages.findingsError)}
-      </Content>
-    );
-  }
+  // The toolbar stays while the rows region shows the load state.
+  const statusContent =
+    findings.isError || findings.isLoading ? (
+      <TabStatusContent
+        errorTitle={intl.formatMessage(messages.findingsError)}
+        loadingLabel={intl.formatMessage(messages.findingsLoading)}
+        query={findings}
+      />
+    ) : undefined;
 
-  return (
+  const table = (
     <ResourceTable
       ariaLabel={tableLabel}
       columns={columns}
@@ -841,6 +1008,20 @@ function FindingsTab({
       statusContent={statusContent}
     />
   );
+
+  return (
+    <Stack hasGutter>
+      <StackItem>
+        <TabSectionHeading
+          description={intl.formatMessage(messages.findingsDescription)}
+          query={findings}
+          refreshLabel={intl.formatMessage(messages.findingsRefresh)}
+          title={intl.formatMessage(messages.findingsTabTitle)}
+        />
+      </StackItem>
+      <StackItem>{table}</StackItem>
+    </Stack>
+  );
 }
 
 /**
@@ -860,6 +1041,7 @@ export function PlatformPolicyDetailPage({
   isError,
   isLoading,
   isNotFound,
+  isRetrying = false,
   isWriting,
   links,
   onConfirmDialog,
@@ -877,45 +1059,21 @@ export function PlatformPolicyDetailPage({
   const intl = useIntl();
   const globalMode: PolicyMode = settings?.mode ?? "audit";
 
-  if (isLoading) {
+  if (isLoading || !policy || isError) {
+    let status: PlatformPolicyLoadStatus = "load-error";
+    if (isLoading) {
+      status = "loading";
+    } else if (isNotFound) {
+      status = "not-found";
+    }
     return (
-      <PageSection hasBodyWrapper={false} isFilled>
-        <Spinner aria-label={intl.formatMessage(messages.loading)} />
-      </PageSection>
-    );
-  }
-  if (!policy || isError) {
-    return (
-      <PageSection hasBodyWrapper={false} isFilled>
-        <EmptyState
-          headingLevel="h1"
-          titleText={intl.formatMessage(
-            isNotFound ? messages.notFoundTitle : messages.loadErrorTitle,
-          )}
-        >
-          <EmptyStateBody>
-            {intl.formatMessage(
-              isNotFound ? messages.notFoundBody : messages.loadErrorBody,
-            )}
-          </EmptyStateBody>
-          <EmptyStateFooter>
-            <EmptyStateActions>
-              {isNotFound ? null : (
-                <Button onClick={onRetry} variant="primary">
-                  {intl.formatMessage(messages.retry)}
-                </Button>
-              )}
-              <Button
-                component="a"
-                variant="link"
-                {...navigationLinkProps(links.listHref, links.onNavigate)}
-              >
-                {intl.formatMessage(messages.backToPolicies)}
-              </Button>
-            </EmptyStateActions>
-          </EmptyStateFooter>
-        </EmptyState>
-      </PageSection>
+      <PlatformPolicyLoadState
+        isRetrying={isRetrying}
+        listHref={links.listHref}
+        onNavigate={links.onNavigate}
+        onRetry={onRetry}
+        status={status}
+      />
     );
   }
 
@@ -1038,7 +1196,9 @@ export function PlatformPolicyDetailPage({
                   </TabTitleText>
                 }
               >
-                <OverviewTab globalMode={globalMode} policy={policy} />
+                <div className={detailTabPanelClassName}>
+                  <OverviewTab globalMode={globalMode} policy={policy} />
+                </div>
               </Tab>
               <Tab
                 eventKey="gateways"
@@ -1048,31 +1208,37 @@ export function PlatformPolicyDetailPage({
                   </TabTitleText>
                 }
               >
-                <GatewaysTab
-                  gateways={gateways}
-                  globalMode={globalMode}
-                  links={links}
-                  onStateChange={onGatewaysStateChange}
-                  state={gatewaysState}
-                />
+                <div className={detailTabPanelClassName}>
+                  <GatewaysTab
+                    gateways={gateways}
+                    globalMode={globalMode}
+                    links={links}
+                    onStateChange={onGatewaysStateChange}
+                    state={gatewaysState}
+                  />
+                </div>
               </Tab>
               <Tab
                 eventKey="findings"
                 title={
                   <TabTitleText>
-                    {intl.formatMessage(messages.tabFindings, {
-                      count: findings.total,
-                    })}
+                    {findings.count === undefined
+                      ? intl.formatMessage(messages.tabFindingsNoCount)
+                      : intl.formatMessage(messages.tabFindings, {
+                          count: findings.count,
+                        })}
                   </TabTitleText>
                 }
               >
-                <FindingsTab
-                  findings={findings}
-                  gatewayOptions={gatewayOptions}
-                  onGatewayOptionsSearchChange={onGatewayOptionsSearchChange}
-                  onStateChange={onFindingsStateChange}
-                  state={findingsState}
-                />
+                <div className={detailTabPanelClassName}>
+                  <FindingsTab
+                    findings={findings}
+                    gatewayOptions={gatewayOptions}
+                    onGatewayOptionsSearchChange={onGatewayOptionsSearchChange}
+                    onStateChange={onFindingsStateChange}
+                    state={findingsState}
+                  />
+                </div>
               </Tab>
             </Tabs>
           </StackItem>

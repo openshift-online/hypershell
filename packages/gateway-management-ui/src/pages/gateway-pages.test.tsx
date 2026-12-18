@@ -14,6 +14,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { GatewayOperationError } from "../application/gateway-types";
 import { GatewayUiProvider } from "../gateway-ui-provider";
 import type { GatewayConnection } from "../gateways/gateway-connections";
+import { detailTabPanelClassName } from "../shared/detail-tab-panel";
 import { GatewayPage, GatewaysPage, toGatewayDetailTab } from "./gateway-pages";
 
 const previewGateway: GatewayConnection = {
@@ -185,6 +186,30 @@ function renderPage(
   );
 }
 
+/** The header's sort state; a header without `aria-sort` is not sorted. */
+function columnSortState(name: string): string {
+  return (
+    screen.getByRole("columnheader", { name }).getAttribute("aria-sort") ??
+    "none"
+  );
+}
+
+/** The text of each body cell in the named column, in row order. */
+function columnText(label: string): (string | null)[] {
+  return Array.from(
+    document.querySelectorAll(`td[data-label="${label}"]`),
+    (cell) => cell.textContent,
+  );
+}
+
+// Gateways with multi-digit, zero and omitted service counts (WEB-GLIS-02.12).
+const servicesSortGateways: GatewayConnection[] = [
+  { ...previewGateway, exposedServiceCount: 0, id: "gw-zero", name: "gw-zero" },
+  { ...previewGateway, exposedServiceCount: 2, id: "gw-two", name: "gw-two" },
+  { ...previewGateway, exposedServiceCount: 10, id: "gw-ten", name: "gw-ten" },
+  { ...previewGateway, id: "gw-none", name: "gw-none" },
+];
+
 // An empty service-account list offers Create both in the toolbar and in the
 // empty state (WEB-GLIS-31); the toolbar action comes first.
 async function findToolbarServiceAccountCreate() {
@@ -286,6 +311,43 @@ describe("gateway shell pages", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.queryByText(panel)).toBeNull();
   });
+
+  // Verifies: WEB-GLIS-07.06
+  it("spaces each tab panel once below the tab bar", () => {
+    mockServiceAccountCollection();
+    const gateway = {
+      ...previewGateway,
+      canManageServices: true,
+      namespace: "demo",
+    };
+    renderPage(
+      () => (
+        <GatewayPage
+          gatewayId={gateway.id}
+          gateway={gateway}
+          services="Service from this gateway"
+        />
+      ),
+      { isPlatformAdmin: false },
+    );
+    const tabs = [
+      "Details",
+      "Connection",
+      "Services",
+      // A loading sub-collection tab keeps the same spacing.
+      "Gateway service accounts",
+    ];
+    for (const name of tabs) {
+      fireEvent.click(screen.getByRole("tab", { name }));
+      // The medium top spacer is on the panel's single root element, with no
+      // inline padding (patterns/detail-tab-section.md).
+      const content = screen.getByRole("tabpanel").children;
+      expect(content).toHaveLength(1);
+      expect(content[0]?.classList.contains(detailTabPanelClassName)).toBe(
+        true,
+      );
+    }
+  });
   // Verifies: WEB-GLIS-33.03
   it.each([false, true])(
     "gates service deep links without a gateway role (platform admin %s)",
@@ -313,6 +375,32 @@ describe("gateway shell pages", () => {
       expect(screen.getByText("Service permission required")).toBeTruthy();
     },
   );
+  // Verifies: WEB-GLIS-07.04
+  it("states the page purpose under the gateway name", () => {
+    renderPage(() => (
+      <GatewayPage
+        gatewayId="gateway-1"
+        gateway={{
+          clusterId: "cluster-east",
+          id: "gateway-1",
+          name: "team-a",
+          namespace: "openshell",
+          phase: "Running",
+          status: "Ready",
+        }}
+      />
+    ));
+
+    const heading = screen.getByRole("heading", { level: 1, name: "team-a" });
+    const purpose = screen.getByText(
+      "Connect to this gateway, manage who can use it, and review its configuration and policies.",
+    );
+    expect(purpose.tagName).toBe("P");
+    const header = heading.closest('[data-page-region="header"]');
+    expect(header?.contains(purpose)).toBe(true);
+    expect(purpose.textContent).not.toContain("team-a");
+    expect(purpose.textContent).not.toContain("Ready");
+  });
   // Verifies: OSG-HLTH-06.02
   it("renders gateway details with the shared connection actions", async () => {
     const user = userEvent.setup();
@@ -2121,6 +2209,148 @@ describe("gateway shell pages", () => {
     );
   });
 
+  // Verifies: WEB-GLIS-02.15
+  it("sorts by Services from the keyboard", async () => {
+    const user = userEvent.setup();
+    const onCollectionStateChange = vi.fn();
+    const collectionState = {
+      page: 1,
+      search: "",
+      size: 20,
+      sortDirection: "asc" as const,
+      sortField: "name" as const,
+    };
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={collectionState}
+        gateways={servicesSortGateways}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("none");
+    screen.getByRole("button", { name: "Services" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(onCollectionStateChange).toHaveBeenCalledWith(
+      {
+        ...collectionState,
+        onlyMine: false,
+        page: 1,
+        sortDirection: "asc",
+        sortField: "exposedServices",
+      },
+      "sort",
+    );
+  });
+
+  // Verifies: WEB-GLIS-02.12, WEB-GLIS-02.15
+  it("shows the Services sort state and reverses it", async () => {
+    const user = userEvent.setup();
+    const onCollectionStateChange = vi.fn();
+    const collectionState = {
+      page: 1,
+      search: "",
+      size: 20,
+      sortDirection: "asc" as const,
+      sortField: "exposedServices" as const,
+    };
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={collectionState}
+        gateways={servicesSortGateways}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("ascending");
+    expect(columnSortState("Created")).toBe("none");
+    // The API returns the page in count order; the page keeps that order.
+    expect(columnText("Gateway name")).toEqual([
+      "gw-zero",
+      "gw-two",
+      "gw-ten",
+      "gw-none",
+    ]);
+    expect(columnText("Services")).toEqual(["0", "2", "10", "Not available"]);
+
+    await user.click(screen.getByRole("button", { name: "Services" }));
+
+    expect(onCollectionStateChange).toHaveBeenCalledWith(
+      {
+        ...collectionState,
+        onlyMine: false,
+        page: 1,
+        sortDirection: "desc",
+      },
+      "sort",
+    );
+    expect(listGatewaysMock).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-GLIS-02.16
+  it("keeps the Services column while it is the sort on a page with no counts", () => {
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={{
+          page: 2,
+          search: "",
+          size: 20,
+          sortDirection: "desc",
+          sortField: "exposedServices",
+        }}
+        gateways={[{ ...previewGateway, canManageServices: false }]}
+        onCollectionStateChange={vi.fn()}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("descending");
+    expect(screen.getByText("Not available")).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-02.17
+  it("shows the recoverable error when the API rejects the Services sort", async () => {
+    listGatewaysMock.mockRejectedValue(new GatewayOperationError("unknown"));
+    const onCollectionStateChange = vi.fn();
+
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={{
+          page: 1,
+          search: "",
+          size: 20,
+          sortDirection: "desc",
+          sortField: "exposedServices",
+        }}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't load gateways")).toBeTruthy();
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    expect(retry.disabled).toBe(false);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Provision gateway" })
+        .getAttribute("href"),
+    ).toBe("/gateways/new");
+    expect(listGatewaysMock).toHaveBeenCalledOnce();
+    expect(listGatewaysMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sortDirection: "desc",
+        sortField: "exposedServices",
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(onCollectionStateChange).not.toHaveBeenCalled();
+  });
+
   it("renders Running with a semantic icon and no label chip", () => {
     renderPage(() => (
       <GatewaysPage gateways={[{ ...previewGateway, status: "Running" }]} />
@@ -2398,6 +2628,56 @@ describe("gateway shell pages", () => {
     expect(within(dialog).queryByText(/active sandbox/u)).toBeNull();
   });
 
+  // Verifies: WEB-UIEX-03
+  it("explains the disabled rename while the name is unchanged", async () => {
+    const user = userEvent.setup();
+    renderPage(() => <GatewaysPage gateways={previewGateways} />);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Actions for openshell-gateway-test",
+      }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Rename gateway" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Rename openshell-gateway-test",
+    });
+    const nameInput = within(dialog).getByRole("textbox", {
+      name: "Gateway name",
+    });
+    const submit = within(dialog).getByRole("button", {
+      name: "Rename gateway",
+    });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Enter a new name.")).toBeTruthy();
+    const describedBy = nameInput.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "Enter a new name.",
+    );
+
+    await user.clear(nameInput);
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+
+    // A name of only spaces is still missing.
+    await user.type(nameInput, " ");
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+
+    // Surrounding spaces do not change the name.
+    await user.clear(nameInput);
+    await user.type(nameInput, "openshell-gateway-test ");
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Enter a new name.")).toBeTruthy();
+    expect(within(dialog).queryByText("This field is required.")).toBeNull();
+
+    await user.type(nameInput, "2");
+    expect(within(dialog).queryByText("Enter a new name.")).toBeNull();
+    expect(nameInput.getAttribute("aria-describedby")).toBeNull();
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    expect(renameGatewayMock).not.toHaveBeenCalled();
+  });
+
   it("validates and recovers from a failed gateway rename", async () => {
     const user = userEvent.setup();
     renameGatewayMock.mockRejectedValue(new Error("conflict"));
@@ -2416,12 +2696,12 @@ describe("gateway shell pages", () => {
       name: "Gateway name",
     });
     await user.clear(nameInput);
-    await user.click(
-      within(dialog).getByRole("button", { name: "Rename gateway" }),
-    );
     expect(
-      await within(dialog).findByText("This field is required."),
-    ).toBeTruthy();
+      within(dialog)
+        .getByRole("button", { name: "Rename gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
     expect(renameGatewayMock).not.toHaveBeenCalled();
 
     await user.type(nameInput, "Existing gateway");

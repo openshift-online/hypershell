@@ -113,8 +113,6 @@ As a platform administrator, I want trend direction and percentile information t
 | --- | --- | --- | --- |
 | A signed-out user, or a signed-in user without the dashboard-operator role, is redirected to `/dashboard` instead of seeing the gate's Signed out or No role state. | `patterns/permission-gate.md` (replace the route with the Signed out or No role state) | The operational dashboard is the shared entry to every dashboard and is open to every signed-in user, so the redirect lands the user on a dashboard they can use. `/dashboard` shows the login when the user is signed out. | FR-002a |
 
-Audit record: `specs/web-console/audits/pattern-conformance.md` (`permission-gate` column, dashboard row).
-
 ### Data Contracts
 
 - **FR-025**: The dashboard data adapter SHALL reuse the existing operational-dashboard application boundary and SHALL NOT call the SDK, BFF, or browser `fetch` directly from presentation components.

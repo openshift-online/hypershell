@@ -68,7 +68,7 @@ create these Apps with webhooks disabled:
 | triage | `hypershell/fullsend/github-app/triage` | Issues: read and write |
 | coder | `hypershell/fullsend/github-app/coder` | Contents, Pull requests, Issues: read and write |
 | review | `hypershell/fullsend/github-app/review` | Pull requests, Issues: read and write; Contents, Checks, Actions: read |
-| dispatch | `hypershell/fullsend/github-app/dispatch` | Issues, Pull requests: read and write; Checks: read |
+| dispatch | `hypershell/fullsend/github-app/dispatch` | Issues, Pull requests: read and write; Checks, Actions: read |
 
 Metadata (read) is implied for all four. Do not grant `Workflows` or
 `Administration`. Coder and review must be separate Apps, because GitHub does
@@ -162,7 +162,7 @@ required `FULLSEND_AWS_ROLE_ARN` is set in step 1a and has no default.
 | `FULLSEND_MAX_FAILURES` | `3` | Failures before an item is blocked |
 | `FULLSEND_AWS_REGION` | `us-east-1` | AWS region of the Secrets Manager secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | `hypershell/fullsend/github-app/` | Name prefix of the GitHub App secrets; the secret for a role is `<prefix><role>` |
-| `FULLSEND_OPENSHELL_VERSION` | `v0.1.12-rhaiv.2` | OpenShell release whose CLI the workflow installs to drive the gateway |
+| `FULLSEND_OPENSHELL_VERSION` | `v0.1.12-rhaiv.3` | OpenShell release whose CLI the workflow installs to drive the gateway |
 | `FULLSEND_API_URL` | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the gateway and serves the CI token broker |
 | `FULLSEND_SERVICE_ACCOUNT` | `fullsend-hosted` | PlatformServiceAccount the run acts as through the CI token broker |
 | `FULLSEND_CI_PROVIDER` | `github-actions` | `CIProvider` name the workflow sends to the CI token broker |

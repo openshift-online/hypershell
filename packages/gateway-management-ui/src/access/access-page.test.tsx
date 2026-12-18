@@ -802,6 +802,40 @@ describe("AccessPage", () => {
     });
   });
 
+  // Verifies: WEB-ACC-04.04
+  it("says that a person is missing while Grant access is disabled", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([{ name: "Dana Scully", username: "dana" }]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Search the identity directory",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Grant access",
+    });
+    const label = dialog.querySelector('label[for="gateway-access-directory"]');
+    // The required marker of the form group label.
+    expect(label?.textContent).toContain("*");
+    expect(picker.getAttribute("aria-required")).toBe("true");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Select a person.")).toBeTruthy();
+    const describedBy = picker.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "Select a person.",
+    );
+
+    await user1.click(picker);
+    await user1.click(await screen.findByText(/Dana Scully/u));
+    expect(within(dialog).queryByText("Select a person.")).toBeNull();
+    expect(picker.getAttribute("aria-describedby")).toBeNull();
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
   /** Types into the Person picker and waits for the people it lists. */
   async function searchPeople(user1: ReturnType<typeof userEvent.setup>) {
     await user1.click(screen.getByRole("button", { name: "Grant access" }));
@@ -1098,29 +1132,123 @@ describe("AccessPage", () => {
       return screen.findByRole("dialog", { name: "Access granted" });
     }
 
+    /** The `<tr>` of the row that shows `text`. */
+    function rowOf(text: string): HTMLElement {
+      const row = screen.getByText(text).closest("tr");
+      if (!row) {
+        throw new Error(`no table row shows ${text}`);
+      }
+      return row;
+    }
+
+    /** The workspace names that a row's Workspaces cell lists. */
+    function listedWorkspaces(text: string): string[] {
+      return within(rowOf(text))
+        .queryAllByRole("listitem")
+        .map((item) => item.textContent.trim());
+    }
+
+    function spinnerOf(text: string, name: string) {
+      return within(rowOf(text)).queryByRole("progressbar", {
+        name: `Adding ${name} to the default workspace`,
+      });
+    }
+
+    /** The toast with this title, or null. */
+    function toast(title: string): HTMLElement | null {
+      const titleElement = screen.queryByText(title);
+      const alert = titleElement?.closest<HTMLElement>(".pf-v6-c-alert");
+      return alert ?? null;
+    }
+
+    /** Waits for the toast with this title. */
+    async function findToast(title: string): Promise<HTMLElement> {
+      const titleElement = await screen.findByText(title);
+      const alert = titleElement.closest<HTMLElement>(".pf-v6-c-alert");
+      if (!alert) {
+        throw new Error(`${title} is not a toast`);
+      }
+      return alert;
+    }
+
+    function readyToast(name: string) {
+      return toast(`${name} added to the default workspace`);
+    }
+
+    function failedToast(name: string) {
+      return toast(`HyperShell couldn't add ${name} to the default workspace`);
+    }
+
+    /** Closes a dialog with one of its Close buttons. */
+    async function closeDialog(
+      user1: ReturnType<typeof userEvent.setup>,
+      dialog: HTMLElement,
+    ) {
+      const [close] = within(dialog).getAllByRole("button", { name: "Close" });
+      if (!close) {
+        throw new Error("the dialog has no Close button");
+      }
+      await user1.click(close);
+    }
+
+    /** Reads the access list again with the toolbar refresh action. */
+    async function refreshAccess(user1: ReturnType<typeof userEvent.setup>) {
+      const button = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Refresh access list",
+      });
+      await waitFor(() => {
+        expect(button.disabled).toBe(false);
+      });
+      const calls = mocks.list.mock.calls.length;
+      await user1.click(button);
+      await waitFor(() => {
+        expect(mocks.list.mock.calls.length).toBeGreaterThan(calls);
+        expect(button.disabled).toBe(false);
+      });
+    }
+
+    /** Serves the access list from a page that the test changes. */
+    function serveAccess(initial: readonly GatewayAccessGrantRecord[]) {
+      let items = initial;
+      mocks.list.mockImplementation(() =>
+        Promise.resolve(accessPage(items, ownerCapabilities)),
+      );
+      return (next: readonly GatewayAccessGrantRecord[]) => {
+        items = next;
+      };
+    }
+
+    const oidcFailure: GatewayAccessGrantRecord["defaultWorkspace"] = {
+      message: "gateway OIDC client is not ready",
+      reason: "gateway_oidc_not_ready",
+      status: "failed",
+    };
+
     // Verifies: WEB-ACC-05.08
-    it("shows each row's default-workspace state", async () => {
+    it("lists default with an inline spinner for a pending row only", async () => {
       mocks.list.mockResolvedValue(
         accessPage(
           [
             creator,
-            { ...user, defaultWorkspace: { status: "ready" } },
+            admin,
             { ...dana, defaultWorkspace: { status: "pending" } },
             {
-              ...securityScanner,
-              defaultWorkspace: {
-                message: "gateway OIDC client is not ready",
-                reason: "gateway_oidc_not_ready",
-                status: "failed",
-              },
+              ...user,
+              defaultWorkspace: { status: "ready" },
+              name: "Ella Ready",
+              roleBindingId: "rb-ella",
+              userId: "u-ella",
+              username: "ella",
+              workspaces: ["default", "billing"],
             },
             {
               ...user,
-              defaultWorkspace: { status: "failed" },
-              name: "Fay Fallback",
-              roleBindingId: "rb-fay",
-              userId: "u-fay",
-              username: "fay",
+              defaultWorkspace: oidcFailure,
+              name: "Finn Failed",
+              roleBindingId: "rb-finn",
+              userId: "u-finn",
+              username: "finn",
+              workspaces: ["billing"],
             },
           ],
           ownerCapabilities,
@@ -1128,51 +1256,499 @@ describe("AccessPage", () => {
       );
       renderPage();
 
+      await screen.findByText("Dana Scully");
+      expect(listedWorkspaces("Dana Scully")).toEqual(["default"]);
+      expect(spinnerOf("Dana Scully", "Dana Scully")).not.toBeNull();
+      expect(listedWorkspaces("Ella Ready")).toEqual(["billing", "default"]);
+      expect(spinnerOf("Ella Ready", "Ella Ready")).toBeNull();
+      // A failed row lists only what the server reports; no `default` is added.
+      expect(listedWorkspaces("Finn Failed")).toEqual(["billing"]);
+      expect(spinnerOf("Finn Failed", "Finn Failed")).toBeNull();
       expect(
-        await screen.findByText("Added to the default workspace"),
+        within(rowOf("Amy Admin")).getByText("All workspaces"),
       ).toBeTruthy();
-      expect(screen.getByText("Adding to the default workspace")).toBeTruthy();
-      expect(
-        screen.getAllByText("Not added to the default workspace"),
-      ).toHaveLength(2);
-      expect(
-        screen.getByText(
-          "gateway OIDC client is not ready. HyperShell retries automatically.",
+      expect(screen.queryAllByRole("progressbar")).toHaveLength(1);
+      // No status sentence and no toast for a first observation.
+      expect(screen.queryByText(/to the default workspace/u)).toBeNull();
+      expect(screen.queryByText(/HyperShell retries/u)).toBeNull();
+      const toasts = screen.getByRole("list", { name: "Notifications" });
+      expect(toasts.className).toContain("pf-m-toast");
+      expect(toasts.getAttribute("aria-live")).toBe("polite");
+      expect(within(toasts).queryAllByRole("listitem")).toHaveLength(0);
+    });
+
+    // Verifies: WEB-ACC-05.08
+    it("lists default once, before the other names, while pending", async () => {
+      mocks.list.mockResolvedValue(
+        accessPage(
+          [
+            {
+              ...dana,
+              defaultWorkspace: { status: "pending" },
+              workspaces: ["research", "default"],
+            },
+          ],
+          ownerCapabilities,
         ),
-      ).toBeTruthy();
-      expect(
-        screen.getByText(
-          "The gateway did not accept the request. HyperShell retries automatically.",
-        ),
-      ).toBeTruthy();
+      );
+      renderPage();
+
+      await screen.findByText("Dana Scully");
+      expect(listedWorkspaces("Dana Scully")).toEqual(["default", "research"]);
     });
 
     // Verifies: WEB-ACC-05.09
-    it("refreshes the access list until no row is pending", async () => {
-      mocks.list
-        .mockResolvedValueOnce(
-          accessPage(
-            [creator, { ...dana, defaultWorkspace: { status: "pending" } }],
-            ownerCapabilities,
-          ),
-        )
-        .mockResolvedValue(
-          accessPage(
-            [creator, { ...dana, defaultWorkspace: { status: "ready" } }],
-            ownerCapabilities,
-          ),
-        );
+    it("shows one success toast for an observed ready membership and stops refreshing", async () => {
+      const user1 = userEvent.setup();
+      const serve = serveAccess([
+        creator,
+        { ...dana, defaultWorkspace: { status: "pending" } },
+      ]);
       renderPage();
+      await screen.findByText("Dana Scully");
+      expect(spinnerOf("Dana Scully", "Dana Scully")).not.toBeNull();
 
-      expect(
-        await screen.findByText("Adding to the default workspace"),
-      ).toBeTruthy();
-      const ready = await screen.findByText(
-        "Added to the default workspace",
-        undefined,
+      serve([
+        creator,
+        {
+          ...dana,
+          defaultWorkspace: { status: "ready" },
+          workspaces: ["default"],
+        },
+      ]);
+      // The 3-second refresh follows the pending row.
+      await waitFor(
+        () => {
+          expect(readyToast("Dana Scully")).not.toBeNull();
+        },
         { timeout: 8_000 },
       );
-      expect(ready).toBeTruthy();
+      const alert = readyToast("Dana Scully");
+      expect(alert?.className).toContain("pf-m-success");
+      expect(alert?.textContent).not.toContain("successfully");
+      expect(spinnerOf("Dana Scully", "Dana Scully")).toBeNull();
+      expect(listedWorkspaces("Dana Scully")).toEqual(["default"]);
+
+      // Later reads of the same state show no further toast.
+      await refreshAccess(user1);
+      expect(
+        screen.getAllByText("Dana Scully added to the default workspace"),
+      ).toHaveLength(1);
+
+      // The toast times out after 3 seconds.
+      await waitFor(
+        () => {
+          expect(readyToast("Dana Scully")).toBeNull();
+        },
+        { timeout: 5_000 },
+      );
+      const calls = mocks.list.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 3_500));
+      expect(mocks.list.mock.calls.length).toBe(calls);
+      expect(screen.queryByText(/added to the default workspace/u)).toBeNull();
+    }, 25_000);
+
+    // Verifies: WEB-ACC-05.09
+    it("closes a toast with its close button", async () => {
+      const user1 = userEvent.setup();
+      const serve = serveAccess([
+        { ...dana, defaultWorkspace: { status: "pending" } },
+      ]);
+      renderPage();
+      await screen.findByText("Dana Scully");
+
+      serve([{ ...dana, defaultWorkspace: { status: "ready" } }]);
+      await refreshAccess(user1);
+      const alert = await findToast(
+        "Dana Scully added to the default workspace",
+      );
+      const close = within(alert).getByRole("button", { name: "Close" });
+      await user1.click(close);
+      await waitFor(() => {
+        expect(readyToast("Dana Scully")).toBeNull();
+      });
+    });
+
+    // Verifies: WEB-ACC-05.13
+    it("shows one danger toast for an observed failed membership", async () => {
+      const user1 = userEvent.setup();
+      const serve = serveAccess([
+        { ...dana, defaultWorkspace: { status: "pending" } },
+        {
+          ...user,
+          defaultWorkspace: { status: "pending" },
+          name: "Fay Fallback",
+          roleBindingId: "rb-fay",
+          userId: "u-fay",
+          username: "fay",
+          workspaces: [],
+        },
+      ]);
+      renderPage();
+      await screen.findByText("Dana Scully");
+
+      serve([
+        { ...dana, defaultWorkspace: oidcFailure },
+        {
+          ...user,
+          defaultWorkspace: { status: "failed" },
+          name: "Fay Fallback",
+          roleBindingId: "rb-fay",
+          userId: "u-fay",
+          username: "fay",
+          workspaces: [],
+        },
+      ]);
+      await refreshAccess(user1);
+
+      // Outcomes observed at the same time stack as one toast each.
+      const alert = await findToast(
+        "HyperShell couldn't add Dana Scully to the default workspace",
+      );
+      expect(alert.className).toContain("pf-m-danger");
+      expect(alert.textContent).toContain(
+        "gateway OIDC client is not ready. HyperShell retries automatically.",
+      );
+      expect(
+        within(alert).queryByRole("button", { name: /Retry/u }),
+      ).toBeNull();
+      expect(failedToast("Fay Fallback")?.textContent).toContain(
+        "The gateway did not accept the request. HyperShell retries automatically.",
+      );
+      const toasts = screen.getByRole("list", { name: "Notifications" });
+      expect(within(toasts).getAllByRole("listitem")).toHaveLength(2);
+      expect(listedWorkspaces("Dana Scully")).toEqual([]);
+      expect(within(rowOf("Dana Scully")).getByText("None")).toBeTruthy();
+      // Focus stays where it was.
+      expect(alert.contains(document.activeElement)).toBe(false);
+
+      await refreshAccess(user1);
+      expect(
+        screen.getAllByText(
+          "HyperShell couldn't add Dana Scully to the default workspace",
+        ),
+      ).toHaveLength(1);
+      // The danger toast stays longer than the success timeout, then times out
+      // after 5 seconds.
+      await new Promise((resolve) => setTimeout(resolve, 3_500));
+      expect(failedToast("Dana Scully")).not.toBeNull();
+      await waitFor(
+        () => {
+          expect(failedToast("Dana Scully")).toBeNull();
+        },
+        { timeout: 4_000 },
+      );
+    }, 25_000);
+
+    // Verifies: WEB-ACC-05.09
+    it("shows no toast when a pending row leaves the user tier or the page", async () => {
+      const user1 = userEvent.setup();
+      const serve = serveAccess([
+        creator,
+        { ...dana, defaultWorkspace: { status: "pending" } },
+        {
+          ...user,
+          defaultWorkspace: { status: "pending" },
+          name: "Ella Gone",
+          roleBindingId: "rb-ella",
+          userId: "u-ella",
+          username: "ella",
+        },
+      ]);
+      renderPage();
+      await screen.findByText("Dana Scully");
+
+      serve([creator, { ...dana, role: "admin" }]);
+      await refreshAccess(user1);
+      await waitFor(() => {
+        expect(screen.queryByText("Ella Gone")).toBeNull();
+      });
+      expect(
+        within(rowOf("Dana Scully")).getByText("All workspaces"),
+      ).toBeTruthy();
+      expect(screen.queryByText(/to the default workspace/u)).toBeNull();
+    });
+
+    // Verifies: WEB-ACC-05.14
+    it("does not replay an outcome after a remount or a return to the tab", async () => {
+      const user1 = userEvent.setup();
+      const serve = serveAccess([
+        { ...dana, defaultWorkspace: { status: "pending" } },
+      ]);
+      const view = renderPage();
+      await screen.findByText("Dana Scully");
+      serve([{ ...dana, defaultWorkspace: { status: "ready" } }]);
+      await refreshAccess(user1);
+      await waitFor(() => {
+        expect(readyToast("Dana Scully")).not.toBeNull();
+      });
+
+      // Another tab of the gateway removes the toast; the return shows none.
+      view.rerenderPage({ isActive: false });
+      expect(readyToast("Dana Scully")).toBeNull();
+      view.rerenderPage({ isActive: true });
+      await refreshAccess(user1);
+      expect(readyToast("Dana Scully")).toBeNull();
+
+      // A remount with the cached ready row (a browser refresh reads it
+      // first) shows no toast either.
+      view.unmount();
+      renderPage();
+      await screen.findByText("Dana Scully");
+      await refreshAccess(user1);
+      expect(screen.queryByText(/to the default workspace/u)).toBeNull();
+      expect(listedWorkspaces("Dana Scully")).toEqual([]);
+    });
+
+    // Verifies: WEB-ACC-05.15
+    it("follows a pending row after a return, but not a change made while away", async () => {
+      const user1 = userEvent.setup();
+      const serve = serveAccess([
+        { ...dana, defaultWorkspace: { status: "pending" } },
+      ]);
+      const view = renderPage();
+      await screen.findByText("Dana Scully");
+
+      view.rerenderPage({ isActive: false });
+      view.rerenderPage({ isActive: true });
+      await refreshAccess(user1);
+      serve([{ ...dana, defaultWorkspace: { status: "ready" } }]);
+      await refreshAccess(user1);
+      await waitFor(() => {
+        expect(readyToast("Dana Scully")).not.toBeNull();
+      });
+
+      // The membership becomes ready while the user is on another tab.
+      serve([
+        {
+          ...dana,
+          defaultWorkspace: { status: "pending" },
+          name: "Dan Away",
+          userId: "u-dan",
+          username: "dan",
+        },
+      ]);
+      await refreshAccess(user1);
+      await screen.findByText("Dan Away");
+      view.rerenderPage({ isActive: false });
+      serve([
+        {
+          ...dana,
+          defaultWorkspace: { status: "ready" },
+          name: "Dan Away",
+          userId: "u-dan",
+          username: "dan",
+        },
+      ]);
+      view.rerenderPage({ isActive: true });
+      await refreshAccess(user1);
+      await waitFor(() => {
+        expect(spinnerOf("Dan Away", "Dan Away")).toBeNull();
+      });
+      expect(readyToast("Dan Away")).toBeNull();
+    }, 20_000);
+
+    // Verifies: WEB-ACC-05.16
+    it("shows no toast for an outcome that the Grant access dialog showed", async () => {
+      const user1 = userEvent.setup();
+      let state: GatewayAccessGrantRecord["defaultWorkspace"] = {
+        status: "pending",
+      };
+      let granted = false;
+      mocks.grant.mockImplementation(() => {
+        granted = true;
+        return Promise.resolve({ ...dana, defaultWorkspace: state });
+      });
+      mocks.list.mockImplementation(() =>
+        Promise.resolve(
+          accessPage(
+            granted
+              ? [creator, { ...dana, defaultWorkspace: state }]
+              : [creator],
+            ownerCapabilities,
+          ),
+        ),
+      );
+
+      const result = await grantDana();
+      state = { status: "ready" };
+      expect(
+        await within(result).findByText(
+          "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
+          undefined,
+          { timeout: 8_000 },
+        ),
+      ).toBeTruthy();
+      expect(readyToast("Dana Scully")).toBeNull();
+
+      await closeDialog(user1, result);
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      await refreshAccess(user1);
+      expect(readyToast("Dana Scully")).toBeNull();
+    }, 20_000);
+
+    // Verifies: WEB-ACC-05.16
+    it("shows the toast for an outcome observed after the dialog closed while pending", async () => {
+      const user1 = userEvent.setup();
+      let state: GatewayAccessGrantRecord["defaultWorkspace"] = {
+        status: "pending",
+      };
+      let granted = false;
+      mocks.grant.mockImplementation(() => {
+        granted = true;
+        return Promise.resolve({ ...dana, defaultWorkspace: state });
+      });
+      mocks.list.mockImplementation(() =>
+        Promise.resolve(
+          accessPage(
+            granted
+              ? [creator, { ...dana, defaultWorkspace: state }]
+              : [creator],
+            ownerCapabilities,
+          ),
+        ),
+      );
+
+      const result = await grantDana();
+      expect(
+        within(result).getByText(
+          "Access granted. Adding this person to the default workspace. The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+      await closeDialog(user1, result);
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      await screen.findByText("Dana Scully");
+      expect(readyToast("Dana Scully")).toBeNull();
+
+      state = { status: "ready" };
+      await refreshAccess(user1);
+      await waitFor(() => {
+        expect(readyToast("Dana Scully")).not.toBeNull();
+      });
+    }, 20_000);
+
+    // Verifies: WEB-ACC-05.17
+    it("follows a role change to User and re-arms the toast", async () => {
+      const user1 = userEvent.setup();
+      const erin: GatewayAccessGrantRecord = {
+        ...admin,
+        name: "Erin Admin",
+        roleBindingId: "rb-erin",
+        userId: "u-erin",
+        username: "erin",
+      };
+      const serve = serveAccess([creator, erin]);
+      renderPage();
+      await screen.findByText("Erin Admin");
+      expect(
+        within(rowOf("Erin Admin")).getByText("All workspaces"),
+      ).toBeTruthy();
+
+      serve([
+        creator,
+        { ...erin, defaultWorkspace: { status: "pending" }, role: "user" },
+      ]);
+      await refreshAccess(user1);
+      await waitFor(() => {
+        expect(spinnerOf("Erin Admin", "Erin Admin")).not.toBeNull();
+      });
+      serve([
+        creator,
+        {
+          ...erin,
+          defaultWorkspace: { status: "ready" },
+          role: "user",
+          workspaces: ["default"],
+        },
+      ]);
+      await refreshAccess(user1);
+      await waitFor(() => {
+        expect(readyToast("Erin Admin")).not.toBeNull();
+      });
+
+      serve([creator, erin]);
+      await refreshAccess(user1);
+      serve([
+        creator,
+        { ...erin, defaultWorkspace: { status: "pending" }, role: "user" },
+      ]);
+      await refreshAccess(user1);
+      serve([
+        creator,
+        { ...erin, defaultWorkspace: oidcFailure, role: "user" },
+      ]);
+      await refreshAccess(user1);
+      await waitFor(() => {
+        expect(failedToast("Erin Admin")).not.toBeNull();
+      });
+    }, 20_000);
+
+    // Verifies: WEB-ACC-05.18
+    it("shows default with the spinner when workspace memberships are unavailable", async () => {
+      mocks.list.mockResolvedValue({
+        ...accessPage(
+          [
+            { ...dana, defaultWorkspace: { status: "pending" } },
+            {
+              ...user,
+              defaultWorkspace: { status: "ready" },
+              name: "Ella Ready",
+              roleBindingId: "rb-ella",
+              userId: "u-ella",
+              username: "ella",
+              workspaces: [],
+            },
+          ],
+          ownerCapabilities,
+          [],
+        ),
+        workspaceVisibility: { status: "unavailable" },
+      });
+      renderPage();
+
+      await screen.findByText("Dana Scully");
+      expect(listedWorkspaces("Dana Scully")).toEqual(["default"]);
+      expect(spinnerOf("Dana Scully", "Dana Scully")).not.toBeNull();
+      expect(within(rowOf("Ella Ready")).getByText("Unavailable")).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-05.19
+    it("shows no spinner or toast for rows without a tracked membership", async () => {
+      const user1 = userEvent.setup();
+      mocks.list.mockResolvedValue(
+        accessPage(
+          [
+            creator,
+            admin,
+            { ...dana, workspaces: [] },
+            {
+              ...user,
+              // An unknown status maps to no tracked membership in the adapter.
+              defaultWorkspace: undefined,
+              name: "Uri Unknown",
+              roleBindingId: "rb-uri",
+              userId: "u-uri",
+              username: "uri",
+            },
+          ],
+          ownerCapabilities,
+        ),
+      );
+      renderPage();
+      await screen.findByText("Dana Scully");
+      await refreshAccess(user1);
+      await refreshAccess(user1);
+
+      expect(screen.queryAllByRole("progressbar")).toHaveLength(0);
+      expect(screen.queryByText(/to the default workspace/u)).toBeNull();
+      for (const name of ["Olivia Owner", "Amy Admin"]) {
+        expect(within(rowOf(name)).getByText("All workspaces")).toBeTruthy();
+      }
+      expect(within(rowOf("Dana Scully")).getByText("None")).toBeTruthy();
       const calls = mocks.list.mock.calls.length;
       await new Promise((resolve) => setTimeout(resolve, 3_500));
       expect(mocks.list.mock.calls.length).toBe(calls);
@@ -1969,6 +2545,66 @@ describe("AccessPage", () => {
           .getByRole("button", { name: "Grant access" })
           .hasAttribute("disabled"),
       ).toBe(true);
+    });
+
+    // Verifies: WEB-ACC-04.04
+    it("says that an account is missing while Grant access is disabled", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Pc2",
+        name: "payments-ci",
+        status: "disabled",
+      });
+      const { dialog, finder, user1 } = await openAccountChoice();
+      const required = "Select or paste a platform service account.";
+      const confirm = within(dialog).getByRole("button", {
+        name: "Grant access",
+      });
+      const label = dialog.querySelector(
+        'label[for="gateway-access-service-account"]',
+      );
+      // The required marker of the form group label.
+      expect(label?.textContent).toContain("*");
+      expect(finder.getAttribute("aria-required")).toBe("true");
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+      expect(within(dialog).getByText(required)).toBeTruthy();
+      const describedBy = finder.getAttribute("aria-describedby") ?? "";
+      expect(document.getElementById(describedBy)?.textContent).toContain(
+        required,
+      );
+
+      // The lookup result is the reason; the missing-account text goes away.
+      await user1.click(finder);
+      await user1.paste("hs-psa-Pc2");
+      expect(
+        await within(dialog).findByText(
+          "Found payments-ci. Disabled - enable it before granting access",
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText(required)).toBeNull();
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Rp1",
+        name: "release-pipeline",
+        status: "ready",
+      });
+      await user1.click(
+        within(dialog).getByRole("button", {
+          name: "Clear platform service account search",
+        }),
+      );
+      expect(within(dialog).getByText(required)).toBeTruthy();
+      await user1.click(finder);
+      await user1.click(
+        await screen.findByRole("option", { name: /release-pipeline/u }),
+      );
+      expect(
+        await within(dialog).findByText("Client ID hs-psa-Rp1"),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText(required)).toBeNull();
+      expect(confirm.hasAttribute("disabled")).toBe(false);
     });
 
     // Verifies: WEB-ACC-12.05

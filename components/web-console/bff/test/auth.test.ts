@@ -1018,6 +1018,7 @@ describe("web-console BFF with OIDC enabled", () => {
       "/docs/runbooks/gitlab-jira",
       "/docs/cli/install-hsctl",
       "/docs/refusals/resource-limits",
+      "/docs/services/authentication",
     ]) {
       const response = await app.inject({ method: "GET", url: route });
       expect(response.statusCode, route).toBe(200);

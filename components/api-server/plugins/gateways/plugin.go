@@ -594,6 +594,7 @@ func init() {
 	db.RegisterMigration(migrationGatewayServices())
 	db.RegisterMigration(migrationSupervisorRestart())
 	db.RegisterMigration(migrationServiceRouting())
+	db.RegisterMigration(migrationServiceLeases())
 	db.RegisterMigration(migrationAddAdditionalCABundle())
 }
 
@@ -613,6 +614,7 @@ func gatewayGRPCResources() authz.GRPCResources {
 	// control-plane identity its own-cluster-tombstone finalization.
 	resources[method("FinalizeGatewayDeletion")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
 	resources[method("SyncServices")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
+	resources[method("SyncServiceLeases")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
 	resources[method("ReportServiceRouting")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
 	resources[method("ReportSandboxEvents")] = authz.GRPCResource{Kind: "sandbox_events", Action: authz.ActionCreate}
 	return resources

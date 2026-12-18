@@ -73,6 +73,7 @@ import {
   defaultWorkspaceGrantResult,
   isDefaultWorkspacePending,
 } from "./default-workspace-status";
+import type { DefaultWorkspaceHandoff } from "./default-workspace-observation";
 import {
   PlatformServiceAccountFinder,
   type ServiceAccountLookupView,
@@ -84,12 +85,15 @@ const noResultsValue = Symbol();
 
 function DirectoryTypeahead({
   gatewayId,
+  helperTextId,
   inputId,
   isDisabled,
   onSelect,
   selected,
 }: {
   gatewayId: string;
+  /** The id of the helper text that describes the input, if any. */
+  helperTextId: string | undefined;
   inputId: string;
   isDisabled: boolean;
   onSelect: (user: GatewayDirectoryUser) => void;
@@ -168,6 +172,8 @@ function DirectoryTypeahead({
             ...typeahead.inputProps,
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || directory.isFetching,
+            "aria-describedby": helperTextId,
+            "aria-required": true,
             autoComplete: "off",
           }}
           isExpanded={isOpen}
@@ -401,17 +407,30 @@ export function GrantAccessDialog({
   initialSubjectChoice = "person",
   isOpen,
   onClose,
+  onMembershipFollow,
 }: {
   capabilities: GatewayAccessCapabilities;
   gatewayId: string;
   initialSubjectChoice?: SubjectChoice;
   isOpen: boolean;
-  onClose: () => void;
+  /**
+   * Called when the dialog closes. After a `user` grant, `handoff` carries
+   * the default-workspace membership state that the result last showed, so
+   * the access list does not report the same outcome again (WEB-ACC-05).
+   */
+  onClose: (handoff?: DefaultWorkspaceHandoff) => void;
+  /**
+   * Called with the grantee's user ID after a `user` grant, before the list
+   * refreshes, so the access list holds back its membership toast while this
+   * dialog reports it.
+   */
+  onMembershipFollow?: (userId: string) => void;
 }) {
   const intl = useIntl();
   const { gateways } = useGatewayUi();
   const queryClient = useQueryClient();
   const titleId = useId();
+  const directoryHelperId = useId();
   const roles = assignableRoles(capabilities);
   const [subjectChoice, setSubjectChoice] =
     useState<SubjectChoice>(initialSubjectChoice);
@@ -489,7 +508,10 @@ export function GrantAccessDialog({
       const record = await gateways.grantGatewayAccess(gatewayId, input);
       return { addToDefault, record, subject: selected.subject };
     },
-    onSuccess: () => {
+    onSuccess: (granted) => {
+      if (role === "user") {
+        onMembershipFollow?.(granted.record.userId);
+      }
       void queryClient.invalidateQueries({
         queryKey: accessListQueryRoot(gatewayId),
       });
@@ -508,7 +530,14 @@ export function GrantAccessDialog({
 
   const close = () => {
     mutation.reset();
-    onClose();
+    onClose(
+      grantedForWorkspace
+        ? {
+            key: grantedForWorkspace.record.userId,
+            state: membership,
+          }
+        : undefined,
+    );
   };
 
   const chooseSubject = (choice: SubjectChoice) => {
@@ -595,6 +624,7 @@ export function GrantAccessDialog({
             {isServiceAccount ? (
               <FormGroup
                 fieldId="gateway-access-service-account"
+                isRequired
                 label={intl.formatMessage(messages.serviceAccountFinderLabel)}
               >
                 <PlatformServiceAccountFinder
@@ -616,15 +646,28 @@ export function GrantAccessDialog({
             ) : (
               <FormGroup
                 fieldId="gateway-access-directory"
+                isRequired
                 label={intl.formatMessage(messages.accessDirectorySearchLabel)}
               >
                 <DirectoryTypeahead
                   gatewayId={gatewayId}
+                  helperTextId={selected ? undefined : directoryHelperId}
                   inputId="gateway-access-directory"
                   isDisabled={mutation.isPending}
                   onSelect={setSelected}
                   selected={selected}
                 />
+                {/* The Grant access action stays disabled until a person is
+                    selected; this says what is missing (WEB-ACC-04). */}
+                {selected ? null : (
+                  <FormHelperText>
+                    <HelperText id={directoryHelperId}>
+                      <HelperTextItem>
+                        {intl.formatMessage(messages.accessDirectoryRequired)}
+                      </HelperTextItem>
+                    </HelperText>
+                  </FormHelperText>
+                )}
               </FormGroup>
             )}
             {hasSubject ? (

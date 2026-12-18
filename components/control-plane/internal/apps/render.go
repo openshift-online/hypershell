@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -193,12 +194,11 @@ func buildHTTPRoute(cfg Config, g Gateway, s appService) *unstructured.Unstructu
 		"hostnames":  []any{s.Host},
 		"rules": []any{
 			map[string]any{
-				"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": "/oauth2/"}}},
+				"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": "/oauth2"}}},
 				"backendRefs": []any{map[string]any{"name": proxy, "port": int64(4443)}},
 			},
 			map[string]any{
 				"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": "/"}}},
-				"filters":     []any{object{"type": "ResponseHeaderModifier", "responseHeaderModifier": object{"remove": []any{"set-cookie"}}}},
 				"backendRefs": []any{map[string]any{"name": name, "port": int64(supervisorPort)}},
 			},
 		},
@@ -235,6 +235,12 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 	sni := "*." + cfg.Domain
 	chain := map[string]any{"portNumber": int64(443), "filterChain": map[string]any{"sni": sni}}
 	authzCluster := authzService + "." + cfg.SystemNamespace
+	peer := fqdn(authzService, cfg.SystemNamespace)
+	kind, address, port := "STRICT_DNS", peer, int64(authzPort)
+	if cfg.LocalAuthorization {
+		peer = appsverifier.LocalAuthorizationDNS
+		kind, address, port = "STATIC", "127.0.0.1", appsverifier.LocalAuthorizationPort
+	}
 	patches := []any{
 		map[string]any{
 			"applyTo": "FILTER_CHAIN",
@@ -252,25 +258,25 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 			"match":   map[string]any{"context": "GATEWAY"},
 			"patch": map[string]any{"operation": "ADD", "value": map[string]any{
 				"name":            authzCluster,
-				"type":            "STRICT_DNS",
+				"type":            kind,
 				"connect_timeout": "1s",
 				"typed_extension_protocol_options": map[string]any{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions": map[string]any{
 					"@type":                "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
-					"explicit_http_config": object{"http2_protocol_options": object{"connection_keepalive": streamKeepalive()}},
+					"explicit_http_config": object{"http2_protocol_options": object{"connection_keepalive": streamKeepalive(cfg.LocalAuthorization)}},
 				}},
-				"load_assignment": map[string]any{"cluster_name": authzCluster, "endpoints": []any{map[string]any{"lb_endpoints": []any{map[string]any{"endpoint": map[string]any{"address": map[string]any{"socket_address": map[string]any{"address": fqdn(authzService, cfg.SystemNamespace), "port_value": int64(authzPort)}}}}}}}},
+				"load_assignment": map[string]any{"cluster_name": authzCluster, "endpoints": []any{map[string]any{"lb_endpoints": []any{map[string]any{"endpoint": map[string]any{"address": map[string]any{"socket_address": map[string]any{"address": address, "port_value": port}}}}}}}},
 				"transport_socket": map[string]any{
 					"name": "envoy.transport_sockets.tls",
 					"typed_config": map[string]any{
 						"@type": "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext",
-						"sni":   fqdn(authzService, cfg.SystemNamespace),
+						"sni":   peer,
 						"common_tls_context": map[string]any{
 							"tls_params": tlsParams(),
 							// The authorization listener requires this client
 							// certificate (mutual TLS).
 							"tls_certificate_sds_secret_configs": []any{map[string]any{"name": authzClientSecret(cfg), "sds_config": map[string]any{"path_config_source": map[string]any{"path": clientMount + "/" + cfg.SystemNamespace + ".json", "watched_directory": map[string]any{"path": clientMount}}, "resource_api_version": "V3"}}},
 							"combined_validation_context": map[string]any{
-								"default_validation_context":           map[string]any{"match_typed_subject_alt_names": []any{map[string]any{"san_type": "DNS", "matcher": map[string]any{"exact": fqdn(authzService, cfg.SystemNamespace)}}}},
+								"default_validation_context":           map[string]any{"match_typed_subject_alt_names": []any{map[string]any{"san_type": "DNS", "matcher": map[string]any{"exact": peer}}}},
 								"validation_context_sds_secret_config": map[string]any{"name": "kubernetes://" + authzCASecret(cfg), "sds_config": map[string]any{"ads": map[string]any{}, "resource_api_version": "V3"}},
 							},
 						},
@@ -291,6 +297,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 					"transport_api_version": "V3",
 					"failure_mode_allow":    false,
 					"include_tls_session":   true,
+					"encode_raw_headers":    true,
 					"status_on_error":       map[string]any{"code": "Forbidden"},
 					"grpc_service":          map[string]any{"envoy_grpc": map[string]any{"cluster_name": authzCluster}, "timeout": "3s"},
 				},

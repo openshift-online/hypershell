@@ -115,7 +115,7 @@ func requestRestart(w http.ResponseWriter, r *http.Request, db *gorm.DB, id stri
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var row snapshot
-		if err := tx.Table("gateway_services").Clauses(clause.Locking{Strength: "UPDATE"}).Where("gateway_id = ? AND connected AND seen > ? AND EXISTS (SELECT 1 FROM gateways WHERE id = ? AND deleted_at IS NULL AND workspace_mode = 'managed' AND service_discovery_enabled IS NOT FALSE)", id, time.Now().Add(-heartbeatTTL), id).Take(&row).Error; err != nil {
+		if err := tx.Table("gateway_services").Clauses(clause.Locking{Strength: "UPDATE"}).Where(currentInventory, id, time.Now().Add(-heartbeatTTL)).Take(&row).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errInventoryUnavailable
 			}

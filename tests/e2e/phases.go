@@ -569,11 +569,6 @@ func (s *E2ESuite) p2_1SandboxLifecycle(t *testing.T) {
 		}
 	})
 
-	// E2E-CORE-49: the built-in canary policy is applied and enforced on this
-	// gateway, its denial reaches the CLI, and default injection is observable.
-	// Runs as a named subtest so a disabled canary reports skipped, never passed.
-	s.policyCanaryChecks(t, running, local)
-
 	// Long mode proves concurrent increments are not lost (0 -> 2) and concurrent
 	// decrements converge cleanly (2 -> 0). Short mode retains the single-sandbox
 	// 0 -> 1 -> 0 lifecycle.
@@ -586,6 +581,12 @@ func (s *E2ESuite) p2_1SandboxLifecycle(t *testing.T) {
 	// mode of openshift-online/hypershell#827. Short mode must therefore confirm each
 	// sandbox is FULLY deleted (gone from `openshell sandbox list`) within a time bound.
 	s.waitSandboxesFullyDeleted(t, local, names, durationSecondsEnv("E2E_SANDBOX_DELETE_TIMEOUT", 120*time.Second))
+
+	// E2E-CORE-49: release the lifecycle pods before the canary requests
+	// another default-sized sandbox on shared CI workers. Check its cleanup
+	// independently, so a failed canary cannot obscure the lifecycle count.
+	s.policyCanaryChecks(t, running, local)
+	s.pollActiveSandboxCount(t, gw.ID, 0)
 
 	// The CLI is done with this gateway: retire its service account (a no-op in
 	// identity mode).
