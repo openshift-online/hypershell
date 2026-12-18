@@ -34,7 +34,7 @@ export const serviceAuthMessages = defineMessages({
   overviewAppManaged: {
     id: "app.docs.serviceAuth.overview.appManaged",
     defaultMessage:
-      "With application-managed authentication, HyperShell lets every request through, and the application authenticates and authorizes each request itself. Choose it for an application that has its own sign-in or checks its own tokens, for example an API that programs call.",
+      "With application-managed authentication, HyperShell admits requests without a sign-in. It still applies the header, cookie, host and Origin checks on this page. The application authenticates and authorizes each request itself. Choose it for an application that has its own sign-in or checks its own tokens, for example an API that programs call.",
     description:
       "Service authentication article, overview of application-managed authentication",
   },
@@ -322,14 +322,14 @@ export const serviceAuthMessages = defineMessages({
   reservedPath: {
     id: "app.docs.serviceAuth.reservedPath",
     defaultMessage:
-      "In both modes, paths under <code>/oauth2/</code> on every service host belong to the gateway's sign-in proxy. HyperShell never forwards them to the application, so an application cannot serve paths under <code>/oauth2/</code>.",
+      "In both modes, <code>/oauth2</code> and every path under <code>/oauth2/</code> on every service host belong to the gateway's sign-in proxy, with or without a query string. HyperShell never forwards them to the application, so an application cannot serve these paths.",
     description:
       "Service authentication article, reserved path rule; code marks a path prefix",
   },
   origin: {
     id: "app.docs.serviceAuth.origin",
     defaultMessage:
-      "In both modes, HyperShell answers <code>403</code> to a request whose <code>Origin</code> header is present and is not exactly the origin of the service: https:// followed by the service host.",
+      "In both modes, HyperShell answers <code>403</code> to a request that has more than one <code>Origin</code> header, or whose <code>Origin</code> header is not exactly the origin of the service: https:// followed by the service host.",
     description:
       "Service authentication article, origin check; code marks a status code and a header name",
   },

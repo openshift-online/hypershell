@@ -608,7 +608,7 @@ with them. Its copy SHALL use plain user language. In order, it SHALL contain:
    malformed or, in application-managed authentication, non-`Bearer` header; the reserved cookie prefixes and what they cover; the
    request and response cookie rules; the cookies that cannot pass (reserved
    names, cookies with a `Domain` attribute and fields that cannot be parsed);
-   the reserved `/oauth2/` path prefix; and the `403` response to a foreign
+   the reserved `/oauth2` path and `/oauth2/` path prefix; and the `403` response to a foreign
    `Origin`.
 4. **HyperShell SSO: what it does and does not do.** Browser users must sign in
    with Red Hat SSO. A signed-in user may have no gateway or workspace
