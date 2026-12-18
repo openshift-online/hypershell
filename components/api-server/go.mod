@@ -14,7 +14,7 @@ require (
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/lib/pq v1.10.9
 	github.com/onsi/gomega v1.27.1
-	github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261217225606-39b7fd9a6b25
+	github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261218003049-b3fb380d0f18
 	github.com/prometheus/client_golang v1.16.0
 	github.com/prometheus/client_model v0.3.0
 	github.com/segmentio/ksuid v1.0.4
