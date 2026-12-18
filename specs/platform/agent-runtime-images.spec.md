@@ -110,23 +110,25 @@ Both Components SHALL use repository-root context and the corresponding
 SHALL include changes to agent image inputs and CLI source; merge-queue images
 SHALL NOT auto-release. Existing Konflux scanning and signing tasks SHALL apply.
 
-The managed mapping SHALL promote both components using the existing application
-registry prefix and full Git SHA tags. New bundles SHALL require exactly the six
-known release components, excluding the independently distributed fleet dashboard.
-Incomplete snapshots SHALL fail before writes and name missing components.
-GitHub releases SHALL retain one-to-one bundle identities, list all six image
-references, and attach the existing five standalone CLI binaries plus bundle.json
-and SHA256SUMS. Agent images SHALL NOT create additional GitHub binary assets.
+Both components, and `hypershell-fullsend-sandbox-main`, SHALL belong to the
+`hypershell-agents` Konflux application, separate from `hypershell-main`, so an
+agent image that fails a Konflux check blocks neither the checks nor the releases
+of the services, and the reverse. That application SHALL have its own
+Enterprise Contract IntegrationTestScenario and auto-release ReleasePlan. The
+managed mapping SHALL promote both runtime components using the existing
+`hypershell-main` registry prefix and full Git SHA tags; the move SHALL NOT change
+any build or release image path. Release bundles SHALL NOT include agent images
+(CLI-REL-02); a `hypershell-main` Snapshot that still lists them SHALL publish
+with them excluded. Agent images SHALL NOT create GitHub binary assets.
 
-GitOps consumers SHALL accept historical three/four-component bundles and the
-new runtime components, preserve complete inventory, and update only the three
-service deployments.
+GitOps consumers SHALL accept historical three-, four- and six-component bundles,
+preserve complete inventory, and update only the three service deployments.
 
 ## ARI-05 -- code-implementation sandbox template, egress, and sizing
 
 The `code-implementation` agent SHALL run in a sandbox template named
 `agent-runtime` that uses the full `hypershell-agent-runtime` image, pinned by
-digest and updated by the same release-bundle flow that pins the
+digest and updated by the same flow that pins the
 `agent-runtime-slim` template. `.hypershell/agents/code-implementation/agent.yaml`
 SHALL set `sandbox_template_id: agent-runtime`, subject to the rollout order below. Every other agent in
 `.hypershell/agents` SHALL continue to use `agent-runtime-slim`. The
