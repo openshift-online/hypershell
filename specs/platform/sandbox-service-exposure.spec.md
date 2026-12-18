@@ -642,6 +642,10 @@ workloads, and the internal endpoints of the application Gateway. The deployment
 network plugin; local Kind environments that test this feature SHALL use one
 (for example Calico).
 
+Before attaching a route, the verifier in the same Envoy pod MAY make a TLS
+handshake to that listener under the same policy (OSG-SVCX-31). Neither the
+controller nor inventory service SHALL gain direct listener access.
+
 #### Scenario: OSG-SVCX-09.01 -- Hostile sibling namespace
 
 - GIVEN a pod in another gateway's namespace
@@ -1660,7 +1664,13 @@ EndpointSlices, to create `endpointslices/restricted`, or to open pod streams
 (`pods/portforward`). It MAY keep cluster-wide read access to EndpointSlices,
 so that durable cleanup (OSG-SVCX-18) finds the objects of deleted gateways.
 
-The deployment SHALL provide two ClusterRoles that no ClusterRoleBinding
+In verifier enforcement mode the controller SHALL stop using pod streams and
+remove temporary probe grants. After qualification, the retirement stage
+SHALL retain only the EndpointSlice role and its ownership requirements below.
+The following pod stream provisions apply only to the legacy and shadow
+stages of OSG-SVCX-31.
+
+During migration the deployment SHALL provide two ClusterRoles that no ClusterRoleBinding
 references:
 
 - `hypershell-services-endpoints`: EndpointSlice writes and
@@ -2104,7 +2114,7 @@ remain effective independently of the queue.
 #### Scenario: OSG-SVCX-28.04 -- Short inspection interruption on an unchanged route
 
 - GIVEN a served route and a successful inspection of all application Gateway replicas
-- WHEN pod streaming temporarily times out or terminates unexpectedly
+- WHEN authenticated replica inspection temporarily times out or terminates unexpectedly
 - THEN the controller MAY retain confirmation for that existing route for at most 150 seconds from the start of the last complete successful inspection
 - AND it SHALL verify the same ready pod UIDs and running container identities, retain only previously confirmed controls and check every reachable replica
 - AND it SHALL recheck served routes against their live resource revisions during the interruption
@@ -2234,3 +2244,57 @@ with a Codex app-server).
 - THEN the connection SHALL open and carry application messages in both directions
 - WHEN the client sends the handshake without a token or with a wrong token
 - THEN the Codex app-server, not HyperShell, SHALL reject the connection
+
+### Requirement: OSG-SVCX-31 -- Application Gateway replica verification
+
+Each application Gateway Envoy pod SHALL have one verifier shared by all
+installations served by that pod. It SHALL run the promoted controller image
+with the apps-verifier subcommand, without a Kubernetes token, Envoy keys,
+database access, controller initialization or a public Service. Its only
+operations SHALL be scoped inspection and supervisor TLS verification.
+Application requests SHALL bypass the verifier. It SHALL NOT accept a network
+destination, command, URL or admin query from a caller.
+
+The verifier SHALL authenticate a distinct controller identity per installation.
+A separate read-only inventory service running the controller image SHALL
+independently check live Kubernetes ownership, source pod address, readiness,
+identity and instance before authorizing verification. Its only client SHALL
+be an authenticated application Gateway verifier. Both services SHALL reject
+unknown peers, stale requests, mismatched evidence, unsupported protocol
+versions and oversized payloads. Logs and responses SHALL exclude credentials,
+raw configuration and other installations' data.
+
+#### Scenario: OSG-SVCX-31.01 -- Each current replica verifies its own programming
+
+- GIVEN ready replicas including a replica shared by two installations
+- WHEN a controller requests verification of its installation
+- THEN each replica SHALL read only its own loopback Envoy config dump for active listeners, routes, clusters and secret names
+- AND the controller SHALL require matching, fresh evidence for its nonce, installation, replica UID and running proxy container on every required replica
+- AND the controller SHALL enforce OSG-SVCX-24 and OSG-SVCX-28, including negative evidence, drain checks and the bounded inspection interruption rule
+- AND the verifier SHALL deny a caller presenting another installation's scope or a certificate from a different pod
+
+#### Scenario: OSG-SVCX-31.02 -- Independent supervisor authorization before attachment
+
+- GIVEN a candidate in a managed workspace with no attached route
+- WHEN the controller prepares the existing workspace ingress policy and requests a check
+- THEN the inventory service SHALL check the parent installation, workspace ownership, sandbox identity, running supervisor incarnation and policy, and derive the destination from live pod status
+- AND the verifier SHALL derive the exact service SNI, contact only that supervisor on port 9443, exchange no application data and verify the served chain against the gateway root
+- AND the controller SHALL reject replaced pods and stale route generations and compare the leaf to the current listener Secret under OSG-SVCX-26
+- AND a failed inventory check SHALL withhold the host without suggesting a sandbox restart
+
+#### Scenario: OSG-SVCX-31.03 -- Automatic rotation without restarts
+
+- GIVEN dedicated cert-manager workload certificates, directory mounts and overlapping verification roots
+- WHEN a workload certificate or trust bundle changes
+- THEN both peers SHALL reload within 30 seconds of use without a restart and use only authenticated TLS 1.3 with X25519MLKEM768 and exact DNS identities
+- AND the supervisor handshake SHALL require the same TLS version and group
+- AND any last good credential SHALL expire no later than its certificate validity, and invalid reloads SHALL be observable
+
+#### Scenario: OSG-SVCX-31.04 -- Staged promotion and retirement
+
+- GIVEN the verifier is staged through the release bundle before activation
+- WHEN shadow verification compares both methods without changing authorization
+- THEN each installation SHALL require parity, rotation, isolation, scaling and traffic checks before switching
+- AND enforcement SHALL reject failures without a fallback to Kubernetes streams
+- AND after qualification the deployment SHALL remove both pod stream paths, grants and probe-only admission rules, verify effective denials and retain EndpointSlice protection
+- AND unrelated controller versions SHALL leave the verifier digest and ingress pod template unchanged

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
+
 	core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	ep "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"google.golang.org/grpc/codes"
@@ -170,24 +172,6 @@ func filterSetCookies(response *ep.HttpHeaders, application bool) *ep.HeadersRes
 	return &ep.HeadersResponse{Response: &ep.CommonResponse{HeaderMutation: mutation}}
 }
 
-// Send only the authority, the response Set-Cookie fields for the cookie
-// filter and the trusted authorization decision. In particular the processor
-// never receives request cookies, access tokens or bodies. Envoy omits
-// default values in its active configuration dump.
-func streamConfig(cluster string) object {
-	return object{
-		"@type":            "type.googleapis.com/envoy.extensions.filters.http.ext_proc.v3.ExternalProcessor",
-		"grpc_service":     object{"envoy_grpc": object{"cluster_name": cluster}},
-		"message_timeout":  "2s",
-		"forward_rules":    object{"allowed_headers": object{"patterns": []any{object{"exact": ":authority"}, object{"exact": "set-cookie"}}}},
-		"metadata_options": object{"forwarding_namespaces": object{"untyped": []any{authzFilter}}},
-		// Envoy can close the RPC after the final header response, even
-		// after a WebSocket upgrade. Keep trailer processing enabled so
-		// the monitor can reset open streams without receiving bodies.
-		"processing_mode": object{"request_header_mode": "SEND", "response_header_mode": "SEND", "response_trailer_mode": "SEND"},
-	}
-}
-
 func streamPatch(sni, cluster string) object {
 	return object{
 		"applyTo": "HTTP_FILTER",
@@ -199,7 +183,7 @@ func streamPatch(sni, cluster string) object {
 			}},
 		}},
 		"patch": object{"operation": "INSERT_AFTER", "value": object{
-			"name": streamFilter, "typed_config": streamConfig(cluster),
+			"name": streamFilter, "typed_config": appsverifier.StreamConfig(cluster),
 		}},
 	}
 }

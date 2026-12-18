@@ -2,14 +2,19 @@ package apps
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,6 +27,7 @@ import (
 const inspectionLifetime = 150 * time.Second
 
 type inspection struct {
+	ready    []*core.Pod
 	scope    [4]string
 	through  uint64
 	state    EnvoyState
@@ -30,8 +36,16 @@ type inspection struct {
 }
 
 type activeConfirmer struct {
-	kube   kubernetes.Interface
-	config *rest.Config
+	sidecar interface {
+		Probe(context.Context, string, appsverifier.Workload, appsverifier.Target, string, *x509.CertPool) ([]*x509.Certificate, error)
+	}
+	cursor   atomic.Uint64
+	kube     kubernetes.Interface
+	config   *rest.Config
+	verifier func(context.Context, *core.Pod, appsverifier.EnvoyScope) (appsverifier.EnvoyEvidence, error)
+	mode     string
+	shadowMu sync.Mutex
+	reported map[string]time.Time
 	// Serialise inspections, including publication of a negative result. Readers
 	// in the request path never wait on Kubernetes.
 	mu        sync.Mutex
@@ -40,23 +54,109 @@ type activeConfirmer struct {
 	read      func(context.Context, *core.Pod, Config) (EnvoyState, error)
 }
 
-func (i *activeConfirmer) inspectPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
+func envoyScope(cfg Config) appsverifier.EnvoyScope {
+	return appsverifier.EnvoyScope{SystemNamespace: cfg.SystemNamespace, GatewayNamespace: cfg.GatewayNamespace, Domain: cfg.Domain}
+}
+
+func checkedEnvoy(scope appsverifier.EnvoyScope, e appsverifier.EnvoyEvidence) (EnvoyState, error) {
+	if err := appsverifier.ValidateEnvoyEvidence(scope, e); err != nil {
+		return EnvoyState{}, err
+	}
+	state := EnvoyState{Client: e.Client, Routes: map[string]bool{}, Upstreams: map[string]bool{}}
+	for _, h := range e.Routes {
+		state.Routes[h] = true
+	}
+	for _, name := range e.Upstreams {
+		state.Upstreams[name] = true
+	}
+	return state, nil
+}
+
+func (i *activeConfirmer) legacyPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
 	if i.read != nil {
 		return i.read(ctx, p, cfg)
 	}
 	endpoint := i.kube.CoreV1().RESTClient().Post().Namespace(p.Namespace).Resource("pods").Name(p.Name).SubResource("portforward").URL()
-	raw, err := activeEnvoyConfig(ctx, i.config, endpoint)
+	scope := envoyScope(cfg)
+	e, err := legacyEnvoy(ctx, i.config, endpoint, scope)
 	if err != nil {
 		return EnvoyState{}, err
 	}
-	return parseEnvoyDump(raw, cfg)
+	return checkedEnvoy(scope, e)
+}
+
+func (i *activeConfirmer) verifierPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
+	if i.verifier == nil {
+		return EnvoyState{}, errors.New("missing application verifier")
+	}
+	scope := envoyScope(cfg)
+	e, err := i.verifier(ctx, p, scope)
+	if err != nil {
+		// Only the authenticated transport can classify an interruption.
+		// A malformed, stale or rejected response must invalidate evidence.
+		if errors.Is(err, appsverifier.ErrInterrupted) {
+			return EnvoyState{}, appsverifier.ErrInterrupted
+		}
+		return EnvoyState{}, errors.New("application verifier rejected or unavailable")
+	}
+	return checkedEnvoy(scope, e)
+}
+
+func (i *activeConfirmer) inspectPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
+	switch i.mode {
+	case "":
+		return i.legacyPod(ctx, p, cfg)
+	case "enforce":
+		return i.verifierPod(ctx, p, cfg)
+	case "shadow":
+		// Run in parallel within the existing per-replica deadline. Join
+		// before advancing to the next replica to retain the stream budget.
+		var shadow replicaResult
+		var wg sync.WaitGroup
+		wg.Go(func() { shadow.state, shadow.err = i.verifierPod(ctx, p, cfg) })
+		old, err := i.legacyPod(ctx, p, cfg)
+		wg.Wait()
+		event := "envoy_shadow_match"
+		if err != nil || shadow.err != nil {
+			event = "envoy_shadow_error"
+		} else if old.Client != shadow.state.Client || !maps.Equal(old.Upstreams, shadow.state.Upstreams) || !maps.Equal(old.Routes, shadow.state.Routes) {
+			event = "envoy_shadow_mismatch"
+		}
+		cpotel.ServiceEvent(ctx, event, 1)
+		i.reportComparison(ctx, p, event, old)
+		return old, err
+	default:
+		return EnvoyState{}, errors.New("unknown application verifier mode")
+	}
+}
+
+// Report at most one successful comparison per replica per minute. Logs
+// never contain configuration, workload names, backend addresses or errors.
+func (i *activeConfirmer) reportComparison(ctx context.Context, p *core.Pod, event string, state EnvoyState) {
+	if event != "envoy_shadow_match" {
+		slog.WarnContext(ctx, "Application Gateway verifier comparison", "event", event, "replica", p.Name)
+		return
+	}
+	i.shadowMu.Lock()
+	defer i.shadowMu.Unlock()
+	if i.reported == nil {
+		i.reported = map[string]time.Time{}
+	}
+	now := time.Now()
+	key := replica(p)
+	if now.Before(i.reported[key]) {
+		return
+	}
+	maps.DeleteFunc(i.reported, func(_ string, until time.Time) bool { return !now.Before(until) })
+	i.reported[key] = now.Add(time.Minute)
+	slog.InfoContext(ctx, "Application Gateway verifier comparison", "event", event, "replica", p.Name, "client", state.Client, "routes", len(state.Routes), "upstreams", len(state.Upstreams))
 }
 
 // Only a transport interruption qualifies. Rejected credentials, malformed
 // data and a successful read showing absent controls always fail closed.
 func inspectionInterrupted(err error) bool {
 	var network net.Error
-	return errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+	return errors.Is(err, appsverifier.ErrInterrupted) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &network) && network.Timeout()) ||
 		strings.HasSuffix(err.Error(), "error dialing backend: EOF")
 }
@@ -220,7 +320,7 @@ func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, 
 		return EnvoyState{}, errors.New("application ingress inspection expired")
 	}
 	merged.retained = retained
-	result = &inspection{scope: scope, through: through, state: merged, replicas: replicas, until: until}
+	result = &inspection{ready: ready, scope: scope, through: through, state: merged, replicas: replicas, until: until}
 	return merged, nil
 }
 
@@ -245,6 +345,12 @@ func (c *controller) routeVerifiedLocked(host string, now time.Time) bool {
 	r, ok := c.index[host]
 	if !ok || c.clusterReason != "" || !c.inspection.permits(r, now) {
 		return false
+	}
+	if c.verificationMode() == "enforce" {
+		proof := c.listenerChecks[c.listenerKey(r)]
+		if proof == nil || proof.containerID == "" || !proof.state.serves() || !now.Before(proof.verifiedAt.Add(listenerCertificateOfflineMax)) {
+			return false
+		}
 	}
 	v, ok := c.ingress.proofs.Load(host)
 	return ok && v.(routeProof).generation == r.Generation

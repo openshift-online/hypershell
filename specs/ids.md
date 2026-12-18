@@ -42,6 +42,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `CICD-MRG` | `platform/mergify-parallel-merge-queue.spec.md` | 12 |
 | `CICD-PREN` | `platform/ephemeral-pr-environments.spec.md` | 12 |
 | `CICD-SEC` | `platform/ephemeral-ci-secrets.spec.md` | 5 |
+| `CICD-VRF` | `platform/apps-verifier-release.spec.md` | 2 |
 
 ### CLI
 
@@ -146,7 +147,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-SACC` | `platform/openshell-gateway-service-accounts.spec.md` | 18 |
 | `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 8 |
 | `OSG-SEVT` | `platform/gateway-sandbox-events.spec.md` | 6 |
-| `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 31 |
+| `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 32 |
 | `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 6 |
 | `OSG-TLS` | `platform/openshell-gateway-tls.spec.md` | 5 |
 
