@@ -704,6 +704,16 @@ logs and unrelated pods.
 - THEN the route SHALL be withdrawn
 - AND the OAuth2 Proxy and Keycloak client SHALL be removed after the grace period
 
+#### Scenario: OSG-SVCX-11.04 -- Preserve existing authentication resources during discovery recovery
+
+- GIVEN an enabled gateway with existing authentication resources
+- WHEN discovery is starting, disconnected or unable to validate a nonempty snapshot
+- THEN the controller SHALL allow recovery within the five-minute cleanup limit
+- AND it SHALL NOT create a proxy, extend a grant or serve an expired route based on this grace period
+- AND a connected empty snapshot SHALL start a shorter cleanup grace period
+- AND renewed demand SHALL cancel pending cleanup
+- AND explicit disablement SHALL bypass the grace period
+
 ### Requirement: OSG-SVCX-12 -- Sign-In Flow and Browser Session
 
 Sign-in SHALL use Keycloak with the existing Red Hat SSO identity broker. Any
