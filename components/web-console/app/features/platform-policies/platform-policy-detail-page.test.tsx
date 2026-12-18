@@ -727,7 +727,7 @@ describe("PlatformPolicyDetailPage", () => {
       "Policy summary",
     ]);
     for (const name of headings) {
-      expect(screen.getByRole("region", { name: name ?? "" })).toBeTruthy();
+      expect(screen.getByRole("region", { name })).toBeTruthy();
     }
     const summary = screen.getByRole("region", { name: "Policy summary" });
     expect(within(summary).getAllByRole("term")).toHaveLength(4);
