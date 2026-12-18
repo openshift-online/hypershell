@@ -6,7 +6,7 @@ smoke](README.md) covers OSG-SVCX-30.02. All tests require explicit opt-in.
 ## Validate a signed SSO bearer in disposable Kind
 
 Run this part on a Linux host with Go, local Docker, Kind, kubectl, Helm,
-OpenSSL and curl. From the repository root, first cache the public images.
+OpenSSL 3.5 or later and curl. From the repository root, first cache the public images.
 
 ```sh
 for component in cli gateway supervisor sandbox; do

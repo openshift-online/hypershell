@@ -117,6 +117,38 @@ pod=$(k -n "$workspace" get pods -o name | grep /os-supervisor)
 osh service expose probe 18080 stripped --authorization-mode strip >/dev/null
 osh service expose probe 18081 bearer --authorization-mode bearer-passthrough >/dev/null
 osh service list probe -o json >services.json
+# A Ready supervisor may not have its route snapshot yet. An unknown SNI
+# can reset the tunnel itself. Poll with a fresh tunnel until both direct,
+# credential-free requests reach the supervisor. Before starting our probe,
+# each must report 502 (no process yet bound to the declared port).
+mapfile -t hosts < <(osh service list probe | awk '$2=="stripped" || $2=="bearer"{print $NF}' |
+    sed -E 's#https://([a-z0-9]+.apps.example.invalid)/#\1#')
+[[ ${#hosts[@]} == 2 ]]
+for host in "${hosts[@]}"; do
+    [[ "$host" =~ ^[a-z0-9]{16}\.apps\.example\.invalid$ ]]
+done
+await_routes() {
+    local host
+    for host in "${hosts[@]}"; do
+        if ! printf 'GET /ready HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$host" |
+            timeout 4 openssl s_client -quiet -ignore_unexpected_eof -connect "127.0.0.1:$port" \
+                -servername "$host" -verify_hostname "$host" -verify_return_error -CAfile ca.crt \
+                -tls1_3 -groups X25519MLKEM768 2>/dev/null | grep '^HTTP/1.1 502 ' >/dev/null; then
+            return 1
+        fi
+    done
+}
+ready=false
+for _ in {1..24}; do
+    forward "$workspace" "$pod" 9443
+    if await_routes; then
+        ready=true
+        break
+    fi
+    kill "$!" 2>/dev/null || true
+    sleep 1
+done
+"$ready"
 forward "$workspace" "$pod" 9443
 cp "$src/kind/lab-envoy.yaml" "$src/matrix_probe.py" .
 env -i "PATH=$PATH" "HOME=$HOME" "HS_BEARER_PORT=$port" ./matrix.test -test.v -test.timeout=60s -test.run '^TestKindSSOBearer$'
