@@ -377,6 +377,12 @@ type ReconcileOpts struct {
 	// switch (GATEWAY_ENABLE_SANDBOX_UPDATES, OSG-CORE-23). Nil leaves
 	// OpenShell's default (off).
 	EnableSandboxUpdates *bool
+	// AppListener enables the supervisor application listener for this gateway
+	// (OSG-APPL-01): it carries the chart values, the wildcard base domain the
+	// listener advertises and the Secret its certificate is issued into. Nil
+	// leaves the listener off (the chart default) and removes any listener
+	// resources a previous pass created.
+	AppListener *helm.AppListenerConfig
 }
 
 // OrphanRecorder records a durable, operator-visible signal that a gateway-owned

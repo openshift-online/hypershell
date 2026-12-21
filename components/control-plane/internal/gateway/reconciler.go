@@ -277,6 +277,17 @@ func ReconcileGateway(
 		return fmt.Errorf("reconcile Gateway API resources in %s: %w", nsConfig.Name, err)
 	}
 
+	// The supervisor application listener's certificate and ingress policy are
+	// not chart resources either (OSG-APPL-02, OSG-APPL-03): the chart only
+	// mounts the existing Secret and opens no port, so the control plane issues
+	// the certificate from the gateway's own CA and adds the additive
+	// NetworkPolicy the driver's per-sandbox deny-all policy needs. This runs
+	// after Helm because the CA Issuer it issues from is a chart resource.
+	if err := reconcileAppListenerResources(ctx, dynamicClient, clientset, nsConfig, opts); err != nil {
+		report(ConditionGatewayDeployed, StatusFailed, appListenerConditionMessage(err))
+		return fmt.Errorf("reconcile app listener resources in %s: %w", nsConfig.Name, err)
+	}
+
 	report(ConditionGatewayDeployed, StatusComplete, "")
 
 	slog.InfoContext(ctx, "Gateway reconciled", "namespace", nsConfig.Name)
