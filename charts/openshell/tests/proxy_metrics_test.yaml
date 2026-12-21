@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: discovery proxy trust separation
+templates:
+  - templates/gateway-config.yaml
+release:
+  name: openshell
+  namespace: gateway
+tests:
+  - it: refuses to reuse discovery trust for metrics
+    values: [../ci/values-proxy.yaml]
+    set:
+      metrics.tls.enabled: true
+      metrics.tls.clientCaSecretName: openshell-proxy-client-tls
+    asserts:
+      - failedTemplate:
+          errorMessage: metrics.tls.clientCaSecretName must not reuse the proxy discovery TLS Secret

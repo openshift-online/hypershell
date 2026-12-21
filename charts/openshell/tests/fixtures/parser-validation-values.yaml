@@ -5,6 +5,8 @@
 # intentionally opaque to the gateway loader, which makes it a safe way to
 # exercise every TOML shape supported by the chart serializer.
 gatewayConfig:
+  openshell.gateway:
+    enable_sandbox_updates: false
   openshell.drivers.parser-validation:
     rendered_name: '{{ .Release.Namespace }}/{{ .Release.Name }}'
     boolean_value: true

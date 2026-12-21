@@ -366,7 +366,7 @@ The GatewayReconciler SHALL validate Gateway resource fields before applying K8s
 - THEN validation SHALL fail with a descriptive error
 - AND the Gateway SHALL not be reconciled until the configuration is corrected
 
-> **Image tag convention:** OpenShell gateway and supervisor images are published on `quay.io/opendatahub/` with semver tags (e.g., `v0.1.12-rhaiv.3`) and pinned by digest for reproducibility. The GatewayReconciler continuously reconciles the image field, so the gitops overlay must be the source of truth for the image tag - manual image changes on the Deployment will be reverted.
+> **Image tag convention:** OpenShell gateway and supervisor images are published on `quay.io/opendatahub/` with semver tags (e.g., `v0.1.13-rhaiv.1`) and pinned by digest for reproducibility. The GatewayReconciler continuously reconciles the image field, so the gitops overlay must be the source of truth for the image tag - manual image changes on the Deployment will be reverted.
 
 #### Scenario: OSG-CORE-07.03 -- Invalid DNS name
 
@@ -611,7 +611,6 @@ rendered ConfigMap.
 | `certManager.serverDnsNames`, `pkiInitJob.serverDnsNames` | Gateway `serverDnsNames` | `[openshell.gateway].server_sans` and the server certificate SANs |
 | `server.defaultRuntimeClassName` | `GATEWAY_SANDBOX_RUNTIME_CLASS`; omitted when unset | `[openshell.gateway].default_runtime_class_name` |
 | `server.workspaceStorageClass` | `GATEWAY_WORKSPACE_STORAGE_CLASS`; omitted when unset (OSG-CORE-22) | Kubernetes driver `workspace_storage_class`, the `storageClassName` of each new sandbox workspace PVC |
-| `gatewayConfig."openshell.gateway".enable_sandbox_updates` | `GATEWAY_ENABLE_SANDBOX_UPDATES`, `true` when unset, every workspace mode (OSG-CORE-23) | `[openshell.gateway].enable_sandbox_updates`: OpenShell's stopped-sandbox updates (`SandboxUpdates/UpdateSandbox`) |
 | `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` | `GATEWAY_ALLOWED_POD_LABELS` in every workspace mode, plus an operator gateway's `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; omitted when neither supplies a pattern (OSG-CORE-21) | Kubernetes driver `allowed_pod_labels` |
 | `server.drivers.kubernetes.workspaceMode` | Gateway `workspace_mode` (see OSG-CORE-18) | Kubernetes driver `workspace_mode` |
 | `server.sandboxJwt.gatewayId` | Derived from the namespace, `managed` mode only (see OSG-CORE-18) | Gateway JWT `gateway_id` |
@@ -1143,61 +1142,37 @@ HyperShell gateway. The control plane SHALL NOT expose a setting for it.
 OpenShell can change a stopped sandbox in place through
 `SandboxUpdates/UpdateSandbox`: its workload image, command, environment,
 labels and annotations, keeping the sandbox, its name and its workspace volume.
-OpenShell answers every such call with `FAILED_PRECONDITION` ("sandbox updates
-are disabled") unless the gateway sets
-`[openshell.gateway].enable_sandbox_updates = true`. The switch defaults to off
-in OpenShell as a rollout guard: it is meant to be turned on only after every
-gateway writing to the same store runs a version that supports updates.
-
 A client that keeps one sandbox per long-lived workload needs the call on every
 redeploy. OpenClaw Enterprise (OCE) stops an Agent's sandbox, updates it to the
-new revision and starts it again; without the switch an OCE Agent can be
-deployed once but never redeployed.
+new revision and starts it again.
 
-The control plane SHALL read an optional boolean from the
-`GATEWAY_ENABLE_SANDBOX_UPDATES` environment variable on the control-plane
-deployment. When unset or empty, the value SHALL be `true`. The control plane
-SHALL pass the value to the chart as
-`gatewayConfig."openshell.gateway".enable_sandbox_updates` for every gateway on
-the cluster, in every workspace mode. A value that is not a boolean SHALL fail
-controller startup and name the variable. To restore OpenShell's default, set
-the variable to `false`.
+Every HyperShell gateway SHALL accept `UpdateSandbox` for a stopped sandbox in
+every workspace mode, subject to the policy interceptor's admission check
+(OSG-CORE-19). OpenShell serves the call on every supported pin without an
+opt-in, so the control plane SHALL NOT render a sandbox-update setting
+(`[openshell.gateway].enable_sandbox_updates`) into a gateway's Helm values. It
+SHALL NOT expose a control-plane environment variable, Gateway field or API
+setting that turns sandbox updates off. A gateway deployed before this rule
+keeps its deployed `enable_sandbox_updates` value until its next full
+provisioning pass; a configuration-only change (OSG-SVCX-03) leaves it as
+deployed.
 
-Every HyperShell gateway runs one gateway replica with its own database, and
-every supported OpenShell pin (v0.1.11 and later) implements the call, so the
-rollout condition is met. A HyperShell admission check still applies: the policy
-interceptor validates `UpdateSandbox` (OSG-CORE-19).
+#### Scenario: OSG-CORE-23.05 -- No sandbox-update setting is rendered
 
-The setting is cluster-wide. There is no per-gateway field, and no caller can set
-it through the API. The value reaches a gateway at its next Helm install or
-upgrade, in the same way as OSG-CORE-20. Changing the variable alone does not
-redeploy existing gateways.
-
-#### Scenario: OSG-CORE-23.01 -- The switch is rendered for every gateway
-
-- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES=true`
-- WHEN the control plane builds a gateway's Helm values, in any workspace mode
-- THEN `gatewayConfig."openshell.gateway".enable_sandbox_updates` SHALL be `true`
-- AND the rendered `gateway.toml` SHALL contain `enable_sandbox_updates = true`
+- GIVEN a gateway in any workspace mode
+- WHEN the control plane builds the gateway's Helm values
+- THEN `gatewayConfig."openshell.gateway"` SHALL NOT contain `enable_sandbox_updates`
+- AND the rendered `gateway.toml` SHALL NOT contain `enable_sandbox_updates`
 - AND the other `gatewayConfig."openshell.gateway"` keys SHALL be kept
 
-#### Scenario: OSG-CORE-23.02 -- Unset enables sandbox updates
+#### Scenario: OSG-CORE-23.06 -- A stopped sandbox is updated in place
 
-- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES` is unset or empty
-- WHEN the controller loads its configuration
-- THEN sandbox updates SHALL be enabled for every gateway
-
-#### Scenario: OSG-CORE-23.03 -- An invalid value fails startup
-
-- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES` is not a boolean, for example `yes`
-- WHEN the controller starts
-- THEN startup SHALL fail with an error that names `GATEWAY_ENABLE_SANDBOX_UPDATES`
-
-#### Scenario: OSG-CORE-23.04 -- False restores OpenShell's default
-
-- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES=false`
-- WHEN the control plane builds a gateway's Helm values
-- THEN `gatewayConfig."openshell.gateway".enable_sandbox_updates` SHALL be `false`
+- GIVEN a gateway on the pinned OpenShell release with a stopped sandbox
+- AND a caller whose `UpdateSandbox` request the policy interceptor admits
+- WHEN the caller updates the sandbox's workload image
+- THEN the call SHALL succeed and SHALL NOT return `FAILED_PRECONDITION`
+- AND the sandbox SHALL keep its name and its workspace volume
+- AND the sandbox SHALL run the new image after it is started
 
 
 ## Configuration
@@ -1235,8 +1210,8 @@ redeploy existing gateways.
 | Variable | Default | Description |
 |---|---|---|
 | `HYPERSHELL_CLUSTER_PLATFORM` | *(required; no default)* | Host platform: `openshift` or `kubernetes`. Selects platform-specific pod security and SCC integration (OSG-CORE-14). Validated at startup (CTRL-CORE-16). |
-| `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.12-rhaiv.3@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
-| `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.12-rhaiv.3@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
+| `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.13-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
+| `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.13-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
 | `GATEWAY_SANDBOX_RUNTIME_CLASS` | *(unset - cluster default RuntimeClass)* | Kubernetes `RuntimeClass` name applied to every sandbox pod on the cluster (e.g. `kata`, `kata-remote`). Passed to the chart as `server.defaultRuntimeClassName`. Omitted from chart values when unset, so sandbox pods carry no `runtimeClassName` field and the cluster default (runc) is used. Requires the named `RuntimeClass` to exist on the cluster. |
 | `GATEWAY_WORKSPACE_STORAGE_CLASS` | *(unset - cluster default StorageClass)* | Kubernetes StorageClass name, a DNS-1123 subdomain, for the workspace PVC of every new sandbox on the cluster, e.g. a `WaitForFirstConsumer` class such as `ibmc-vpc-block-metro-10iops-tier`. Passed to the chart as `server.workspaceStorageClass` for every gateway in every workspace mode. Omitted from chart values when unset, so new workspace claims use the cluster default StorageClass. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade; existing workspace claims keep their StorageClass (OSG-CORE-22). |
 | `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, the union of the two apply. Omitted from chart values when unset, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |

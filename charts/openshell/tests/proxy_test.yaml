@@ -1,0 +1,415 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: discovery proxy deployment
+templates:
+  - templates/proxy-deployment.yaml
+  - templates/proxy-serviceaccount.yaml
+  - templates/proxy-service.yaml
+  - templates/proxy-config.yaml
+  - templates/proxy-gateway.yaml
+  - templates/proxy-tlsroute.yaml
+  - templates/proxy-hpa.yaml
+  - templates/proxy-networkpolicy.yaml
+  - templates/proxy-supervisor-networkpolicy.yaml
+  - templates/gateway-config.yaml
+  - templates/statefulset.yaml
+release:
+  name: openshell
+  namespace: gateway
+tests:
+  - it: deploys the proxy with the default dedicated supervisor topology
+    template: templates/proxy-deployment.yaml
+    values: [../ci/values-proxy-dedicated.yaml]
+    asserts:
+      - isKind:
+          of: Deployment
+  - it: selects dedicated supervisor listeners for proxy egress
+    template: templates/proxy-networkpolicy.yaml
+    values: [../ci/values-proxy-dedicated.yaml]
+    asserts:
+      - equal:
+          path: spec.egress[2].to[0]
+          value:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: gateway
+            podSelector:
+              matchLabels:
+                openshell.ai/component: supervisor
+                openshell.ai/gateway-id: openshell
+  - it: grants proxy ingress to dedicated supervisors in the configured sandbox namespace
+    template: templates/proxy-supervisor-networkpolicy.yaml
+    values: [../ci/values-proxy-dedicated.yaml]
+    set:
+      server.sandboxNamespace: sandboxes
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: sandboxes
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            openshell.ai/component: supervisor
+            openshell.ai/gateway-id: openshell
+      - equal:
+          path: spec.ingress[0].from[0].namespaceSelector.matchLabels
+          value:
+            kubernetes.io/metadata.name: gateway
+  - it: grants no ingress through the proxy policy when its peer list is empty
+    template: templates/proxy-networkpolicy.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.networkPolicy.ingressFrom: []
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.ingress
+          value: []
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress, Egress]
+  - it: grants only configured gateway peers access to the application TLS port
+    template: templates/proxy-networkpolicy.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.networkPolicy.ingressFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-system
+          podSelector:
+            matchLabels:
+              app: envoy
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: ingress-system
+                  podSelector:
+                    matchLabels:
+                      app: envoy
+              ports:
+                - protocol: TCP
+                  port: 18443
+  - it: creates no proxy workloads or credentials by default
+    template: templates/proxy-deployment.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: isolates proxy pod selectors and mounts only client credentials and public gateway trust
+    template: templates/proxy-deployment.yaml
+    values: [../ci/values-proxy.yaml]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: service-router-envoy
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: '^quay.io/ai-openshell/service-router-envoy:'
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: openshell-proxy
+            app.kubernetes.io/instance: openshell
+            app.kubernetes.io/component: proxy
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.volumes[1].secret
+          value:
+            secretName: openshell-proxy-client-tls
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+      - equal:
+          path: spec.template.spec.volumes[2].secret
+          value:
+            secretName: openshell-server-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+  - it: enables only discovery auth and preserves independent routing defaults
+    template: templates/gateway-config.yaml
+    values: [../ci/values-proxy.yaml]
+    asserts:
+      - matchRegex:
+          path: data['gateway.toml']
+          pattern: 'discovery_enabled = true'
+      - matchRegex:
+          path: data['gateway.toml']
+          pattern: 'enable_gateway_service_routing = false'
+      - notMatchRegex:
+          path: data['gateway.toml']
+          pattern: 'operator_enabled = true'
+  - it: rejects an explicit conflict with the required discovery auth
+    template: templates/statefulset.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      gatewayConfig:
+        openshell.gateway.mtls_auth:
+          discovery_enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy.enabled requires openshell.gateway.mtls_auth.discovery_enabled=true
+  - it: preserves the automatic mTLS user default without OIDC
+    template: templates/gateway-config.yaml
+    values: [../ci/values-proxy.yaml]
+    asserts:
+      - notMatchRegex:
+          path: data['gateway.toml']
+          pattern: '(?s)\[openshell\.gateway\.mtls_auth\][^\[]*\nenabled ='
+  - it: preserves the automatic mTLS user default with OIDC
+    template: templates/gateway-config.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      server.oidc.issuer: https://id.example.com/realms/test
+      server.oidc.audience: openshell
+    asserts:
+      - notMatchRegex:
+          path: data['gateway.toml']
+          pattern: '(?s)\[openshell\.gateway\.mtls_auth\][^\[]*\nenabled ='
+  - it: leaves user mTLS automatic when OIDC is provided through the pod environment
+    template: templates/gateway-config.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      server.extraEnv:
+        - name: OPENSHELL_OIDC_ISSUER
+          value: https://id.example.com/realms/test
+    asserts:
+      - matchRegex:
+          path: data['gateway.toml']
+          pattern: 'discovery_enabled = true'
+      - notMatchRegex:
+          path: data['gateway.toml']
+          pattern: '(?s)\[openshell\.gateway\.mtls_auth\][^\[]*\nenabled ='
+  - it: preserves explicit user and operator settings when enabling discovery
+    template: templates/gateway-config.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      gatewayConfig:
+        openshell.gateway.mtls_auth:
+          enabled: false
+          operator_enabled: true
+    asserts:
+      - matchRegex:
+          path: data['gateway.toml']
+          pattern: '(?s)\[openshell\.gateway\.mtls_auth\][^\[]*\nenabled = false'
+      - matchRegex:
+          path: data['gateway.toml']
+          pattern: 'operator_enabled = true'
+      - matchRegex:
+          path: data['gateway.toml']
+          pattern: 'discovery_enabled = true'
+  - it: passes selected workspace filters to the proxy
+    template: templates/proxy-config.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.discovery.workspaces: [team-a, team-b]
+    asserts:
+      - matchRegex:
+          path: data['envoy.yaml']
+          pattern: 'name: openshell_service_router_envoy'
+      - matchRegex:
+          path: data['envoy.yaml']
+          pattern: 'team-a.*team-b'
+      - matchRegex:
+          path: data['envoy.yaml']
+          pattern: 'listener_filters_timeout: 5s'
+      - matchRegex:
+          path: data['envoy.yaml']
+          pattern: 'idle_timeout: 300s'
+  - it: passes the all-workspaces selection to the proxy
+    template: templates/proxy-config.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.discovery.workspaces: []
+      proxy.discovery.allWorkspaces: true
+    asserts:
+      - matchRegex:
+          path: data['envoy.yaml']
+          pattern: all_workspaces
+  - it: routes the wildcard application namespace through a passthrough Gateway and TLSRoute
+    template: templates/proxy-gateway.yaml
+    values: [../ci/values-proxy.yaml]
+    capabilities:
+      apiVersions: [gateway.networking.k8s.io/v1/TLSRoute]
+    asserts:
+      - isKind:
+          of: Gateway
+      - equal:
+          path: spec.listeners[0].tls.mode
+          value: Passthrough
+      - isKind:
+          of: TLSRoute
+        template: templates/proxy-tlsroute.yaml
+      - equal:
+          path: apiVersion
+          value: gateway.networking.k8s.io/v1
+        template: templates/proxy-tlsroute.yaml
+      - equal:
+          path: spec.hostnames
+          value: ['*.services.example.com']
+        template: templates/proxy-tlsroute.yaml
+      - equal:
+          path: spec.rules[0].backendRefs
+          value:
+            - name: openshell-proxy
+              port: 443
+        template: templates/proxy-tlsroute.yaml
+  - it: references platform-managed infrastructure for a chart-created application Gateway
+    template: templates/proxy-gateway.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.gateway.infrastructure:
+        parametersRef:
+          group: gateway.envoyproxy.io
+          kind: EnvoyProxy
+          name: application-ingress
+    asserts:
+      - equal:
+          path: spec.infrastructure
+          value:
+            parametersRef:
+              group: gateway.envoyproxy.io
+              kind: EnvoyProxy
+              name: application-ingress
+  - it: supports an existing Gateway in another namespace
+    template: templates/proxy-tlsroute.yaml
+    values: [../ci/values-proxy.yaml]
+    capabilities:
+      apiVersions: [gateway.networking.k8s.io/v1/TLSRoute]
+    set:
+      proxy.gateway.create: false
+      proxy.gateway.name: shared-apps
+      proxy.gateway.namespace: ingress-system
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: apiVersion
+          value: gateway.networking.k8s.io/v1
+      - equal:
+          path: spec.parentRefs[0]
+          value:
+            name: shared-apps
+            namespace: ingress-system
+            sectionName: apps
+  - it: prefers the standard TLSRoute API when both versions are served
+    template: templates/proxy-tlsroute.yaml
+    values: [../ci/values-proxy.yaml]
+    capabilities:
+      apiVersions:
+        - gateway.networking.k8s.io/v1/TLSRoute
+        - gateway.networking.k8s.io/v1alpha2/TLSRoute
+    asserts:
+      - equal:
+          path: apiVersion
+          value: gateway.networking.k8s.io/v1
+  - it: supports older experimental clusters that advertise only the alpha TLSRoute API
+    template: templates/proxy-tlsroute.yaml
+    values: [../ci/values-proxy.yaml]
+    capabilities:
+      apiVersions:
+        - gateway.networking.k8s.io/v1alpha2/TLSRoute
+    asserts:
+      - equal:
+          path: apiVersion
+          value: gateway.networking.k8s.io/v1alpha2
+  - it: derives the public listener port and normalizes wildcard hostnames independently of the backend port
+    template: templates/proxy-gateway.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      gatewayConfig:
+        openshell.supervisor.app_listener:
+          base_url: https://Services.Example.com:10443
+    asserts:
+      - equal:
+          path: spec.listeners[0].port
+          value: 10443
+      - equal:
+          path: spec.listeners[0].hostname
+          value: '*.services.example.com'
+      - equal:
+          path: spec.hostnames[0]
+          value: '*.services.example.com'
+        template: templates/proxy-tlsroute.yaml
+      - equal:
+          path: spec.rules[0].backendRefs[0].port
+          value: 443
+        template: templates/proxy-tlsroute.yaml
+  - it: allows an explicit listener port for external port mapping
+    template: templates/proxy-gateway.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.gateway.port: 8443
+    asserts:
+      - equal:
+          path: spec.listeners[0].port
+          value: 8443
+  - it: reserves proxy suffixes for long resource names
+    template: templates/proxy-deployment.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: '^a{48}-[0-9a-f]{8}-proxy$'
+      - matchRegex:
+          path: spec.template.spec.serviceAccountName
+          pattern: '^a{48}-[0-9a-f]{8}-proxy$'
+  - it: reserves proxy selector suffixes for long chart names
+    template: templates/proxy-deployment.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      nameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - matchRegex:
+          path: spec.selector.matchLabels['app.kubernetes.io/name']
+          pattern: '^a{48}-[0-9a-f]{8}-proxy$'
+  - it: exposes CPU-based autoscaling independently of gateway autoscaling
+    template: templates/proxy-hpa.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.autoscaling.enabled: true
+      proxy.autoscaling.minReplicas: 3
+      proxy.autoscaling.maxReplicas: 8
+      proxy.resources.requests.cpu: 500m
+    asserts:
+      - equal:
+          path: spec.scaleTargetRef.name
+          value: openshell-proxy
+      - equal:
+          path: spec.minReplicas
+          value: 3
+      - equal:
+          path: spec.metrics[0].resource.target.averageUtilization
+          value: 70
+  - it: leaves proxy resource requests and limits to the deployer
+    template: templates/proxy-deployment.yaml
+    values: [../ci/values-proxy.yaml]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value: {}
+  - it: preserves explicitly configured proxy resources
+    template: templates/proxy-deployment.yaml
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.resources:
+        requests: {cpu: 750m, memory: 512Mi}
+        limits: {memory: 2Gi}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests: {cpu: 750m, memory: 512Mi}
+            limits: {memory: 2Gi}

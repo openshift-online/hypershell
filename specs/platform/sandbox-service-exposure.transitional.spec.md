@@ -49,6 +49,43 @@
 > 6. Run `make check`. It fails on every `Verifies:` marker that still names an
 >    `OSG-SVXT` ID. Delete those test cases and the ID from each marker.
 
+This file holds a second, independent transitional behavior, OSG-SVXT-07. The
+callout above covers OSG-SVXT-01 to OSG-SVXT-06. Delete the file only when both
+removal conditions hold; until then, remove each part on its own.
+
+> **Transitional (OSG-SVXT-07).** OpenShell releases before v0.1.13-rhaiv.1
+> authorize the discovery reader through a grant file. From v0.1.13-rhaiv.1,
+> OpenShell authorizes it through `[openshell.gateway.mtls_auth]
+> discovery_enabled` and rejects the grant file key. Each form is rejected by the
+> other releases. A gateway keeps its deployed release until its target bundle
+> moves (PLAT-DATA-33), so gateways deployed on older releases need the grant
+> file form until they move.
+>
+> **Remove when:** on every cluster that runs HyperShell gateways, no Helm
+> release of an OpenShell gateway has a chart version below `0.1.13-rhaiv.1`.
+>
+> **Check:** on every such cluster, this command prints no chart version below
+> `0.1.13-rhaiv.1`:
+>
+> ```bash
+> helm list -A -o json \
+>   | jq -r '.[] | select(.chart | startswith("openshell-")) | .chart' | sort -u
+> ```
+>
+> **On removal:**
+>
+> 1. Delete OSG-SVXT-07 and add its IDs to the Retired IDs table in
+>    `specs/id-rename-map.md`. Lower the `OSG-SVXT` count in `specs/ids.md`.
+> 2. Delete the one-line `OSG-SVXT-07` note in `sandbox-service-exposure.spec.md`
+>    (OSG-SVCX-06).
+> 3. Delete the grant file key, its volume and mount, and the chart-version
+>    choice in `components/control-plane/internal/helm/service_exposure.go`,
+>    the `grants.json` writes in `components/control-plane/internal/apps/`, and
+>    the reader fallback in `components/control-plane/internal/apps/discovery_reader.go`
+>    with the `readers` cache it uses.
+> 4. Run `make check`. It fails on every `Verifies:` marker that still names
+>    OSG-SVXT-07. Delete those test cases and the ID from each marker.
+
 ---
 
 ## Purpose
@@ -610,10 +647,87 @@ error that the gateway's current gateway URLs stop working permanently.
 - THEN the CLI SHALL exit non-zero without sending a cutover request
 - AND it SHALL print the affected services and tell the user to add `--confirm-cutover`
 
+### Legacy compatibility: OSG-SVXT-07 -- Discovery Grant File on Gateways Before OpenShell v0.1.13-rhaiv.1
+
+The controller SHALL choose the discovery reader authentication form for a
+gateway from the version of the gateway's deployed chart (OSG-HELM-07), which
+OSG-SVCX-03 step 1 reads, compared as SemVer without build metadata:
+
+- At or above `0.1.13-rhaiv.1`: the form of OSG-SVCX-06.
+- Below `0.1.13-rhaiv.1`: the grant file form.
+  `[openshell.gateway.auth]` SHALL contain
+  `discovery_grants_file = "/run/discovery/grants.json"`, and the gateway SHALL
+  mount that file read-only from the reader Secret. The file SHALL hold exactly
+  one reader: the lowercase SHA-256 fingerprint of the current reader
+  certificate's DER encoding, with all workspaces of the gateway.
+  `[openshell.gateway.mtls_auth]` SHALL keep `enabled = false` and SHALL NOT
+  contain `discovery_enabled`.
+- When the deployed chart version is missing or cannot be compared as SemVer,
+  the controller SHALL set `service_exposure_state` to `unsupported` with a
+  reason that names the chart version, and SHALL apply nothing.
+
+The chart version selects only the form. Compatibility is still decided by
+OSG-SVCX-01.
+
+In the grant file form, the grant file key and its mount are approved keys of
+OSG-SVCX-03 step 4, and revoking the reader (OSG-SVCX-06) SHALL also replace the
+grant with an empty reader list. OpenShell rereads the file on requests and
+watch refreshes, so the revocation applies without a gateway restart.
+
+The gateway reads the grant file from a mounted Secret, which the kubelet
+refreshes some time after the controller writes the fingerprint of a renewed
+reader certificate. Until then the gateway rejects the renewed certificate
+(`PermissionDenied`) and still accepts the previous one. When the gateway
+rejects the current reader certificate before it sends a snapshot, the
+controller SHALL retry discovery once with the last certificate that the
+gateway accepted, provided that certificate has not expired and the current
+reader Secret exists, and SHALL log the rejection. Without a current reader
+Secret, as after revocation, the controller SHALL NOT use an earlier
+certificate. (Source: reader renewal on grant file gateways, found in code
+review of #1578.)
+
+A full provisioning pass that moves the gateway to a chart at or above
+`0.1.13-rhaiv.1` SHALL render the form of OSG-SVCX-06 and SHALL remove the grant
+file key and its mount in the same Helm upgrade. Withdrawal (OSG-SVCX-05 step 5)
+SHALL remove whichever form is deployed.
+
+#### Scenario: OSG-SVXT-07.01 -- A gateway on an older release keeps the grant file form
+
+- GIVEN a `managed` gateway whose deployed chart version is `0.1.12-rhaiv.3+hs`
+- WHEN the controller enables exposure on it
+- THEN the rendered `[openshell.gateway.auth]` table SHALL contain `discovery_grants_file`
+- AND the rendered `[openshell.gateway.mtls_auth]` table SHALL NOT contain `discovery_enabled`
+- AND the gateway SHALL keep its deployed chart and images (OSG-SVCX-03)
+
+#### Scenario: OSG-SVXT-07.02 -- A bundle move switches the form in one upgrade
+
+- GIVEN an enabled `managed` gateway with the grant file form on chart `0.1.12-rhaiv.3+hs`
+- WHEN its target bundle moves it to chart `0.1.13-rhaiv.1+hs`
+- THEN the Helm upgrade SHALL render `discovery_enabled = true` in `[openshell.gateway.mtls_auth]`
+- AND it SHALL render no `discovery_grants_file` key and no grant file mount
+- AND the upgraded gateway SHALL start and SHALL serve the reader's `WatchServiceRoutes` stream
+
+#### Scenario: OSG-SVXT-07.03 -- An unreadable chart version blocks the change
+
+- GIVEN a `managed` gateway whose deployed chart version is not valid SemVer
+- WHEN the controller evaluates an exposure change
+- THEN `service_exposure_state` SHALL be `unsupported` with a reason that names the chart version
+- AND the controller SHALL apply nothing
+
+#### Scenario: OSG-SVXT-07.04 -- A reader renewal does not disconnect a grant file gateway
+
+- GIVEN an enabled `managed` gateway in the grant file form whose discovery accepted reader certificate A
+- AND cert-manager has renewed the reader to certificate B while the gateway's grant mount still holds the fingerprint of A
+- WHEN the gateway rejects B with `PermissionDenied` before sending a snapshot
+- THEN the controller SHALL continue discovery with A while A has not expired
+- AND it SHALL log the rejection
+- AND once the reader Secret is deleted, the controller SHALL NOT present A
+
 ## Related Specs
 
 - [`sandbox-service-exposure.spec.md`](sandbox-service-exposure.spec.md) -- OSG-SVCX-02 to OSG-SVCX-06, OSG-SVCX-16, OSG-SVCX-20, OSG-SVCX-21
 - [`openshell-gateway-routing.spec.md`](openshell-gateway-routing.spec.md) -- OSG-ROUT-13, OSG-ROUT-18
-- [`data-model.spec.md`](data-model.spec.md) -- Gateway fields, PLAT-DATA-06
+- [`data-model.spec.md`](data-model.spec.md) -- Gateway fields, PLAT-DATA-06, PLAT-DATA-33
+- [`openshell-gateway-helm-adoption.spec.md`](openshell-gateway-helm-adoption.spec.md) -- OSG-HELM-07
 - [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) -- SEC-RBAC-40
 - [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-33

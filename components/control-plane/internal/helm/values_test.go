@@ -1130,7 +1130,7 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 // workspace_mode = "managed" and the derived gateway_id must land in both the
 // gateway JWT identity and the Kubernetes driver section. Skipped without helm.
 // Managed gateways must never enable gateway forwarding.
-// Verifies: OSG-OPWS-08.01, OSG-OPWS-08.03, OSG-ROUT-13.04
+// Verifies: OSG-OPWS-08.01, OSG-OPWS-08.03, OSG-ROUT-13.04, OSG-SVCX-06.04, OSG-SVXT-07.02
 func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 	helmBin, err := exec.LookPath("helm")
 	if err != nil {
@@ -1224,7 +1224,13 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 				`server_sans = ["gateway.example.com", "*.openshell.localhost"]`, `- "*.openshell.localhost"`,
 			}
 			if mode == "managed" {
-				want = append(want, `discovery_grants_file = "/run/discovery/grants.json"`, "[openshell.supervisor.app_listener]", `base_url = "https://apps.example.test"`)
+				// A full pass renders the controller's chart, so the reader
+				// authenticates with the discovery certificate setting and no
+				// grant file (OSG-SVCX-06.04, OSG-SVXT-07.02).
+				want = append(want, `discovery_enabled = true`, "[openshell.supervisor.app_listener]", `base_url = "https://apps.example.test"`)
+				if strings.Contains(string(out), "discovery_grants_file") || strings.Contains(string(out), "/run/discovery") {
+					t.Error("rendered chart still loads the discovery grant file")
+				}
 
 				want = append(want, `gateway_id = "deadbeefdeadbeef"`)
 			}

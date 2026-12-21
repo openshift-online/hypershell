@@ -205,6 +205,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 		delete(c.syncExpiry, g.Name)
 		delete(c.proxies, g.Name)
 		delete(c.records, g.Name)
+		c.readers.forget(g.Name)
 		c.dropListenerChecksLocked(g.Name)
 		c.reindexLocked(time.Now())
 	}()
@@ -285,10 +286,11 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 			watchStop = nil
 		}
 		if disabled && desired != nil && !*desired {
-			if err := revokeReader(ctx, c.kube, g.GatewayNamespace); err != nil {
+			if err := revokeReader(ctx, c.kube, d, g.GatewayNamespace); err != nil {
 				slog.WarnContext(ctx, "Could not revoke discovery reader", "gateway", g.Name, "error", redactError(err))
 				retry()
 			}
+			c.readers.forget(g.Name)
 		}
 		if !enabled && !disabled {
 			continue

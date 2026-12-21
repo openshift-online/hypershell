@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+replicaCount: 1
+workload:
+  kind: deployment
+server:
+  externalDbSecret: openshell-ha-pg
+supervisor:
+  replicas: 4
+gatewayConfig:
+  openshell.drivers.kubernetes:
+    supervisor_topology: gateway

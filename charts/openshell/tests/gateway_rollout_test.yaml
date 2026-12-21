@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+
+suite: gateway rollout and session draining
+templates:
+  - templates/gateway-config.yaml
+  - templates/deployment.yaml
+  - templates/statefulset.yaml
+tests:
+  - it: leaves session defaults to the binary when retaining an older image
+    template: templates/gateway-config.yaml
+    set:
+      gateway.image.tag: previous-version
+    asserts:
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: 'supervisor_sessions|rebalance_enabled|rebalance_interval_secs|drain_timeout_secs'
+  - it: supplies rollout defaults when upgrading values without the rollout table
+    template: templates/deployment.yaml
+    set:
+      workload.kind: deployment
+      server.externalDbSecret: openshell-db
+      workload.rollout: null
+    asserts:
+      - equal:
+          path: spec.strategy.rollingUpdate.maxSurge
+          value: 1
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+      - equal:
+          path: spec.minReadySeconds
+          value: 10
+  - it: brings up a ready surge gateway before removing an old gateway by default
+    template: templates/deployment.yaml
+    set:
+      workload.kind: deployment
+      server.externalDbSecret: openshell-db
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+      - equal:
+          path: spec.minReadySeconds
+          value: 10
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 60
+  - it: allows rollout overrides including percentages and zero readiness delay
+    template: templates/deployment.yaml
+    set:
+      workload.kind: deployment
+      server.externalDbSecret: openshell-db
+      workload.rollout.maxSurge: 25%
+      workload.rollout.maxUnavailable: 1
+      workload.rollout.minReadySeconds: 0
+      podLifecycle.terminationGracePeriodSeconds: 120
+    asserts:
+      - equal:
+          path: spec.strategy.rollingUpdate.maxSurge
+          value: 25%
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 1
+      - equal:
+          path: spec.minReadySeconds
+          value: 0
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 120
+  - it: leaves StatefulSet rolling updates to the StatefulSet controller
+    template: templates/statefulset.yaml
+    asserts:
+      - notExists:
+          path: spec.strategy
+      - notExists:
+          path: spec.minReadySeconds
+  - it: permits disabling idle rebalancing and overriding the relay drain deadline
+    template: templates/gateway-config.yaml
+    set:
+      gatewayConfig.openshell\.gateway\.supervisor_sessions.rebalance_enabled: false
+      gatewayConfig.openshell\.gateway\.supervisor_sessions.drain_timeout_secs: 90
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: 'rebalance_enabled = false'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: 'drain_timeout_secs = 90'

@@ -599,6 +599,12 @@ sandboxes created after the upgrade. The live OpenShell upgrade test
 exposure checks. This requirement remains unverified by that test until
 managed application ingress is available to the test environment (#1497).
 
+On a `managed` gateway with service exposure enabled, sandboxes that keep
+running across the move to OpenShell v0.1.13-rhaiv.1 serve their services
+again after they restart; see
+[`openshell-gateway-routing.transitional.spec.md`](openshell-gateway-routing.transitional.spec.md)
+(OSG-RTXT-01).
+
 **Why a second port is required.** Sandbox-service traffic includes plain HTTP and
 WebSocket. A WebSocket upgrade is an HTTP/1.1 mechanism (RFC 6455); HTTP/2 removed
 the `Upgrade` mechanism (RFC 7540 sections 8.1.1 and 8.1.2.2), and its only HTTP/2

@@ -120,6 +120,8 @@ type controller struct {
 	// Served supervisor listener certificates (OSG-SVCX-26), by pod UID.
 	listenerProbe  ListenerProbe
 	listenerChecks map[types.UID]*listenerCheck
+	// Last accepted discovery reader certificate, by gateway (OSG-SVXT-07).
+	readers readerCache
 	// Last log time of a dropped unreportable route, by gateway.
 	unreportableMu     sync.Mutex
 	unreportableLogged map[string]time.Time
@@ -339,20 +341,29 @@ func discoveryScope(g Gateway) *dm.WorkspaceSelector {
 }
 
 func (c *controller) readDiscovery(ctx context.Context, g Gateway, send func(*pb.ServiceRouteSnapshot) error) error {
-	var cert tls.Certificate
-	var pool *x509.CertPool
-	var err error
 	if g.Credentials == "" {
-		cert, pool, err = readerTLS(ctx, c.kube, g.GatewayNamespace)
-	} else {
-		cert, err = tls.LoadX509KeyPair(g.Credentials+"/tls.crt", g.Credentials+"/tls.key")
-		if err == nil {
-			pool, err = roots(g.Credentials + "/ca.crt")
+		cert, pool, err := readerTLS(ctx, c.kube, g.GatewayNamespace)
+		if err != nil {
+			return fmt.Errorf("load discovery reader credentials for gateway %s: %w", g.Name, err)
 		}
+		return c.watchWithReader(ctx, g.Name, cert, time.Now(), func(cert tls.Certificate, accepted func()) error {
+			return watchRoutes(ctx, g, cert, pool, send, accepted)
+		})
+	}
+	cert, err := tls.LoadX509KeyPair(g.Credentials+"/tls.crt", g.Credentials+"/tls.key")
+	var pool *x509.CertPool
+	if err == nil {
+		pool, err = roots(g.Credentials + "/ca.crt")
 	}
 	if err != nil {
 		return fmt.Errorf("load discovery reader credentials for gateway %s: %w", g.Name, err)
 	}
+	return watchRoutes(ctx, g, cert, pool, send, func() {})
+}
+
+// watchRoutes streams service route snapshots of the gateway to send. It
+// calls accepted once, before the first snapshot is sent.
+func watchRoutes(ctx context.Context, g Gateway, cert tls.Certificate, pool *x509.CertPool, send func(*pb.ServiceRouteSnapshot) error, accepted func()) error {
 	tc := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: []tls.Certificate{cert}, VerifyConnection: hybridtls.Verify}
 	conn, err := grpc.NewClient(g.Endpoint, grpc.WithTransportCredentials(credentials.NewTLS(tc)))
 	if err != nil {
@@ -363,10 +374,13 @@ func (c *controller) readDiscovery(ctx context.Context, g Gateway, send func(*pb
 	if err != nil {
 		return fmt.Errorf("watch service routes of gateway %s: %w", g.Name, err)
 	}
-	for {
+	for first := true; ; first = false {
 		msg, err := stream.Recv()
 		if err != nil {
 			return fmt.Errorf("receive service routes of gateway %s: %w", g.Name, err)
+		}
+		if first {
+			accepted()
 		}
 		if err = send(msg.Snapshot); err != nil {
 			return fmt.Errorf("apply service routes of gateway %s: %w", g.Name, err)

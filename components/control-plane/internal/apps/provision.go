@@ -36,6 +36,15 @@ const proxy = "hypershell-service-auth"
 const reader = "hypershell-service-discovery"
 const listener = "hypershell-service-listener"
 
+// The discovery reader certificate is short-lived (OSG-SVCX-06): a deleted
+// copy reads routes for at most a day. The discovery watch reopens every
+// 45 seconds and reloads the renewed certificate, so the renewal window only
+// needs to outlast a cert-manager outage of a few hours.
+const (
+	readerCertificateDuration    = "24h"
+	readerCertificateRenewBefore = "8h"
+)
+
 type object = map[string]any
 
 // provisioner lives only as long as the gateway. Retain no secret payloads
@@ -84,6 +93,8 @@ func certificate(ctx context.Context, k kubernetes.Interface, d *provisioner, ns
 		spec["commonName"] = reader
 		spec["subject"] = object{"organizationalUnits": []string{"discovery"}}
 		spec["usages"] = []string{"client auth", "digital signature"}
+		spec["duration"] = readerCertificateDuration
+		spec["renewBefore"] = readerCertificateRenewBefore
 	} else {
 		spec["dnsNames"] = []string{dns}
 		spec["usages"] = []string{"server auth", "digital signature"}
@@ -153,7 +164,10 @@ func writeSecret(ctx context.Context, k kubernetes.Interface, ns, name string, d
 	return err
 }
 
-// The gateway mounts only the reader grant, never its private key.
+// The gateway trusts the reader through the CA in the reader Secret and
+// never mounts the reader's private key. grants.json is read only by a
+// gateway in the grant file form (OSG-SVXT-07), which mounts it; a gateway in
+// the discovery certificate form (OSG-SVCX-06) ignores it.
 func prepare(ctx context.Context, k kubernetes.Interface, d *provisioner, g Gateway) error {
 	ns := g.GatewayNamespace
 	secret, err := certificate(ctx, k, d, ns, reader, "")
@@ -400,11 +414,45 @@ func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Clien
 	return nil
 }
 
-// revokeReader removes the fingerprint grant while retaining the CA and
-// mounted file. OpenShell reloads this mapping and accepts an empty list.
-// Deleting the mounted secret could prevent an otherwise healthy gateway
-// from starting when the configuration-only Helm proof is unavailable.
-func revokeReader(ctx context.Context, k kubernetes.Interface, namespace string) error {
+// revokeReader revokes the discovery reader (OSG-SVCX-06). It deletes the
+// reader Certificate first, so cert-manager stops renewing it and cannot
+// reissue the key, and then the Secret with the reader's private key and
+// certificate. A copy of the deleted certificate expires within its lifetime.
+// For a gateway in the grant file form (OSG-SVXT-07) it also replaces the
+// fingerprint grant with an empty list, which OpenShell rereads without a
+// restart. The reader Secret keeps the CA the gateway trusts and the mounted
+// file: deleting it could prevent an otherwise healthy gateway from starting
+// when the configuration-only Helm proof is unavailable.
+func revokeReader(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, namespace string) error {
+	certs := d.Resource(schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}).Namespace(namespace)
+	cert, err := certs.Get(ctx, reader, meta.GetOptions{})
+	switch {
+	case err == nil:
+		if cert.GetLabels()["app.kubernetes.io/managed-by"] != "hypershell-services" {
+			return errors.New("unexpected discovery certificate owner")
+		}
+		uid := cert.GetUID()
+		if err := certs.Delete(ctx, reader, meta.DeleteOptions{Preconditions: &meta.Preconditions{UID: &uid}}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("delete discovery certificate: %w", err)
+		}
+	case !apierrors.IsNotFound(err):
+		return fmt.Errorf("read discovery certificate: %w", err)
+	}
+	secrets := k.CoreV1().Secrets(namespace)
+	key, err := secrets.Get(ctx, reader, meta.GetOptions{})
+	switch {
+	case err == nil:
+		issued := key.Annotations["cert-manager.io/certificate-name"] == reader
+		if key.Labels["app.kubernetes.io/managed-by"] != "hypershell-services" && !issued {
+			return errors.New("unexpected discovery key owner")
+		}
+		uid := key.UID
+		if err := secrets.Delete(ctx, reader, meta.DeleteOptions{Preconditions: &meta.Preconditions{UID: &uid}}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("delete discovery key: %w", err)
+		}
+	case !apierrors.IsNotFound(err):
+		return fmt.Errorf("read discovery key: %w", err)
+	}
 	return reconcileReader(ctx, k, namespace, nil, "")
 }
 
