@@ -1,0 +1,74 @@
+{{/* SPDX-License-Identifier: Apache-2.0 */}}
+{{- if and (include "openshell.proxyEnabled" .) (not .Values.proxy.bootstrapConfigMapName) }}
+{{- include "openshell.validateProxy" . }}
+{{- $endpoint := .Values.proxy.discovery.gatewayEndpoint | default (printf "https://%s.%s.svc.cluster.local:%d" (include "openshell.fullname" .) .Release.Namespace (int .Values.service.port)) }}
+{{- $module := dict "gateway_endpoint" $endpoint "gateway_ca" "/etc/openshell-proxy/gateway-ca/ca.crt" "discovery_client_cert" "/etc/openshell-proxy/client/tls.crt" "discovery_client_key" "/etc/openshell-proxy/client/tls.key" "readiness_address" (printf "0.0.0.0:%d" (int .Values.proxy.readinessPort)) "retain_stale_routes" .Values.proxy.routing.retainStaleRoutes "max_routes" .Values.proxy.routing.maxRoutes "max_connections_per_host" .Values.proxy.routing.maxConnectionsPerHost "max_lease_secs" .Values.proxy.routing.maxLeaseSecs }}
+{{- if .Values.proxy.discovery.allWorkspaces }}
+{{- $_ := set $module "all_workspaces" true }}
+{{- else }}
+{{- $_ := set $module "workspaces" .Values.proxy.discovery.workspaces }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "openshell.proxyName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openshell.proxyLabels" . | nindent 4 }}
+data:
+  envoy.yaml: |
+    admin:
+      address:
+        socket_address:
+          address: 127.0.0.1
+          port_value: 19901
+    overload_manager:
+      resource_monitors:
+        - name: envoy.resource_monitors.global_downstream_max_connections
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
+            max_active_downstream_connections: {{ .Values.proxy.maxConnections }}
+    static_resources:
+      listeners:
+        - name: application_tls
+          address:
+            socket_address:
+              address: 0.0.0.0
+              port_value: {{ .Values.proxy.listenPort }}
+          listener_filters_timeout: 5s
+          continue_on_listener_filters_timeout: false
+          listener_filters:
+            - name: envoy.filters.listener.tls_inspector
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector
+          filter_chains:
+            - filters:
+                - name: envoy.filters.network.dynamic_modules
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.dynamic_modules.v3.DynamicModuleNetworkFilter
+                    dynamic_module_config:
+                      name: openshell_service_router_envoy
+                    filter_name: sandbox_sni_router
+                    filter_config:
+                      "@type": type.googleapis.com/google.protobuf.StringValue
+                      value: {{ $module | toJson | quote }}
+                - name: envoy.filters.network.tcp_proxy
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.tcp_proxy.v3.TcpProxy
+                    stat_prefix: sandbox_passthrough
+                    idle_timeout: 300s
+                    cluster: supervisor_original_dst
+      clusters:
+        - name: supervisor_original_dst
+          connect_timeout: 5s
+          type: ORIGINAL_DST
+          lb_policy: CLUSTER_PROVIDED
+          circuit_breakers:
+            thresholds:
+              - max_connections: {{ .Values.proxy.maxConnections }}
+          original_dst_lb_config:
+            metadata_key:
+              key: openshell.sandbox_proxy
+              path:
+                - key: upstream
+{{- end }}

@@ -223,6 +223,31 @@ wait_gw() {
   return 1
 }
 
+# Require the gateway workload to finish rolling, not merely publish the new
+# bundle while an old replica can still serve traffic.
+wait_gateway_rollout() {
+  local ns=$1 workload
+  if kubectl -n "${ns}" get deployment/openshell-gateway -o name >/dev/null 2>&1; then
+    workload=deployment/openshell-gateway
+  elif kubectl -n "${ns}" get statefulset/openshell-gateway -o name >/dev/null 2>&1; then
+    workload=statefulset/openshell-gateway
+  else
+    log "gateway workload not found in ${ns}"
+    return 1
+  fi
+  kubectl -n "${ns}" rollout status "${workload}" --timeout=300s
+}
+
+# Wait for the API's observed version as well as the desired bundle and
+# generation. A rolling deployment can briefly report the old version even
+# after the new bundle has been applied.
+wait_upgraded_gateway() {
+  local name=$1 bundle=$2 version=$3 timeout=$4 expr
+  expr=$(jq -nr --arg bundle "${bundle}" --arg version "${version}" \
+    '".deployed_bundle==\($bundle|tojson) and .observed_generation==.generation and .phase==\"Running\" and .gateway_version==\($version|tojson)"') || return 1
+  wait_gw "${name}" "${expr}" "${timeout}"
+}
+
 # Show only gateway status and container state: never dump pod specs or Secrets.
 # Call this before cleanup removes the resources needed to explain a timeout.
 gateway_diagnostics() {

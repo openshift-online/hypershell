@@ -500,7 +500,7 @@ probe_outage() {
 
 cmd_upgrade() {
   load_env
-  local idle_ns idle_uid start took ok=1 total failed gap good probe_pid
+  local idle_ns idle_uid main_ns start took ok=1 rollout_ok=1 version_ok=1 total failed gap good probe_pid
   idle_ns=$(gwfield "${GW_IDLE}" .namespace)
   idle_uid=$(gateway_pod_uid "${idle_ns}")
   rm -f "${UPGRADE_TEST_DIR}/stop-probe" "${UPGRADE_TEST_DIR}/probe.log"
@@ -515,12 +515,20 @@ cmd_upgrade() {
   roll new
   wait_gw "${GW_MAIN}" ".deployed_bundle==\"${NEW_BUNDLE}\" and .observed_generation==.generation and .phase==\"Running\"" 600 && ok=0
   took=$((SECONDS - start))
+  main_ns=$(gwfield "${GW_MAIN}" .namespace)
+  [[ -n "${main_ns}" && "${main_ns}" != null ]] && wait_gateway_rollout "${main_ns}" && rollout_ok=0
+  [[ "${rollout_ok}" == 0 ]] || gateway_diagnostics "${GW_MAIN}"
+  # The controller can publish the new bundle while API version observation
+  # still reflects an old pod during a rolling update. Keep probing and wait
+  # for the expected version, bundle and generation to converge together.
+  wait_upgraded_gateway "${GW_MAIN}" "${NEW_BUNDLE}" "$(ver "${NEW_TAG}")" 120 && version_ok=0
+  [[ "${version_ok}" == 0 ]] || gateway_diagnostics "${GW_MAIN}"
   sleep 20
   touch "${UPGRADE_TEST_DIR}/stop-probe"
   wait
   check upgrade "main gateway upgraded with no further request" "${ok}" "${took}s after the rollout started"
-  check upgrade "main gateway reports the new version" \
-    "$([[ "$(gwfield "${GW_MAIN}" .gateway_version)" == "$(ver "${NEW_TAG}")" ]]; echo $?)" "$(gwfield "${GW_MAIN}" .gateway_version)"
+  check upgrade "gateway workload rollout completed" "${rollout_ok}" "namespace ${main_ns}"
+  check upgrade "main gateway reports the new version" "${version_ok}" "$(gwfield "${GW_MAIN}" .gateway_version)"
   total=$(wc -l < "${UPGRADE_TEST_DIR}/probe.log" | tr -d ' ')
   failed=$(grep -vc Connected "${UPGRADE_TEST_DIR}/probe.log")
   # A single-replica gateway cannot swap its pod with no gap at all, so the

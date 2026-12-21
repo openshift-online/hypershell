@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: Apache-2.0
+
+suite: API TLS passthrough
+templates:
+  - templates/gateway.yaml
+  - templates/api-tlsroute.yaml
+  - templates/grpcroute.yaml
+release:
+  name: openshell
+  namespace: openshell
+values: [../ci/values-api-tls-passthrough.yaml]
+
+tests:
+  - it: passes TLS to the gateway without terminating client certificates at ingress
+    template: templates/gateway.yaml
+    asserts:
+      - equal:
+          path: spec.listeners[0]
+          value:
+            name: tls
+            port: 443
+            protocol: TLS
+            tls:
+              mode: Passthrough
+            allowedRoutes:
+              namespaces:
+                from: Same
+      - equal:
+          path: spec.rules
+          value:
+            - backendRefs:
+                - name: openshell
+                  port: 8080
+        template: templates/api-tlsroute.yaml
+      - equal:
+          path: spec.hostnames
+          value: [openshell.example.com]
+        template: templates/api-tlsroute.yaml
+      - equal:
+          path: spec.parentRefs[0]
+          value:
+            name: openshell-ingress
+            namespace: openshell
+        template: templates/api-tlsroute.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/grpcroute.yaml
+
+  - it: uses standard TLSRoute when supported
+    template: templates/api-tlsroute.yaml
+    capabilities:
+      apiVersions: [gateway.networking.k8s.io/v1/TLSRoute]
+    asserts:
+      - equal:
+          path: apiVersion
+          value: gateway.networking.k8s.io/v1
+      - isKind:
+          of: TLSRoute
+
+  - it: uses the served alpha API on older clusters
+    template: templates/api-tlsroute.yaml
+    capabilities:
+      apiVersions: [gateway.networking.k8s.io/v1alpha2/TLSRoute]
+    asserts:
+      - equal:
+          path: apiVersion
+          value: gateway.networking.k8s.io/v1alpha2
+
+  - it: attaches to an existing TLS listener in another namespace
+    template: templates/api-tlsroute.yaml
+    set:
+      grpcRoute.gateway.create: false
+      grpcRoute.gateway.name: platform-api
+      grpcRoute.gateway.namespace: ingress-system
+      grpcRoute.gateway.sectionName: api-tls
+    asserts:
+      - equal:
+          path: spec.parentRefs[0]
+          value:
+            name: platform-api
+            namespace: ingress-system
+            sectionName: api-tls
+      - hasDocuments:
+          count: 0
+        template: templates/gateway.yaml
+
+  - it: leaves TLSRoute absent for existing HTTP ingress workflows
+    template: templates/api-tlsroute.yaml
+    set:
+      grpcRoute.gateway.listener.protocol: HTTP
+    asserts:
+      - hasDocuments:
+          count: 0
+      - isKind:
+          of: GRPCRoute
+        template: templates/grpcroute.yaml
+
+  - it: rejects TLS passthrough to a plaintext gateway
+    template: templates/api-tlsroute.yaml
+    set:
+      grpcRoute.gateway.create: false
+      server.disableTls: true
+    asserts:
+      - failedTemplate:
+          errorMessage: API TLS passthrough requires server.disableTls=false; the OpenShell gateway terminates client TLS
+
+  - it: requires explicit SNI hostnames
+    template: templates/api-tlsroute.yaml
+    set:
+      grpcRoute.gateway.create: false
+      grpcRoute.hostnames: []
+    asserts:
+      - failedTemplate:
+          errorMessage: API TLS passthrough requires grpcRoute.hostnames matching the OpenShell gateway server certificate
+
+  - it: rejects backend TLS re-encryption with passthrough
+    template: templates/api-tlsroute.yaml
+    set:
+      grpcRoute.gateway.create: false
+      grpcRoute.backendTLSPolicy.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: API TLS passthrough cannot use grpcRoute.backendTLSPolicy; TLS passes directly to the OpenShell gateway
+
+  - it: rejects header-based replica routing with passthrough
+    template: templates/api-tlsroute.yaml
+    set:
+      grpcRoute.gateway.create: false
+      grpcRoute.replicaRouting.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: API TLS passthrough cannot use grpcRoute.replicaRouting; encrypted request headers are unavailable to the Gateway

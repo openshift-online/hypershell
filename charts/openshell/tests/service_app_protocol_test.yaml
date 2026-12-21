@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: Apache-2.0
+
+suite: gateway Service appProtocol
+templates:
+  - templates/service.yaml
+  - templates/replica-services.yaml
+release:
+  name: openshell
+  namespace: my-namespace
+
+tests:
+  - it: defaults the gateway Service gRPC port to appProtocol grpc
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: grpc
+
+  - it: renders a configured appProtocol on the gateway Service
+    template: templates/service.yaml
+    set:
+      service.appProtocol: kubernetes.io/h2c
+    asserts:
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: kubernetes.io/h2c
+
+  - it: omits appProtocol on the gateway Service when empty
+    template: templates/service.yaml
+    set:
+      service.appProtocol: ""
+    asserts:
+      - notExists:
+          path: spec.ports[0].appProtocol
+
+  - it: renders a configured appProtocol on every replica Service
+    template: templates/replica-services.yaml
+    set:
+      grpcRoute.enabled: true
+      grpcRoute.replicaRouting.enabled: true
+      replicaCount: 2
+      workload.allowMultiReplicaStatefulSet: true
+      server.externalDbSecret: db
+      service.appProtocol: kubernetes.io/h2c
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: kubernetes.io/h2c
+
+  - it: omits appProtocol on replica Services when empty
+    template: templates/replica-services.yaml
+    set:
+      grpcRoute.enabled: true
+      grpcRoute.replicaRouting.enabled: true
+      replicaCount: 2
+      workload.allowMultiReplicaStatefulSet: true
+      server.externalDbSecret: db
+      service.appProtocol: ""
+    asserts:
+      - notExists:
+          path: spec.ports[0].appProtocol
+
+  - it: keeps appProtocol grpc on the gateway Service when values from an older release lack the key
+    template: templates/service.yaml
+    set:
+      service.appProtocol: null
+    asserts:
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: grpc
+
+  - it: keeps appProtocol grpc on replica Services when values from an older release lack the key
+    template: templates/replica-services.yaml
+    set:
+      grpcRoute.enabled: true
+      grpcRoute.replicaRouting.enabled: true
+      replicaCount: 2
+      workload.allowMultiReplicaStatefulSet: true
+      server.externalDbSecret: db
+      service.appProtocol: null
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: grpc

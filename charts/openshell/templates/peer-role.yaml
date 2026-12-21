@@ -9,9 +9,9 @@ metadata:
   labels:
     {{- include "openshell.labels" . | nindent 4 }}
 rules:
-  # Gateway peer identity: TokenReview authenticates the projected token, then
-  # the receiver resolves the returned pod name and UID to the live gateway pod
-  # in the release namespace.
+  # Gateway peer and shared supervisor identity: TokenReview authenticates the
+  # projected token, then the receiver resolves the returned pod name and UID
+  # to the live gateway or supervisor pod in the release namespace.
   - apiGroups:
       - ""
     resources:

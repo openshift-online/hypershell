@@ -636,7 +636,6 @@ func main() {
 			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
 			gr.SetDeployedBundle(deployedBundle)
 			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
-			gr.SetEnableSandboxUpdates(cfg.EnableSandboxUpdates)
 			gr.SetWorkspaceStorageClass(cfg.WorkspaceStorageClass)
 			gr.SetCutoverReadiness(appReadiness.Unmet)
 			// A restarted controller reads each gateway's exposure activation

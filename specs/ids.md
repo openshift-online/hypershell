@@ -133,7 +133,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `OSG-CON` | `platform/openshell-gateway-console.spec.md` | 10 |
-| `OSG-CORE` | `platform/openshell-gateway.spec.md` | 20 |
+| `OSG-CORE` | `platform/openshell-gateway.spec.md` | 21 |
 | `OSG-CRED` | `platform/openshell-gateway-credentials.spec.md` | 12 |
 | `OSG-DBS` | `platform/openshell-gateway-database.spec.md` | 12 |
 | `OSG-HELM` | `platform/openshell-gateway-helm-adoption.spec.md` | 4 |
@@ -145,11 +145,12 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-OPWS` | `platform/gateway-operator-workspaces.spec.md` | 7 |
 | `OSG-ROT` | `platform/openshell-gateway-secret-rotation.spec.md` | 2 |
 | `OSG-ROUT` | `platform/openshell-gateway-routing.spec.md` | 17 |
+| `OSG-RTXT` | `platform/openshell-gateway-routing.transitional.spec.md` | 1 |
 | `OSG-SACC` | `platform/openshell-gateway-service-accounts.spec.md` | 18 |
 | `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 8 |
 | `OSG-SEVT` | `platform/gateway-sandbox-events.spec.md` | 6 |
 | `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 33 |
-| `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 6 |
+| `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 7 |
 | `OSG-TLS` | `platform/openshell-gateway-tls.spec.md` | 5 |
 
 ### PLAT

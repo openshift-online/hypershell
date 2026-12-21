@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# E2E overlay: back each sandbox's /sandbox with a size-capped emptyDir instead
+# of a per-sandbox PVC, and reserve that size as ephemeral-storage.
+gatewayConfig:
+  openshell.drivers.kubernetes:
+    workspace_volume: empty_dir
+    workspace_default_storage_size: 1Gi
+    workspace_request_ephemeral_storage: true

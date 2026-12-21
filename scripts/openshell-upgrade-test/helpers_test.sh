@@ -30,6 +30,52 @@ if grep -q 'must-not-appear' "${tmp}/diagnostics"; then
   echo 'gateway diagnostics exposed non-status fields' >&2
   exit 1
 fi
+# Both supported workload types must finish their rollout; failure is a failure.
+kubectl() {
+  case " $* " in
+    *' get deployment/openshell-gateway '*) [[ "${TEST_WORKLOAD}" == deployment ]] ;;
+    *' get statefulset/openshell-gateway '*) [[ "${TEST_WORKLOAD}" == statefulset ]] ;;
+    *' rollout status '*) [[ "${TEST_ROLLOUT}" == success ]] ;;
+    *) return 1 ;;
+  esac
+}
+TEST_WORKLOAD=deployment TEST_ROLLOUT=success wait_gateway_rollout test
+TEST_WORKLOAD=statefulset TEST_ROLLOUT=success wait_gateway_rollout test
+if TEST_WORKLOAD=deployment TEST_ROLLOUT=failure wait_gateway_rollout test; then
+  echo 'failed gateway rollout unexpectedly passed' >&2
+  exit 1
+fi
+if TEST_WORKLOAD=missing TEST_ROLLOUT=success wait_gateway_rollout test 2>/dev/null; then
+  echo 'missing gateway workload unexpectedly passed' >&2
+  exit 1
+fi
+# A new bundle can appear before the API reports the new gateway version.
+# Convergence must wait for the version without accepting another bundle.
+echo 0 > "${tmp}/version-polls"
+gwjson() {
+  local count
+  count=$(cat "${tmp}/version-polls")
+  count=$((count + 1))
+  echo "${count}" > "${tmp}/version-polls"
+  if (( count == 1 )); then
+    printf '%s\n' '{"deployed_bundle":"new","generation":2,"observed_generation":2,"phase":"Running","gateway_version":"old"}'
+  elif (( count == 2 )); then
+    printf '%s\n' '{"deployed_bundle":"wrong","generation":2,"observed_generation":2,"phase":"Running","gateway_version":"new"}'
+  else
+    printf '%s\n' '{"deployed_bundle":"new","generation":2,"observed_generation":2,"phase":"Running","gateway_version":"new"}'
+  fi
+}
+sleep() { :; }
+wait_upgraded_gateway test new new 5
+[[ $(cat "${tmp}/version-polls") == 3 ]]
+# A permanently stale observation must fail after the bounded wait.
+gwjson() { printf '%s\n' '{"deployed_bundle":"new","generation":2,"observed_generation":2,"phase":"Running","gateway_version":"old"}'; }
+sleep() { SECONDS=$((SECONDS + 3)); }
+if wait_upgraded_gateway test new new 1; then
+  echo 'version convergence unexpectedly accepted a permanently stale version' >&2
+  exit 1
+fi
+unset -f sleep
 # Names are stable across phase processes, distinct for CI attempts, and change
 # after cleanup rather than reusing a previous run's resources.
 export GITHUB_RUN_ID=123456 GITHUB_RUN_ATTEMPT=1

@@ -1,4 +1,5 @@
 {{- if and .Values.grpcRoute.enabled .Values.grpcRoute.gateway.create }}
+{{- include "openshell.validateApiTlsPassthrough" . }}
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 apiVersion: gateway.networking.k8s.io/v1
@@ -10,10 +11,18 @@ metadata:
     {{- include "openshell.labels" . | nindent 4 }}
 spec:
   gatewayClassName: {{ .Values.grpcRoute.gateway.className }}
+  {{- with .Values.grpcRoute.gateway.infrastructure }}
+  infrastructure:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   listeners:
-    - name: {{ ternary "https" "http" (eq .Values.grpcRoute.gateway.listener.protocol "HTTPS") }}
+    - name: {{ lower .Values.grpcRoute.gateway.listener.protocol }}
       port: {{ .Values.grpcRoute.gateway.listener.port }}
       protocol: {{ .Values.grpcRoute.gateway.listener.protocol }}
+      {{- if eq .Values.grpcRoute.gateway.listener.protocol "TLS" }}
+      tls:
+        mode: Passthrough
+      {{- end }}
       {{- if eq .Values.grpcRoute.gateway.listener.protocol "HTTPS" }}
       {{- if not .Values.grpcRoute.gateway.listener.tls.certificateRefs }}
       {{- fail "grpcRoute.gateway.listener.tls.certificateRefs is required when grpcRoute.gateway.listener.protocol is HTTPS" }}

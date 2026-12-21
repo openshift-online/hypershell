@@ -278,7 +278,13 @@ func ptrString(s string) *string { return &s }
 func TestProvisioningKeepsActivatedExposureOfAbsentChoice(t *testing.T) {
 	s := helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: "gw"}
 	activated := olderManagedRelease()
-	servicerouting.ExposureChange(s).Apply(activated.Values)
+	// The activation applied the reader form of the deployed chart
+	// (OSG-SVXT-07).
+	deployed, err := servicerouting.DeployedExposure(activated, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	servicerouting.ExposureChange(deployed).Apply(activated.Values)
 	// Helm returns stored values as JSON.
 	raw, err := json.Marshal(activated.Values)
 	if err != nil {
@@ -288,6 +294,12 @@ func TestProvisioningKeepsActivatedExposureOfAbsentChoice(t *testing.T) {
 	if err := json.Unmarshal(raw, &activated.Values); err != nil {
 		t.Fatal(err)
 	}
+	// A release whose chart version cannot be read matches either reader
+	// form, so a full pass does not strip an activated exposure.
+	unstamped := *activated
+	unstamped.ChartVersion = ""
+	unstampedNever := *olderManagedRelease()
+	unstampedNever.ChartVersion = ""
 	routing := servicerouting.RecordDisabled
 	enabled := true
 	cases := []struct {
@@ -301,6 +313,8 @@ func TestProvisioningKeepsActivatedExposureOfAbsentChoice(t *testing.T) {
 		{name: "activated absent choice keeps its configuration", release: activated, want: true},
 		{name: "never activated absent choice renders nothing", release: olderManagedRelease()},
 		{name: "recorded choice is rendered by its own value", release: activated, choice: &enabled},
+		{name: "unreadable chart version keeps an activated configuration", release: &unstamped, want: true},
+		{name: "unreadable chart version without activation renders nothing", release: &unstampedNever},
 		{name: "unreadable release retries instead of stripping", release: activated, readErr: errors.New("helm unavailable"), wantErr: true},
 	}
 	for _, tc := range cases {
@@ -371,7 +385,13 @@ func TestGatewayImageEvidenceFromStatefulSet(t *testing.T) {
 func activatedManagedRelease(t *testing.T) *helm.DeployedRelease {
 	t.Helper()
 	rel := olderManagedRelease()
-	servicerouting.ExposureChange(helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: rolloutNamespace}).Apply(rel.Values)
+	// The activation applied the reader form of the deployed chart
+	// (OSG-SVXT-07).
+	s, err := servicerouting.DeployedExposure(rel, helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: rolloutNamespace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	servicerouting.ExposureChange(s).Apply(rel.Values)
 	raw, err := json.Marshal(rel.Values)
 	if err != nil {
 		t.Fatal(err)

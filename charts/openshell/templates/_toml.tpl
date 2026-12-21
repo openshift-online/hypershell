@@ -185,6 +185,18 @@ Keep this default in sync with gatewayConfig."openshell.gateway".enable_gateway_
 {{- end -}}
 {{- $legacyAuth := get $legacyServer "auth" | default dict -}}
 {{- if and (get $legacyAuth "allowUnauthenticatedUsers") (not (hasKey $config "openshell.gateway.auth")) -}}{{- $_ := set $config "openshell.gateway.auth" (dict "allow_unauthenticated_users" true) -}}{{- end -}}
+{{- if (include "openshell.proxyEnabled" .) -}}
+{{- $mtls := get $config "openshell.gateway.mtls_auth" | default (get $gateway "mtls_auth" | default dict) -}}
+{{- if and (hasKey $mtls "discovery_enabled") (ne (get $mtls "discovery_enabled") true) -}}
+{{- fail "proxy.enabled requires openshell.gateway.mtls_auth.discovery_enabled=true" -}}
+{{- end -}}
+{{- $_ := set $mtls "discovery_enabled" true -}}
+{{- if hasKey $gateway "mtls_auth" -}}
+{{- $_ := set $gateway "mtls_auth" $mtls -}}
+{{- else -}}
+{{- $_ := set $config "openshell.gateway.mtls_auth" $mtls -}}
+{{- end -}}
+{{- end -}}
 {{- $legacyOcsf := get $legacyServer "ocsfLog" | default dict -}}
 {{- $ocsfConfig := get $config "openshell.gateway.ocsf_log" | default dict -}}
 {{- if or (hasKey $config "openshell.gateway.ocsf_log") (get $legacyOcsf "enabled") -}}
@@ -356,6 +368,9 @@ boundary from the gateway listener so its client CA can stay independent. */}}
 {{- end -}}
 {{- if and (get $metricsTls "clientCaSecretName") (eq (get $metricsTls "clientCaSecretName") $gatewayClientCaSecretName) -}}
 {{- fail "metrics.tls.clientCaSecretName must not reuse the gateway client CA Secret" -}}
+{{- end -}}
+{{- if and (include "openshell.proxyEnabled" .) (eq (get $metricsTls "clientCaSecretName") (include "openshell.proxyCredentialSecret" .)) -}}
+{{- fail "metrics.tls.clientCaSecretName must not reuse the proxy discovery TLS Secret" -}}
 {{- end -}}
 {{/* The sandbox client TLS Secret carries the gateway CA (certgen writes
 ca.crt into it), so trusting it as the metrics client CA would grant sandbox

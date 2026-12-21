@@ -24,6 +24,10 @@ const (
 	ReasonApplicationRoutesPending = "application_routes_pending"
 	ReasonGatewayIncompatible      = "gateway_incompatible"
 	ReasonCapabilitiesUnverified   = "gateway_capabilities_unverified"
+	// ReasonChartVersionUnreadable means the deployed chart version is
+	// missing or not SemVer, so the discovery reader form cannot be chosen
+	// (OSG-SVXT-07).
+	ReasonChartVersionUnreadable = "chart_version_unreadable"
 )
 
 // Compatibility is what the deployed gateway reports about the capabilities
@@ -87,17 +91,33 @@ type ExposureOutcome struct {
 	Retry bool
 }
 
+// DeployedExposure returns s with the discovery reader form of the deployed
+// release's chart version (OSG-SVXT-07). It fails when the chart version is
+// missing or cannot be compared as SemVer.
+func DeployedExposure(rel *helm.DeployedRelease, s helm.ServiceExposure) (helm.ServiceExposure, error) {
+	if rel == nil {
+		return s, fmt.Errorf("no deployed release")
+	}
+	grant, err := helm.DiscoveryGrantFileForChart(rel.ChartVersion)
+	if err != nil {
+		return s, err
+	}
+	s.DiscoveryGrantFile = grant
+	return s, nil
+}
+
 // ExposureChange is the configuration-only exposure change for s: the
-// approved exposure keys, and an explicit false routing value that the
-// change may state only where the effective value is already off.
+// approved exposure keys of the reader form s selects, and an explicit false
+// routing value that the change may state only where the effective value is
+// already off.
 func ExposureChange(s helm.ServiceExposure) Change {
-	lists, entry := helm.ServiceExposureListPaths()
+	lists, entry := helm.ServiceExposureListPaths(s)
 	return Change{
 		Apply: func(v map[string]interface{}) {
 			helm.SetServiceExposureValues(v, s)
 			helm.SetValue(v, false, helm.GatewayServiceRoutingPath...)
 		},
-		Approved:   append(helm.ServiceExposureKeyPaths(), routingPath),
+		Approved:   append(helm.ServiceExposureKeyPaths(s), routingPath),
 		Preserved:  helm.ServiceExposurePreservedPaths(),
 		Lists:      lists,
 		ListEntry:  entry,
@@ -122,13 +142,19 @@ func ExposureConfigured(values map[string]interface{}, s helm.ServiceExposure) (
 }
 
 // ExposureActivated reports whether the deployed release runs the exposure
-// configuration for s with gateway service routing effectively off: the
-// durable record that the configuration-only activation was applied
-// (OSG-SVCX-04). A restarted controller derives the activation from it
-// instead of from memory, so it neither repeats the mutation nor serves
-// routes before the application Gateway runtime verifies them again.
+// configuration for s, in the reader form of its chart version
+// (OSG-SVXT-07), with gateway service routing effectively off: the durable
+// record that the configuration-only activation was applied (OSG-SVCX-04).
+// A restarted controller derives the activation from it instead of from
+// memory, so it neither repeats the mutation nor serves routes before the
+// application Gateway runtime verifies them again. A release whose chart
+// version is unreadable is not activated; ActivateExposure reports it.
 func ExposureActivated(rel *helm.DeployedRelease, s helm.ServiceExposure) (bool, error) {
 	if rel == nil {
+		return false, nil
+	}
+	s, err := DeployedExposure(rel, s)
+	if err != nil {
 		return false, nil
 	}
 	ok, err := ExposureConfigured(rel.Values, s)
@@ -140,13 +166,13 @@ func ExposureActivated(rel *helm.DeployedRelease, s helm.ServiceExposure) (bool,
 
 // ExposureRemoval is the configuration-only change that turns exposure off
 // on a gateway whose release values are deployed (OSG-SVCX-05 step 5): it
-// removes the exposure-only approved keys and the named discovery volume and
-// mount, keeps gateway identity and client TLS settings, and states the
+// removes the exposure-only approved keys of either reader form
+// (OSG-SVXT-07) and the named discovery volume and mount, keeps gateway identity and client TLS settings, and states the
 // routing value false explicitly, so it can never turn gateway-mediated
 // forwarding on. A section that the removal leaves empty is approved only
 // when every deployed key below it is a removed approved key.
 func ExposureRemoval(deployed map[string]interface{}) Change {
-	lists, entry := helm.ServiceExposureListPaths()
+	lists, entry := helm.ServiceExposureRemovalListPaths()
 	removable := helm.ServiceExposureRemovableKeyPaths()
 	approved := append(append([]string{}, removable...), routingPath)
 	apply := func(v map[string]interface{}) {
@@ -224,6 +250,7 @@ var unsupportedReasons = map[string]bool{
 	ReasonImageDigestChanged:         true,
 	ReasonRenderedDiffNotApproved:    true,
 	ReasonGatewayIncompatible:        true,
+	ReasonChartVersionUnreadable:     true,
 }
 
 func failed(reason string, cause error) (ExposureOutcome, error) {
@@ -235,7 +262,8 @@ func failed(reason string, cause error) (ExposureOutcome, error) {
 
 // ActivateExposure applies the exposure configuration for s to an existing
 // gateway only through a proven configuration-only change (OSG-SVCX-03,
-// OSG-SVCX-04). It reads the deployed release, returns enabled without a
+// OSG-SVCX-04). It reads the deployed release, chooses the discovery reader
+// form from its chart version (OSG-SVXT-07), returns enabled without a
 // change when the approved keys are already deployed, proves the change,
 // repeats the proof immediately before the mutation and applies the deployed
 // chart with the deployed values plus only the approved keys. It never
@@ -248,6 +276,11 @@ func ActivateExposure(ctx context.Context, deps ExposureDeps, s helm.ServiceExpo
 			err = fmt.Errorf("read deployed release: %w", err)
 		}
 		return failed(ReasonReleaseUnreadable, err)
+	}
+	// An unreadable chart version leaves the form unknown: apply nothing.
+	s, err = DeployedExposure(rel, s)
+	if err != nil {
+		return failed(ReasonChartVersionUnreadable, err)
 	}
 	ch := ExposureChange(s)
 	done, err := ExposureConfigured(rel.Values, s)

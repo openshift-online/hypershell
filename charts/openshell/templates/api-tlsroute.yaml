@@ -1,0 +1,24 @@
+{{/* SPDX-License-Identifier: Apache-2.0 */}}
+{{- if and .Values.grpcRoute.enabled (eq .Values.grpcRoute.gateway.listener.protocol "TLS") }}
+{{- include "openshell.validateApiTlsPassthrough" . }}
+apiVersion: {{ include "openshell.tlsRouteApiVersion" . }}
+kind: TLSRoute
+metadata:
+  name: {{ include "openshell.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "openshell.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ include "openshell.grpcRouteGatewayName" . }}
+      namespace: {{ ternary .Release.Namespace (default .Release.Namespace .Values.grpcRoute.gateway.namespace) .Values.grpcRoute.gateway.create }}
+      {{- with .Values.grpcRoute.gateway.sectionName }}
+      sectionName: {{ . | quote }}
+      {{- end }}
+  hostnames:
+    {{- toYaml .Values.grpcRoute.hostnames | nindent 4 }}
+  rules:
+    - backendRefs:
+        - name: {{ include "openshell.fullname" . }}
+          port: {{ .Values.service.port }}
+{{- end }}
