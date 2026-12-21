@@ -4,7 +4,7 @@ agent: agents/code-implementation.md
 description: "Implement the code change on the work item's pull request"
 role: coder
 slug: fullsend-code-implementation
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:aaf2c443347e5199e5e2f7afb8532eda01897a6335ea8a47536273e789d200b5
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:77512f052ebbf688d33ffebadda0ad097b3192b943b5f4ac1060f02a7880c7f0
 policy: policies/base.yaml
 providers:
   - vertex-ai
