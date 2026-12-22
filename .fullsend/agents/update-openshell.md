@@ -837,6 +837,31 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
 
+- **v0.1.13-rhaiv.2 (2026-12-22, v0.1.13-rhaiv.1 -> v0.1.13-rhaiv.2, Fullsend
+  code phase of #1584 on spec PR #1587):** Clean mechanical bump, no drift.
+  - **Range.** 3 commits. `bffec397` (opendatahub-io/openshell#248) changes
+    only where the four Konflux Dockerfiles copy the `cargo-auditable` vendor
+    tree from; the gateway and supervisor sources are the same. `631a70e7`
+    and merge `08517f81` add a downstream gateway failover e2e test under
+    `tests/suites/odh/` and `odh/`. The proto, `deploy/helm`, migration,
+    `crates/` and `routes.rs` diffs are empty, and the re-vendored chart is
+    byte for byte the same. A rollback to rhaiv.1 is a tag change only; a
+    rollback below rhaiv.1 still needs a database restore (migration 012).
+  - **Images.** Quay was reachable. Gateway, supervisor, sandbox and CLI exist
+    for the tag, and the ROKS mirror digests were refreshed.
+  - **Console.** v0.1.6 is still the newest release on line 0.1, and its Quay
+    digest equals the pin.
+  - **Thresholds.** The `0.1.13-rhaiv.1` strings of OSG-SVXT-07 and
+    OSG-RTXT-01 stay; the bare-digits grep lists them on every bump until
+    those requirements are removed.
+  - **Tooling.** `make` worked in this code-phase sandbox (the spec phase
+    could not start it), so `make vendor-openshell-chart` and `make check`
+    ran as written. The sandbox has no cluster access, so the live upgrade
+    result comes from the CI job on the PR.
+  - **Coverage gap.** The live upgrade test still skips the managed service
+    exposure checks until #1497 is done, so a green run does not prove
+    OSG-SVCX-06, OSG-SVXT-07 or OSG-RTXT-01.
+
 - **v0.1.13-rhaiv.1 (2026-12-18, v0.1.12-rhaiv.3 -> v0.1.13-rhaiv.1, Fullsend
   code phase of #1576 on spec PR #1578):** Code change. Two upstream changes
   break HyperShell configuration that a pin sweep alone leaves in place.
