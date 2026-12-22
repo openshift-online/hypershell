@@ -540,7 +540,11 @@ files into the sandbox or set a credentials path there. Inside the sandbox,
 Google client libraries (Claude Code with `CLAUDE_CODE_USE_VERTEX=1`) SHALL
 obtain their token from the supervisor's GCE metadata emulator. The emulator
 serves only a placeholder, and the supervisor proxy substitutes the real
-access token on egress to Vertex.
+access token on egress to Vertex. Harnesses SHALL use this provider for Vertex
+instead of the bundled `vertex-ai` provider: its broad `*.googleapis.com`
+endpoint overlaps the gateway provider and the package registry with conflicting
+credential inspection settings. The gateway provider SHALL retain its scoped
+Vertex endpoints and credential inspection policy.
 
 Before the run's agents start, the workflow SHALL create or update that
 provider on the gateway and load the service-account key from the

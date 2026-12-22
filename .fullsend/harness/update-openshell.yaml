@@ -7,7 +7,6 @@ slug: fullsend-update-openshell
 image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:77512f052ebbf688d33ffebadda0ad097b3192b943b5f4ac1060f02a7880c7f0
 policy: policies/base.yaml
 providers:
-  - vertex-ai
   - github
   - package-registries
   - providers/hypershell-quay-tags.yaml
