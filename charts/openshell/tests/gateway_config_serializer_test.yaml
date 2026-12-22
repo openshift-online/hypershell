@@ -44,6 +44,21 @@ tests:
           path: data["gateway.toml"]
           pattern: '(?m)^metrics_bind_address = "0\.0\.0\.0:19090"$'
 
+  - it: serializes sandbox placement alongside a default RuntimeClass
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          default_runtime_class_name: kata-containers
+          sandbox_node_selector:
+            example.com/node-pool: sandboxes
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^default_runtime_class_name = "kata-containers"$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^sandbox_node_selector = \{ "example\.com/node-pool" = "sandboxes" \}$'
+
   - it: brackets an IPv6 listen address
     set:
       gateway.listenAddress: "::"

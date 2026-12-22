@@ -7,9 +7,16 @@ specs/platform/openshell-gateway-routing.spec.md). The control plane uses the
 port by number (gatewayServiceHTTPPort in
 components/control-plane/internal/gateway/reconciler.go).
 
-Adds tests/service_test.yaml for the new port. Also raises the Service port
-count in upstream's tests/metrics_test.yaml "disables metrics" case from 1 to 2,
-because the http port is present by default.
+Adds tests/service_test.yaml for the new port. Also changes upstream port-list
+assertions, because the http port is present by default and sits between the
+grpc and metrics ports:
+- tests/metrics_test.yaml "disables metrics": Service port count 1 -> 2.
+- tests/gateway_service_test.yaml "exposes a LoadBalancer on servicePort":
+  the metrics port moves from spec.ports[1] to spec.ports[2].
+- tests/gateway_service_test.yaml "allows servicePort to equal the metrics
+  port": the expected port list gains the http port.
+Any later upstream test that asserts the full Service port list needs the
+same change.
 
 Drop this patch when upstream ships an equivalent port, after checking that
 its port number, name and appProtocol match what the reconciler expects.
@@ -18,10 +25,10 @@ Applied by `make vendor-openshell-chart` with paths relative to
 charts/openshell/.
 
 diff --git a/templates/service.yaml b/templates/service.yaml
-index d86ae0d..8358ef8 100644
+index b213913..cce3c88 100644
 --- a/templates/service.yaml
 +++ b/templates/service.yaml
-@@ -20,6 +20,17 @@ spec:
+@@ -31,6 +31,17 @@ spec:
        {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
        nodePort: {{ .Values.service.nodePort }}
        {{- end }}
@@ -39,6 +46,41 @@ index d86ae0d..8358ef8 100644
      {{- if include "openshell.metricsEnabled" . }}
      - port: {{ .Values.service.metricsPort }}
        targetPort: metrics
+diff --git a/tests/gateway_service_test.yaml b/tests/gateway_service_test.yaml
+index e70a588..84cf2a3 100644
+--- a/tests/gateway_service_test.yaml
++++ b/tests/gateway_service_test.yaml
+@@ -97,8 +97,9 @@ tests:
+           value: grpc
+       - notExists:
+           path: spec.ports[0].nodePort
++      # HyperShell: metrics is ports[2]; ports[1] is http (service.httpPort, OSG-ROUT-13).
+       - equal:
+-          path: spec.ports[1]
++          path: spec.ports[2]
+           value:
+             port: 9090
+             targetPort: metrics
+@@ -172,6 +173,7 @@ tests:
+       service.servicePort: 9090
+       metrics.enabled: false
+     asserts:
++      # HyperShell: the http port (service.httpPort, OSG-ROUT-13) follows grpc.
+       - equal:
+           path: spec.ports
+           value:
+@@ -180,6 +182,11 @@ tests:
+               protocol: TCP
+               name: grpc
+               appProtocol: grpc
++            - port: 8090
++              targetPort: grpc
++              protocol: TCP
++              name: http
++              appProtocol: http
+ 
+   - it: rejects servicePort 0
+     template: templates/statefulset.yaml
 diff --git a/tests/metrics_test.yaml b/tests/metrics_test.yaml
 index 54f0c9f..2697f7d 100644
 --- a/tests/metrics_test.yaml
@@ -124,11 +166,11 @@ index 0000000..9321dd5
 +            name: http
 +          any: true
 diff --git a/values.yaml b/values.yaml
-index 12d8e7e..3d46071 100644
+index 37ed6c1..517dde5 100644
 --- a/values.yaml
 +++ b/values.yaml
-@@ -330,6 +330,13 @@ service:
-   port: 8080
+@@ -338,6 +338,13 @@ service:
+   loadBalancerSourceRanges: []
    # -- appProtocol on the gateway and per-replica Service gRPC ports. Gateway API implementations read it to pick the backend protocol. Envoy Gateway accepts `grpc`. Traefik needs `kubernetes.io/h2c` when the pod serves plaintext (server.disableTls=true) and `https` when the pod serves TLS. Set to "" to omit the field.
    appProtocol: grpc
 +  # -- Gateway HTTP/1.1 service port for sandbox-service (ExposeService) and

@@ -551,6 +551,17 @@ gateway pod serves gRPC and HTTP on that one listener and selects the protocol p
 connection, so two Service ports with different `appProtocol` values resolve to the
 one pod port without a second container listener.
 
+The `grpc` Service port SHALL be 8080, the gateway listener port (the chart's
+`service.port`), and the `http` Service port SHALL be 8090. The control plane
+SHALL leave the chart's `service.servicePort` value unset, so the chart exposes
+the listener port on the `grpc` Service port. Several consumers use the `grpc`
+port number directly: the `GRPCRoute` backend, the console's in-cluster gateway
+URL (OSG-CON-04), and the Kubernetes driver's `grpc_endpoint`, which the chart
+derives from the Service port and which each sandbox keeps as its callback
+endpoint from creation. The `http` port is a HyperShell-local addition to the
+vendored chart (`charts/patches/`, OSG-HELM-02). Its number SHALL differ from the
+`grpc` and `metrics` Service ports.
+
 The sandbox `HTTPRoute` (`openshell-gateway-sandbox`, see § Per-Gateway Dedicated
 Route and Certificate, OSG-ROUT-12) SHALL send its `backendRefs` to the `http`
 port, while the `GRPCRoute` SHALL keep sending its `backendRefs` to the `grpc`
@@ -640,8 +651,9 @@ Service port aliasing the gRPC pod port (see istio/istio#36185).
 
 - GIVEN the `openshell-gateway` Service
 - WHEN its ports are inspected
-- THEN it SHALL expose a `grpc` port (`appProtocol: grpc`) and an `http` port (`appProtocol: http`)
+- THEN it SHALL expose a `grpc` port 8080 (`appProtocol: grpc`) and an `http` port 8090 (`appProtocol: http`)
 - AND both SHALL set `targetPort: grpc`, resolving to the single gateway pod container port
+- AND the Helm values that the control plane computes for the gateway SHALL NOT set `service.servicePort`
 
 #### Scenario: OSG-ROUT-13.04 -- Gateway service routing by workspace mode
 

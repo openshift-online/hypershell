@@ -11,7 +11,7 @@ OpenSSL 3.5 or later and curl. From the repository root, first cache the public 
 
 ```sh
 for component in cli gateway supervisor sandbox; do
-    docker pull "quay.io/opendatahub/odh-openshell-$component:v0.1.12-rhaiv.2"
+    docker pull "quay.io/opendatahub/odh-openshell-$component:v0.1.13-rhaiv.3"
 done
 docker pull registry.k8s.io/agent-sandbox/agent-sandbox-controller:v0.5.6
 docker pull python:3.13-slim

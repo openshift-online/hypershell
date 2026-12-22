@@ -1,6 +1,6 @@
 global:
   image:
-    tag: v0.1.12-rhaiv.2
+    tag: v0.1.13-rhaiv.3
 gateway:
   image:
     repository: opendatahub/odh-openshell-gateway

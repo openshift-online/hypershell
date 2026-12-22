@@ -401,7 +401,7 @@ values.
 |---|---|---|
 | Deployment `openshell-gateway` | `deployment.yaml` | `workload.kind=deployment`, `image.*`, `resources.*` |
 | ConfigMap `openshell-gateway-config` | `gateway-config.yaml` | `server.*` values render `gateway.toml` |
-| Service `openshell-gateway` | `service.yaml` | `service.type`, `service.port` |
+| Service `openshell-gateway` | `service.yaml` | `service.type`, `service.port`; `service.servicePort` stays unset so the Service exposes `service.port`; `service.httpPort` (HyperShell-local patch). See OSG-ROUT-13 |
 | ServiceAccount `openshell-gateway` | `serviceaccount.yaml` | `serviceAccount.create` |
 | ServiceAccount `openshell-gateway-sandbox` | `serviceaccount.yaml` | `sandboxServiceAccount.create` |
 | ClusterRole `...-node-reader-<ns>` | `clusterrole.yaml` | Always created; name scoped by `.Release.Namespace` (PR #2939) |
