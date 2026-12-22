@@ -296,6 +296,7 @@ grep -rn  "<OLD_VERSION>" . | grep -v '\.git/'      # must return only intention
 | `specs/platform/openshell-image-auto-update.spec.md` | example gateway tag | Pin citation |
 | Digests in specs and `ibm-cluster/SKILL.md` | `sha256:` of gateway, supervisor, sandbox | Replace the old digest strings too, not only the tag; read new ones from the Quay tag API. If the Quay API is unreachable, fall back to a tag-only reference (never pair a new tag with the old digest) and record the gap - see the 2026-10-23 Learnings entry |
 | `tests/e2e/cli_test.go` | `odh-openshell-cli:<TAG>` image pin used by the CLI e2e | Pin, not a fixture |
+| `tests/e2e/codexservice/kind/{run.sh,lab.yaml}`, `tests/e2e/codexservice/MATRIX.md` | `tag=<TAG>`, `global.image.tag` and the `docker pull` loop | Pin: the opt-in Kind lab installs the vendored `charts/openshell/` with these images, so they must be the chart's release. It stayed on v0.1.12-rhaiv.2 through two bumps because the discovery grep searches for the current pin only; found on the v0.1.13-rhaiv.3 bump |
 | `DEVELOPMENT.md` | the `for example` tag in the "Controller image OpenShell release label" section | Prose doc example that is kept in sync with the real pin (it matched the current pin exactly before every prior bump); treat as a pin. Added on the v0.1.8-rhaiv.0 bump after the full-image grep missed it and the bare-digits grep caught it |
 | `components/control-plane/Dockerfile` | none | The image build stamps the packaged chart from `OPENSHELL_TAG`: version `<tag without v>+hs`, appVersion `<tag>` (OSG-HELM-07, CICD-IMG-07). Never edit `version`/`appVersion` in `charts/openshell/Chart.yaml`; it keeps upstream's placeholders. `make check` fails if the stamp wiring breaks or the new tag is not valid SemVer |
 | `.github/workflows/fullsend.yml` | fallback `OPENSHELL_VERSION` (`vars.FULLSEND_OPENSHELL_VERSION \|\| '<TAG>'`) | Pin. Installs the CLI that drives fullsend's disposable gateway. Before the v0.1.11-rhaiv.1 bump this pin lived in `fullsend-dispatch.yml` and `fullsend-agent-run.yml`, which no longer exist; the bare-digits grep finds it wherever it moves. A GitHub App token without the `workflows` permission cannot push workflow files (issue #1096); a run as a person can |
@@ -407,6 +408,15 @@ version of the feature. Treat it as a `needs-decision` item:
 4. Run `make vendor-openshell-chart` again. Done when it ends with every patch
    applied and `make check-openshell-chart-patches` passes.
 
+A new upstream chart test can break on a patch without any conflict. Patch
+`0001` adds the `http` Service port by default, between `grpc` and `metrics`,
+so every upstream test that asserts the full `spec.ports` list or a port by
+index after `grpc` fails. On each re-vendor, grep the new tests
+(`grep -rn 'spec.ports' charts/openshell/tests/`) and fix such assertions inside
+patch `0001`, as it does for `tests/metrics_test.yaml` and
+`tests/gateway_service_test.yaml`. Name each changed upstream test in the patch
+header.
+
 **When adding a patch**, put the change in a new numbered file
 (`000N-<topic>.patch`) with paths relative to `charts/openshell/`, a header in
 the same shape as the existing ones, and a `helm unittest` test file for the
@@ -415,7 +425,12 @@ edited upstream line is a future conflict. Leave `README.md` out: upstream
 generates it from `README.md.gotmpl`.
 
 **Known gap:** the chart's `helm unittest` suite (`charts/openshell/tests/`) is
-not wired into `make check` or CI. `check-openshell-chart-patches` proves a
+not wired into `make check` or CI. Without a `helm` binary, build one from the
+repository's tool module
+(`cd components/control-plane/tools/helm && go build -o /tmp/bin/helm helm.sh/helm/v3/cmd/helm`).
+When `helm plugin install https://github.com/helm-unittest/helm-unittest` clones
+the plugin but cannot download its release binary, build it in the plugin
+directory: `cd "$(helm env HELM_PLUGINS)/helm-unittest" && go build -o untt-linux-amd64 ./cmd/helm-unittest`. `check-openshell-chart-patches` proves a
 patch is present, not that it renders correctly; run
 `helm unittest charts/openshell` when the plugin is installed, or at least
 `helm template` the changed templates with
@@ -727,8 +742,12 @@ patch is present, not that it renders correctly; run
      carries a HyperShell-local patch (the `httpPort` dual-protocol port,
      OSG-ROUT-13) that upstream does not have** - see
      [Local patches to the vendored chart](#local-patches-to-the-vendored-chart).
-     `go test` cannot see the chart, so a port change upstream shows up only as
-     a patch that fails to apply or as a diff in this file.
+     `internal/gateway/service_ports_test.go` reads the vendored `values.yaml`
+     and fails when `service.port` or `service.httpPort` moves away from the
+     constants, or when `service.servicePort` stops defaulting to `null`. With
+     `helm` on `PATH` it also renders the Service. The control plane SHALL leave
+     `service.servicePort` unset (OSG-ROUT-13): the chart derives each
+     sandbox's callback endpoint (`grpc_endpoint`) from it.
    - **Sandbox API version**: confirm the `agents.x-k8s.io` API version the new
      gateway requires still matches `charts/openshell/templates/clusterrole.yaml`
      and `role.yaml` against `deploy/base/platform-resources/controller-rbac.yaml`.
@@ -777,7 +796,7 @@ does, the item is `needs-decision`:
 | Surface | Why it matters | Where HyperShell depends on it |
 |---------|----------------|--------------------------------|
 | Gateway/supervisor config schema (TOML) | Control plane renders `gateway.toml` from the vendored chart | `charts/openshell/templates/_toml.tpl` + `gateway-config*.yaml`, `internal/gateway/config.go`, `validation.go`'s `ValidateGatewayAuth` |
-| Service ports (gRPC vs. HTTP/1.1 backend) | The reconciler's Gateway API routes forward to these ports **by hardcoded number**; a chart change that renames/removes a port breaks routing with no test failure | `charts/openshell/templates/service.yaml`, `values.yaml` `service.*` (carries a HyperShell-local patch, see [Local patches](#local-patches-to-the-vendored-chart)), `internal/gateway/reconciler.go`'s `gatewayServiceGRPCPort`/`gatewayServiceHTTPPort` |
+| Service ports (gRPC vs. HTTP/1.1 backend) | The reconciler's Gateway API routes forward to these ports **by hardcoded number**; a chart change that renames/removes a port breaks routing. `internal/gateway/service_ports_test.go` checks the chart defaults; a new chart value that moves a port must stay unset (for example `service.servicePort`, OSG-ROUT-13) | `charts/openshell/templates/service.yaml`, `values.yaml` `service.*` (carries a HyperShell-local patch, see [Local patches](#local-patches-to-the-vendored-chart)), `internal/gateway/reconciler.go`'s `gatewayServiceGRPCPort`/`gatewayServiceHTTPPort` |
 | Sandbox CR / `agents.x-k8s.io` API version | Gateway manages sandboxes; RBAC grants on it | `charts/openshell/templates/clusterrole.yaml`, `role.yaml`, `deploy/base/platform-resources/controller-rbac.yaml` |
 | Credential storage drivers | HyperShell selects/validates drivers | `ValidateCredentialDriverConfig`, `openshell-gateway-credentials.spec.md` |
 | gRPC/proto surface | API server + control plane speak gRPC; console BFF calls gateway gRPC directly for sandbox/workspace ops | `components/api-server/proto/`; the console's release line covers its gateway proto (Step 3b) |
@@ -836,6 +855,53 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.13-rhaiv.3 (2026-12-22, v0.1.13-rhaiv.2 -> v0.1.13-rhaiv.3, Fullsend
+  code phase of #1590 on spec PR #1591):** Chart patch refresh and a new
+  control-plane test. No control-plane behavior change.
+  - **Range.** 18 commits. The proto, migration and `routes.rs` diffs are
+    empty. Konflux fix opendatahub-io/openshell#249 was merged and reverted
+    (net zero). A rollback to rhaiv.2 is a tag change only.
+  - **New chart value.** Upstream #6696 adds `service.servicePort` (default
+    `null`), `service.annotations`, `service.loadBalancerClass` and
+    `service.loadBalancerSourceRanges`. `service.servicePort` sets the
+    Service port, the `GRPCRoute` and TLSRoute backend port, and the default
+    `grpc_endpoint`. The control plane sets no `service.*` value, and
+    OSG-ROUT-13 now requires that `service.servicePort` stays unset.
+    `internal/gateway/service_ports_test.go` checks the computed values and
+    the chart defaults against `gatewayServiceGRPCPort` and
+    `gatewayServiceHTTPPort`.
+  - **Patch refresh.** The `values.yaml` hunk of `0001-service-http-port.patch`
+    did not apply, because the new keys follow `service.port`. `httpPort` now
+    sits after `appProtocol` again. The new upstream
+    `tests/gateway_service_test.yaml` asserted `metrics` at `spec.ports[1]` and
+    a one-port list; both fail with the `http` port. The patch now changes
+    those two assertions and names them in its header. See the note in
+    [Local patches](#local-patches-to-the-vendored-chart).
+  - **Rendered objects.** With the controller's computed values, the old and
+    new charts render byte for byte the same in managed, shared and operator
+    mode (`helm template`), so existing gateways see only the image tags
+    change. The new `sandbox_node_selector` TOML key (#6723) is empty by
+    default and not rendered.
+  - **Images.** Quay was reachable. Gateway, supervisor, sandbox and CLI exist
+    for the tag, and the ROKS mirror digests were refreshed. Console stays on
+    v0.1.6 (newest on line 0.1, digest equals the pin).
+  - **Tooling.** `helm` and the `helm-unittest` plugin were not installed;
+    both were built from source (see the Known gap note). `helm unittest
+    charts/openshell` passed 649 of 649 tests. A pre-commit `make check` takes
+    about 11 minutes here, so do not wrap `git commit` in a 10-minute timeout.
+  - **Stale lab pin.** The codexservice Kind lab (`tests/e2e/codexservice/`)
+    still pinned v0.1.12-rhaiv.2 while installing the vendored chart. The
+    discovery grep only finds the current pin, so it missed the lab on two
+    bumps. Moved to the new tag and added to the footprint table. The lab is
+    opt-in (Docker and Kind) and did not run in this sandbox.
+  - **Console URL.** `buildConsoleDeployment` now builds the gateway URL from
+    `gatewayServiceGRPCPort` instead of a literal 8080, and the console test
+    asserts the full URL (OSG-CON-04). `internal/defaultworkspace/manager.go`
+    and `internal/apps/fleet.go` still hold their own 8080 literals.
+  - **Coverage gap.** The live upgrade test still skips the managed service
+    exposure checks until #1497 is done, so a green run does not prove
+    OSG-SVCX-06, OSG-SVXT-07 or OSG-RTXT-01.
 
 - **v0.1.13-rhaiv.2 (2026-12-22, v0.1.13-rhaiv.1 -> v0.1.13-rhaiv.2, Fullsend
   code phase of #1584 on spec PR #1587):** Clean mechanical bump, no drift.

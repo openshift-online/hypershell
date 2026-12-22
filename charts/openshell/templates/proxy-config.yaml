@@ -1,7 +1,7 @@
 {{/* SPDX-License-Identifier: Apache-2.0 */}}
 {{- if and (include "openshell.proxyEnabled" .) (not .Values.proxy.bootstrapConfigMapName) }}
 {{- include "openshell.validateProxy" . }}
-{{- $endpoint := .Values.proxy.discovery.gatewayEndpoint | default (printf "https://%s.%s.svc.cluster.local:%d" (include "openshell.fullname" .) .Release.Namespace (int .Values.service.port)) }}
+{{- $endpoint := .Values.proxy.discovery.gatewayEndpoint | default (printf "https://%s.%s.svc.cluster.local:%d" (include "openshell.fullname" .) .Release.Namespace (int (include "openshell.servicePort" .))) }}
 {{- $module := dict "gateway_endpoint" $endpoint "gateway_ca" "/etc/openshell-proxy/gateway-ca/ca.crt" "discovery_client_cert" "/etc/openshell-proxy/client/tls.crt" "discovery_client_key" "/etc/openshell-proxy/client/tls.key" "readiness_address" (printf "0.0.0.0:%d" (int .Values.proxy.readinessPort)) "retain_stale_routes" .Values.proxy.routing.retainStaleRoutes "max_routes" .Values.proxy.routing.maxRoutes "max_connections_per_host" .Values.proxy.routing.maxConnectionsPerHost "max_lease_secs" .Values.proxy.routing.maxLeaseSecs }}
 {{- if .Values.proxy.discovery.allWorkspaces }}
 {{- $_ := set $module "all_workspaces" true }}

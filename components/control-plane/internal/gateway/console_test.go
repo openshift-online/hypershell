@@ -121,6 +121,11 @@ func TestBuildConsoleDeployment_DashboardUsesGatewayMTLS(t *testing.T) {
 	if !ok || !strings.HasPrefix(url, "grpcs://") {
 		t.Errorf("OPENSHELL_GATEWAY_URL = %q, want a grpcs:// TLS endpoint", url)
 	}
+	// The console reaches the gateway on the grpc Service port (OSG-CON-04,
+	// OSG-ROUT-13).
+	if want := "grpcs://openshell-gateway.ns.svc.cluster.local:8080"; url != want {
+		t.Errorf("OPENSHELL_GATEWAY_URL = %q, want %q", url, want)
+	}
 	if v, _ := envValue(dash, "GATEWAY_CLIENT_CERT"); v != consoleGatewayClientCertPath {
 		t.Errorf("GATEWAY_CLIENT_CERT = %q, want %q", v, consoleGatewayClientCertPath)
 	}

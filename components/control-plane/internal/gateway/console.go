@@ -618,7 +618,7 @@ func buildConsoleDeployment(namespace, consoleImage, proxyImage, issuer, console
 			// gateway's TLS listener and the connection is reset while reading the
 			// server preface. The gateway's admin API also requires mutual TLS, so
 			// the dashboard presents the openshell-client cert/key below.
-			envVar("OPENSHELL_GATEWAY_URL", fmt.Sprintf("grpcs://openshell-gateway.%s.svc.cluster.local:8080", namespace)),
+			envVar("OPENSHELL_GATEWAY_URL", fmt.Sprintf("grpcs://openshell-gateway.%s.svc.cluster.local:%d", namespace, gatewayServiceGRPCPort)),
 			envVar("GATEWAY_CA_CERT", consoleGatewayCACertPath),
 			envVar("GATEWAY_CLIENT_CERT", consoleGatewayClientCertPath),
 			envVar("GATEWAY_CLIENT_KEY", consoleGatewayClientKeyPath),

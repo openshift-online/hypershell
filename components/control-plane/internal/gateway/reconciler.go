@@ -755,7 +755,11 @@ const (
 // service.port / service.httpPort and templates/service.yaml); the route and
 // the Service are reconciled by different surfaces and are coupled only by these
 // numbers. Both Service ports target the same gateway pod container port; see
-// openshell-gateway-routing.spec.md OSG-ROUT-13 (Dual-Protocol Backend).
+// openshell-gateway-routing.spec.md OSG-ROUT-13 (Dual-Protocol Backend). The
+// computed Helm values leave the chart's service.servicePort unset, so the grpc
+// Service port stays service.port; the chart also derives each sandbox's
+// callback endpoint from it. service_ports_test.go checks these constants
+// against the vendored chart.
 const (
 	// gatewayServiceGRPCPort is the Service port declaring appProtocol: grpc.
 	// The GRPCRoute forwards here; the ingress proxy dials it over HTTP/2.

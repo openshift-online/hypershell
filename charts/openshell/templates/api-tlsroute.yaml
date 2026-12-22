@@ -20,5 +20,5 @@ spec:
   rules:
     - backendRefs:
         - name: {{ include "openshell.fullname" . }}
-          port: {{ .Values.service.port }}
+          port: {{ include "openshell.servicePort" . }}
 {{- end }}
