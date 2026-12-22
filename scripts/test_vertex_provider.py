@@ -119,6 +119,21 @@ class HarnessCredentialTests(unittest.TestCase):
                 self.assertIn('providers/hypershell-vertex.yaml', text)
                 self.assertIn('profiles/google-cloud.yaml', text)
 
+    def test_harnesses_use_scoped_vertex_without_overlapping_builtin(self):
+        # The bundled Fullsend profile covers *.googleapis.com, including
+        # Vertex and storage.googleapis.com, with incompatible metadata.
+        for path in sorted((ROOT/'.fullsend/harness').glob('*.yaml')):
+            text = path.read_text()
+            with self.subTest(harness=path.name):
+                self.assertNotRegex(text, r'(?m)^  - vertex-ai\s*$')
+                self.assertIn('  - providers/hypershell-vertex.yaml', text)
+                self.assertIn('  - package-registries', text)
+        profile = (ROOT/'.fullsend/profiles/google-cloud.yaml').read_text()
+        self.assertIn('host: "*-aiplatform.googleapis.com"', profile)
+        self.assertIn('host: aiplatform.googleapis.com', profile)
+        self.assertNotIn('host: "*.googleapis.com"', profile)
+        self.assertNotIn('allow_uninspected_credentials: true', profile)
+
     def test_jira_provider_only_on_lifecycle_harnesses(self):
         for path in sorted((ROOT/'.fullsend/harness').glob('*.yaml')):
             attached = 'providers/hypershell-jira.yaml' in path.read_text()
