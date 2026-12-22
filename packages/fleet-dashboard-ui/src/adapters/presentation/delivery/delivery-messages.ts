@@ -1259,4 +1259,90 @@ export const deliveryMessages = defineMessages({
     defaultMessage: "PR #{number} checks failed",
     description: "Renovate state: the pull request's checks failed.",
   },
+  releaseDetails: {
+    id: "fleet.delivery.releaseDetails.trigger",
+    defaultMessage: "Release details",
+    description:
+      "Opens the steps from the builds to the published bundle (FLT-DLV-27).",
+  },
+  releaseDetailsTitle: {
+    id: "fleet.delivery.releaseDetails.title",
+    defaultMessage: "Release details",
+    description: "Heading of the Release details popup (FLT-DLV-27).",
+  },
+  releaseDetailsStep: {
+    id: "fleet.delivery.releaseDetails.step",
+    defaultMessage: "Step",
+    description: "Release details column: the step.",
+  },
+  releaseDetailsState: {
+    id: "fleet.delivery.releaseDetails.state",
+    defaultMessage: "State",
+    description: "Release details column: the step's state.",
+  },
+  releaseDetailsTime: {
+    id: "fleet.delivery.releaseDetails.time",
+    defaultMessage: "Time",
+    description: "Release details column: start and finish clock times.",
+  },
+  releaseDetailsTook: {
+    id: "fleet.delivery.releaseDetails.took",
+    defaultMessage: "Took",
+    description:
+      "Release details column: duration, or elapsed time while running.",
+  },
+  releaseDetailsUsually: {
+    id: "fleet.delivery.releaseDetails.usually",
+    defaultMessage: "Usually",
+    description:
+      "Release details column: the median of the step's last 5 runs.",
+  },
+  releaseStepBuild: {
+    id: "fleet.delivery.releaseDetails.build",
+    defaultMessage: "Build {component}",
+    description: "Release details row: one component build.",
+  },
+  releaseStepImagePolicy: {
+    id: "fleet.delivery.releaseDetails.imagePolicy",
+    defaultMessage: "Policy check {component}",
+    description: "Release details row: one component's policy check.",
+  },
+  releaseStepGroupPolicy: {
+    id: "fleet.delivery.releaseDetails.groupPolicy",
+    defaultMessage: "Group policy check",
+    description:
+      "Release details row: the policy check of the group Snapshot the release is cut from.",
+  },
+  releaseStepManagedRelease: {
+    id: "fleet.delivery.releaseDetails.managedRelease",
+    defaultMessage: "Konflux release",
+    description: "Release details row: the Konflux managed release.",
+  },
+  releaseStepNotBlocking: {
+    id: "fleet.delivery.releaseDetails.notBlocking",
+    defaultMessage: "Does not block the release",
+    description:
+      "Note on a component policy check when the group policy check decides the release.",
+  },
+  releaseStepInferred: {
+    id: "fleet.delivery.releaseDetails.inferred",
+    defaultMessage: "Times inferred: Konflux release runs are not readable",
+    description:
+      "Note on the Konflux release row: its start and finish are inferred.",
+  },
+  releaseStepView: {
+    id: "fleet.delivery.releaseDetails.view",
+    defaultMessage: "View",
+    description: "Link to the step's check run.",
+  },
+  releaseStepTimeRange: {
+    id: "fleet.delivery.releaseDetails.timeRange",
+    defaultMessage: "{start} - {finish}",
+    description: "Start and finish clock times of a step.",
+  },
+  releaseStepElapsed: {
+    id: "fleet.delivery.releaseDetails.elapsed",
+    defaultMessage: "{duration} so far",
+    description: "Elapsed time of a running step.",
+  },
 });

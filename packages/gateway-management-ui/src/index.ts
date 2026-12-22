@@ -6,6 +6,7 @@ export {
 } from "./gateway-ui-provider";
 export type {
   GatewayAccessCapabilities,
+  GatewayAccessDefaultWorkspace,
   GatewayAccessGrantInput,
   GatewayAccessServiceAccountLookup,
   GatewayAccessSubjectType,
@@ -55,13 +56,38 @@ export type {
 } from "./application/gateway-types";
 export { externalLinkUrls } from "./application/external-links";
 export {
+  buildRegistrationFileLinks,
+  buildRepositorySourceLinks,
+  encodeForgeComponent,
+  encodeForgePath,
+  registrationFilePath,
+  repositoryImportRoot,
+} from "./application/repository-source-links";
+export type {
+  RegistrationFileLinkInput,
+  RegistrationFileLinks,
+  RepositoryLinkContext,
+  RepositoryResourceSource,
+  RepositorySourceLinks,
+} from "./application/repository-source-links";
+export {
+  RepositorySourceFile,
+  type RepositorySourceFileProps,
+} from "./shared/repository-source-file";
+export {
+  repositoryLinkContextQueryKey,
+  repositoryLinkContextStaleMilliseconds,
+} from "./ci-trusts/ci-trust-data";
+export {
   kataRuntimeSelector,
   kindPlacementSelector,
   defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
   defaultGatewayListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   GatewayOperationError,
   grantablePlatformServiceAccountPageSize,
   grantablePlatformServiceAccountStatuses,
@@ -103,6 +129,7 @@ export type { GatewayConnection } from "./gateways/gateway-connections";
 export {
   GatewayPage,
   GatewaysPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,
@@ -196,19 +223,47 @@ export {
   gatewayEffectivePoliciesStaleMilliseconds,
 } from "./policies/policy-data";
 export { GatewayStatus } from "./gateways/gateway-status";
-export type { GatewayStatusAppearance } from "./gateways/gateway-connections";
+export {
+  chartCategoricalColor,
+  chartCategoricalColors,
+  chartNeutralColor,
+  chartStatusColor,
+  chartStatusColors,
+  gatewayStatusAppearance,
+  StatusIcon,
+  type GatewayStatusAppearance,
+} from "./status";
+export {
+  dateFormatOptions,
+  dateTimeFormatOptions,
+  dateTimeWithSecondsFormatOptions,
+  formatDate,
+  formatDateTime,
+  formatDateTimeWithSeconds,
+  parseDateValue,
+  type DateInput,
+} from "./shared/date-format";
 
 // Shared collection and dialog building blocks reused by host areas such as
 // platform service accounts (WEB-PKG-04, WEB-PSA-22).
 export {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
 } from "./shared/resource-table";
 export { ResourceRefreshButton } from "./shared/resource-refresh-button";
+export { detailTabPanelClassName } from "./shared/detail-tab-panel";
 export { AlertModalHeader } from "./shared/alert-modal-header";
+export { modalMenuAppendTo } from "./shared/modal-menu";
+export {
+  useDialogTypeahead,
+  type DialogTypeaheadOption,
+  type DialogTypeaheadOptionKind,
+} from "./shared/dialog-typeahead";
 export { useDebouncedValue } from "./shared/use-debounced-value";
+export { useRetry, type RetryAction } from "./shared/use-retry";
 export { SecretValueField } from "./shared/secret-value-field";
 
 // Shared connection commands and presentation reused by the console docs
@@ -232,3 +287,33 @@ export {
   useConsoleWaitTracker,
   type ConsoleWaitTracker,
 } from "./gateways/console-wait-tracker";
+export type {
+  CiForge,
+  CiSubjectEntry,
+  CiSubjectKey,
+  CiSubjectValue,
+  CiTrustCreateInput,
+  CiTrustListRequest,
+  CiTrustOptions,
+  CiTrustPage,
+  CiTrustProvider,
+  CiTrustRecord,
+  CiTrustStatusFields,
+  CiTrustSubjectInput,
+} from "./application/ci-trust-types";
+export {
+  ciSubjectKeys,
+  ciTrustPageSizes,
+  defaultCiTrustListRequest,
+} from "./application/ci-trust-types";
+export {
+  CiSubjectPresentation,
+  ciSubjectLines,
+  ciSubjectMessages,
+  type CiSubjectLine,
+} from "./ci-trusts/ci-subject-presentation";
+export {
+  GatewayCiTrustsTab,
+  type GatewayCiTrustsTabProps,
+} from "./ci-trusts/gateway-ci-trusts-tab";
+export { ciTrustMessages } from "./ci-trusts/ci-trust-messages";

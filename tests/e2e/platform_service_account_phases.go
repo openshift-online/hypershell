@@ -441,6 +441,37 @@ func (s *E2ESuite) createPlatformServiceAccount(t *testing.T, name, costCenter, 
 	return p
 }
 
+// deletePSAGateway retries a busy service-account cleanup barrier (503).
+// Once accepted, only observe deletion. Replaying the request after acceptance
+// can race with removal of the owner's role binding.
+func deletePSAGateway(ctx context.Context, interval time.Duration, remove, observe func(context.Context) error) error {
+	accepted := false
+	lastStatus := 0
+	err := harness.Poll(ctx, interval, 3*time.Minute, func(ctx context.Context) (bool, error) {
+		request := remove
+		if accepted {
+			request = observe
+		}
+		err := request(ctx)
+		lastStatus = apiStatus(err)
+		switch {
+		case err == nil:
+			accepted = true
+			return false, nil
+		case lastStatus == http.StatusNotFound:
+			return true, nil
+		case lastStatus == http.StatusServiceUnavailable:
+			return false, nil
+		default:
+			return false, err
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("gateway cleanup failed (delete accepted=%t, last error status=%d): %w", accepted, lastStatus, err)
+	}
+	return nil
+}
+
 // registerPSACleanup removes everything the step created, on every exit path:
 // the account's gateways (as the account, which owns them) and the account. It
 // re-enables a disabled account first so it can authenticate.
@@ -454,32 +485,38 @@ func (s *E2ESuite) registerPSACleanup(t *testing.T, p *psaSession) {
 		}
 		if api, err := p.api(ctx); err == nil {
 			if list, err := api.Gateways().List(ctx, &sdktypes.ListOptions{Size: 100}); err == nil {
+				suffix := shortRunSuffix(s.runID)
 				for _, gw := range list.Items {
-					if !strings.HasPrefix(gw.Name, "e2e-psa-") {
+					if gw.Name != "e2e-psa-a-"+suffix && gw.Name != "e2e-psa-ci-"+suffix {
 						continue
 					}
-					if err := api.Gateways().Delete(ctx, gw.ID); err != nil && apiStatus(err) != http.StatusNotFound {
-						t.Errorf("cleanup: account deletes gateway %s: %v", gw.ID, err)
-						continue
-					}
-					_ = harness.Poll(ctx, 5*time.Second, 3*time.Minute, func(ctx context.Context) (bool, error) {
+					err := deletePSAGateway(ctx, 5*time.Second, func(ctx context.Context) error {
+						return api.Gateways().Delete(ctx, gw.ID)
+					}, func(ctx context.Context) error {
 						_, err := api.Gateways().Get(ctx, gw.ID)
-						return apiStatus(err) == http.StatusNotFound, nil
+						return err
 					})
+					if err != nil {
+						t.Errorf("cleanup: account deletes gateway %s: %v", gw.ID, err)
+					}
 				}
+			} else {
+				t.Errorf("cleanup: list account gateways: %v", err)
 			}
 		} else {
-			t.Logf("cleanup: account management token unavailable: %v", err)
+			t.Errorf("cleanup: account management token unavailable: %v", err)
 		}
+		lastStatus := 0
 		err := harness.Poll(ctx, 5*time.Second, 2*time.Minute, func(ctx context.Context) (bool, error) {
 			status, _, err := s.admin.RawJSON(ctx, http.MethodDelete, "/platform_service_accounts/"+id, nil)
+			lastStatus = status
 			if err != nil {
 				return false, nil
 			}
 			return status == http.StatusNoContent || status == http.StatusAccepted || status == http.StatusNotFound, nil
 		})
 		if err != nil {
-			t.Errorf("cleanup: delete platform service account %s: %v", id, err)
+			t.Errorf("cleanup: delete platform service account %s (last HTTP %d): %v", id, lastStatus, err)
 		}
 	})
 }
@@ -694,7 +731,7 @@ func (s *E2ESuite) assertPSACostCenterChange(t *testing.T, p *psaSession, oldCC,
 // assertPSAUserTierDefaultWorkspace grants the user tier on the primary gateway
 // and checks the default-workspace bootstrap.
 //
-// Verifies: PLAT-PSA-10.01
+// Verifies: PLAT-PSA-10.01, GTW-ACC-19.01, GTW-ACC-19.03
 func (s *E2ESuite) assertPSAUserTierDefaultWorkspace(t *testing.T, p *psaSession) *sdktypes.GatewayAccessGrantResponse {
 	ctx := t.Context()
 	grant, err := s.admin.GatewayAccesses().Create(ctx, s.primary.ID, &sdktypes.GatewayAccessGrantRequest{
@@ -703,20 +740,31 @@ func (s *E2ESuite) assertPSAUserTierDefaultWorkspace(t *testing.T, p *psaSession
 	})
 	s.Require().NoError(err, "owner grants the account the user tier by service_account_id")
 	s.Require().Equal(*p.account.UserID, grant.UserID, "grant subject is the account user")
+	s.Require().NotNil(grant.DefaultWorkspace, "the user grant reports its default-workspace membership")
+	s.Assert().Contains([]string{"pending", "ready"}, grant.DefaultWorkspace.Status, "the grant answers before or after the member is added")
+	s.waitDefaultWorkspaceReady(t, s.primary.ID, grant.UserID)
 
+	last := "not listed"
 	err = harness.Poll(ctx, 3*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
 		list, err := s.admin.GatewayAccesses().List(ctx, s.primary.ID, nil)
 		if err != nil {
+			last = fmt.Sprintf("list failed (HTTP status %d)", apiStatus(err))
 			return false, nil
 		}
+		if list.WorkspaceVisibility.Status == "unavailable" {
+			last = "workspace visibility unavailable"
+			return false, nil
+		}
+		last = "not listed"
 		for _, item := range list.Items {
-			if item.UserID == grant.UserID && slices.Contains(item.Workspaces, "default") {
-				return true, nil
+			if item.UserID == grant.UserID {
+				last = "listed without default workspace"
+				return slices.Contains(item.Workspaces, "default"), nil
 			}
 		}
 		return false, nil
 	})
-	s.Require().NoError(err, "the account becomes a member of the primary gateway's default workspace")
+	s.Require().NoErrorf(err, "the account becomes a member of the primary gateway's default workspace (last: %s)", last)
 
 	tok, err := p.gatewayToken(ctx, s.primary.ClientID, "openshell-user")
 	s.Require().NoError(err, "account gateway token for the primary gateway carries openshell-user")

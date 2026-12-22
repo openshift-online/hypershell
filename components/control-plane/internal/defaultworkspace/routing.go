@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 )
@@ -59,14 +60,16 @@ func (m *Manager) gatewayIsRemote(gatewayClusterID string) (bool, error) {
 }
 
 // gatewayAccess resolves where to send an OpenShell call and the bootstrap
-// admin token to send with it.
-func (m *Manager) gatewayAccess(ctx context.Context, spec AdminSpec, gatewayClusterID, publicEndpoint string) (GatewayTarget, string, error) {
+// admin token to send with it. timing, which may be nil, records how long the
+// admin and token hops take (GTW-ACC-18).
+func (m *Manager) gatewayAccess(ctx context.Context, timing *callTiming, spec AdminSpec, gatewayClusterID, publicEndpoint string) (GatewayTarget, string, error) {
 	remote, err := m.gatewayIsRemote(gatewayClusterID)
 	if err != nil {
 		return GatewayTarget{}, "", err
 	}
 	var admin *bootstrapAdmin
 	var target GatewayTarget
+	adminStarted := time.Now()
 	if remote {
 		target, err = publicGatewayTarget(publicEndpoint, spec.GatewayNamespace)
 		if err != nil {
@@ -77,13 +80,16 @@ func (m *Manager) gatewayAccess(ctx context.Context, spec AdminSpec, gatewayClus
 		target = GatewayTarget{Endpoint: clusterLocalGatewayEndpoint(spec.GatewayNamespace), Namespace: spec.GatewayNamespace}
 		admin, err = m.ensureAdmin(ctx, spec)
 	}
+	timing.recordAdmin(adminStarted)
 	if err != nil {
 		if errors.Is(err, ErrInvalidRequest) {
 			return GatewayTarget{}, "", err
 		}
 		return GatewayTarget{}, "", &BootstrapError{Reason: pb.BootstrapAdminUnavailable, Cause: err}
 	}
-	token, err := m.accessToken(ctx, m.provider.Issuer(), admin)
+	tokenStarted := time.Now()
+	token, cached, err := m.accessToken(ctx, m.provider.Issuer(), admin)
+	timing.recordToken(tokenStarted, cached)
 	if err != nil {
 		return GatewayTarget{}, "", &BootstrapError{
 			Reason: pb.BootstrapAdminAuthentication, Cause: fmt.Errorf("authenticate gateway bootstrap admin: %w", err),

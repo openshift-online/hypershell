@@ -77,7 +77,7 @@ kubectl wait node --all --for=condition=Ready --timeout=3m
 
 stage=HyperShell
 if [[ ! -e $OCE_KIND_STATE/hypershell-ready && ! -e $OCE_KIND_STATE/install-receipt ]]; then
-  # Only the first bring-up reapplies baseline manifests; later runs preserve operator settings and ingress.
+  # Only the first bring-up reapplies baseline manifests; later runs preserve deployment patches and ingress.
   make kind-up SKIP_SEED=true KIND_CLUSTER_NAME=hypershell-oce KIND_NAMESPACE=hypershell-system \
     CONTAINER_ENGINE=docker KIND_HOT_RELOAD=false KIND_KEYCLOAK_URL= 8>&-
   touch "$OCE_KIND_STATE/hypershell-ready"
@@ -87,16 +87,14 @@ bash "$here/prepare-oce.sh"
 python3 - <<'PY'
 import subprocess, yaml
 from pathlib import Path
-for patch in yaml.safe_load_all(Path('deploy/oce-kind/hypershell-operator.yaml').read_text()):
+for patch in yaml.safe_load_all(Path('deploy/oce-kind/hypershell-controller.yaml').read_text()):
     subprocess.run(['kubectl', '-n', 'hypershell-system', 'patch', 'deployment',
                     patch['metadata']['name'], '--type=strategic', '--patch', yaml.safe_dump(patch)], check=True)
 PY
-for deployment in hypershell-api-server hypershell-controller hypershell-web-console; do
-  kubectl -n hypershell-system rollout status "deployment/$deployment" --timeout=5m
-done
+kubectl -n hypershell-system rollout status deployment/hypershell-controller --timeout=5m
 keycloak_host=$(kubectl -n keycloak get deployment keycloak -o json |
   jq -er '.spec.template.spec.containers[].env[]|select(.name=="KC_HOSTNAME")|.value|ltrimstr("https://")')
-make kind-seed SEED_OPERATOR_WORKSPACES=true SEED_STRICT=true KIND_CLUSTER_NAME=hypershell-oce KIND_NAMESPACE=hypershell-system \
+make kind-seed SEED_STRICT=true KIND_CLUSTER_NAME=hypershell-oce KIND_NAMESPACE=hypershell-system \
   CONTAINER_ENGINE=docker KEYCLOAK_HOSTNAME="$keycloak_host" 8>&-
 for attempt in {1..90}; do
   gateways=$(kubectl get deployment -A --field-selector metadata.name=openshell-gateway -o json)
@@ -113,13 +111,15 @@ done
 kubectl -n "$GATEWAY_NAMESPACE" rollout status deployment/openshell-gateway --timeout=5m
 printf '%s\n' "$GATEWAY_NAMESPACE" > "$OCE_KIND_STATE/gateway-namespace"
 printf '%s\n' "$keycloak_host" > "$OCE_KIND_STATE/keycloak-host"
+stage='gateway identity'
+bash "$here/gateway-identity.sh" 8>&-
 
 stage='OCE image preparation'
 if [[ ! -s $OCE_KIND_STATE/images.json || ! -x $OCE_KIND_STATE/occ || ! -d $OCE_REPO ]]; then
   bash "$here/pull-oce.sh"
 fi
 for file in cmd/occ/main.go deploy/helm/openclaw-enterprise/Chart.yaml \
-  docs/assets/openshell-quickstart/chat.mjs docs/snippets/openshell-quickstart/operator-session.sh \
+  docs/snippets/openshell-quickstart/chat.mts docs/snippets/openshell-quickstart/operator-session.sh \
   docs/snippets/openshell-quickstart/platform-kubernetes.sh docs/snippets/openshell-quickstart/codex-configuration.jq; do
   [[ -f $OCE_REPO/$file ]] || fail "OCE checkout is missing $file; see deploy/oce-kind/README.md."
 done

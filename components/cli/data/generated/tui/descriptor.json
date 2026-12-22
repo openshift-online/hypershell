@@ -117,6 +117,18 @@
           "type": "string"
         },
         {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -306,6 +318,48 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/ext/ci_trusts/options:#/schemas/CITrustOptions",
+      "kind": "collection",
+      "schemaRef": "#/schemas/CITrustOptions",
+      "label": "CITrustOptions",
+      "defaultSort": "broker_available",
+      "columns": [
+        {
+          "property": "broker_available",
+          "label": "BROKER AVAILABLE",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "can_manage",
+          "label": "CAN MANAGE",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "providers_total",
+          "label": "PROVIDERS TOTAL",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        }
+      ],
+      "operationIds": [
+        "getCITrustOptions"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "getCITrustOptions",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/ext/ci_trusts:#/schemas/CITrust",
       "kind": "collection",
       "schemaRef": "#/schemas/CITrust",
@@ -357,14 +411,38 @@
           "type": "string"
         },
         {
+          "property": "registered_repository_id",
+          "label": "REGISTERED REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "repository_id",
           "label": "REPOSITORY ID",
           "priority": 0,
           "type": "string"
         },
         {
+          "property": "repository_registration",
+          "label": "REPOSITORY REGISTRATION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "role",
           "label": "ROLE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -441,6 +519,18 @@
         {
           "property": "repository_id",
           "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -1029,6 +1119,18 @@
           "type": "string"
         },
         {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -1123,6 +1225,18 @@
           "type": "string"
         },
         {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -1148,7 +1262,7 @@
       "source": {}
     },
     {
-      "id": "collection:/api/hypershell/ext/repositories:#/schemas/Repository",
+      "id": "collection:/api/hypershell/ext/repositories/{id}/verify:#/schemas/Repository",
       "kind": "collection",
       "schemaRef": "#/schemas/Repository",
       "label": "Repository",
@@ -1158,6 +1272,18 @@
         {
           "property": "name",
           "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge",
+          "label": "CHALLENGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge_id",
+          "label": "CHALLENGE ID",
           "priority": 0,
           "type": "string"
         },
@@ -1175,6 +1301,30 @@
           "type": "string"
         },
         {
+          "property": "forge_default_branch",
+          "label": "FORGE DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_full_name",
+          "label": "FORGE FULL NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_owner_id",
+          "label": "FORGE OWNER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_repository_id",
+          "label": "FORGE REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "href",
           "label": "HREF",
           "priority": 0,
@@ -1187,8 +1337,26 @@
           "type": "string"
         },
         {
+          "property": "import_allowed",
+          "label": "IMPORT ALLOWED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
           "property": "import_path",
           "label": "IMPORT PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "import_source",
+          "label": "IMPORT SOURCE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "instance_url",
+          "label": "INSTANCE URL",
           "priority": 0,
           "type": "string"
         },
@@ -1199,8 +1367,40 @@
           "type": "string"
         },
         {
+          "property": "last_check_message",
+          "label": "LAST CHECK MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_check_reason",
+          "label": "LAST CHECK REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_checked_at",
+          "label": "LAST CHECKED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "pending_expires_at",
+          "label": "PENDING EXPIRES AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "provider",
           "label": "PROVIDER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "registrant",
+          "label": "REGISTRANT",
           "priority": 0,
           "type": "string"
         },
@@ -1226,6 +1426,276 @@
         {
           "property": "url",
           "label": "URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_mode",
+          "label": "VERIFICATION MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_reason",
+          "label": "VERIFICATION REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_request_answered_at",
+          "label": "VERIFICATION REQUEST ANSWERED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_requested_at",
+          "label": "VERIFICATION REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_state",
+          "label": "VERIFICATION STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verified_at",
+          "label": "VERIFIED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verified_commit_sha",
+          "label": "VERIFIED COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "verifyRepository"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/repositories:#/schemas/Repository",
+      "kind": "collection",
+      "schemaRef": "#/schemas/Repository",
+      "label": "Repository",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge",
+          "label": "CHALLENGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge_id",
+          "label": "CHALLENGE ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "default_branch",
+          "label": "DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_default_branch",
+          "label": "FORGE DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_full_name",
+          "label": "FORGE FULL NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_owner_id",
+          "label": "FORGE OWNER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_repository_id",
+          "label": "FORGE REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "import_allowed",
+          "label": "IMPORT ALLOWED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "import_path",
+          "label": "IMPORT PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "import_source",
+          "label": "IMPORT SOURCE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "instance_url",
+          "label": "INSTANCE URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_check_message",
+          "label": "LAST CHECK MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_check_reason",
+          "label": "LAST CHECK REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_checked_at",
+          "label": "LAST CHECKED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "pending_expires_at",
+          "label": "PENDING EXPIRES AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "provider",
+          "label": "PROVIDER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "registrant",
+          "label": "REGISTRANT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_source_id",
+          "label": "SECRET SOURCE ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "url",
+          "label": "URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_mode",
+          "label": "VERIFICATION MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_reason",
+          "label": "VERIFICATION REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_request_answered_at",
+          "label": "VERIFICATION REQUEST ANSWERED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_requested_at",
+          "label": "VERIFICATION REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_state",
+          "label": "VERIFICATION STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verified_at",
+          "label": "VERIFIED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verified_commit_sha",
+          "label": "VERIFIED COMMIT SHA",
           "priority": 0,
           "type": "string"
         }
@@ -1301,6 +1771,18 @@
         {
           "property": "repository_id",
           "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -1405,6 +1887,18 @@
           "type": "string"
         },
         {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "updated_at",
           "label": "UPDATED AT",
           "priority": 0,
@@ -1495,6 +1989,18 @@
         {
           "property": "repository_id",
           "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -2203,6 +2709,162 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/v1/gateways/{id}/services/cutover:#/schemas/ServiceRoutingCutoverResponse",
+      "kind": "collection",
+      "schemaRef": "#/schemas/ServiceRoutingCutoverResponse",
+      "label": "ServiceRoutingCutoverResponse",
+      "defaultSort": "accepted",
+      "columns": [
+        {
+          "property": "accepted",
+          "label": "ACCEPTED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "phase",
+          "label": "PHASE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "cutoverServiceRouting"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/gateways/{id}/services/restart:#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart/post/responses/202/content/application~1json/schema",
+      "kind": "collection",
+      "schemaRef": "#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart/post/responses/202/content/application~1json/schema",
+      "label": "collection:/api/hypershell/v1/gateways/{id}/services/restart:#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart/post/responses/202/content/application~1json/schema",
+      "defaultSort": "accepted",
+      "columns": [
+        {
+          "property": "accepted",
+          "label": "ACCEPTED",
+          "priority": 0,
+          "type": "boolean"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "restartServiceSandbox"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/gateways/{id}/services:#/schemas/SandboxService",
+      "kind": "collection",
+      "schemaRef": "#/schemas/SandboxService",
+      "label": "SandboxService",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "access",
+          "label": "ACCESS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "applied",
+          "label": "APPLIED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "expires_unix",
+          "label": "EXPIRES UNIX",
+          "priority": 0,
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "property": "gateway",
+          "label": "GATEWAY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "host",
+          "label": "HOST",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "legacy_url",
+          "label": "LEGACY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "protocol",
+          "label": "PROTOCOL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "sandbox",
+          "label": "SANDBOX",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "version",
+          "label": "VERSION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "workspace",
+          "label": "WORKSPACE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "getGatewayServices"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "getGatewayServices",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/v1/gateways:#/schemas/Gateway",
       "kind": "collection",
       "schemaRef": "#/schemas/Gateway",
@@ -2232,6 +2894,12 @@
         {
           "property": "can_edit",
           "label": "CAN EDIT",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "can_manage_services",
+          "label": "CAN MANAGE SERVICES",
           "priority": 0,
           "type": "boolean"
         },
@@ -2285,8 +2953,21 @@
           "type": "string"
         },
         {
+          "property": "exposed_service_count",
+          "label": "EXPOSED SERVICE COUNT",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
           "property": "external_dns",
           "label": "EXTERNAL DNS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_service_routing",
+          "label": "GATEWAY SERVICE ROUTING",
           "priority": 0,
           "type": "string"
         },
@@ -2341,6 +3022,13 @@
           "format": "int64"
         },
         {
+          "property": "observed_service_exposure_generation",
+          "label": "OBSERVED SERVICE EXPOSURE GENERATION",
+          "priority": 0,
+          "type": "integer",
+          "format": "int64"
+        },
+        {
           "property": "oidc",
           "label": "OIDC",
           "priority": 0,
@@ -2371,8 +3059,70 @@
           "type": "string"
         },
         {
+          "property": "service_discovery_enabled",
+          "label": "SERVICE DISCOVERY ENABLED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "service_exposure_generation",
+          "label": "SERVICE EXPOSURE GENERATION",
+          "priority": 0,
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "property": "service_exposure_reason",
+          "label": "SERVICE EXPOSURE REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_exposure_state",
+          "label": "SERVICE EXPOSURE STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_phase",
+          "label": "SERVICE ROUTING CUTOVER PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_reason",
+          "label": "SERVICE ROUTING CUTOVER REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_requested_at",
+          "label": "SERVICE ROUTING CUTOVER REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "service_routing_cutover_requested_by",
+          "label": "SERVICE ROUTING CUTOVER REQUESTED BY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "service_type",
           "label": "SERVICE TYPE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -2670,6 +3420,18 @@
           "format": "date-time"
         },
         {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -2788,6 +3550,18 @@
           "priority": 0,
           "type": "string",
           "format": "date-time"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
         },
         {
           "property": "status",
@@ -3052,6 +3826,18 @@
           "format": "date-time"
         },
         {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -3170,6 +3956,18 @@
           "priority": 0,
           "type": "string",
           "format": "date-time"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
         },
         {
           "property": "status",
@@ -3359,6 +4157,103 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/v1/services:#/schemas/SandboxService",
+      "kind": "collection",
+      "schemaRef": "#/schemas/SandboxService",
+      "label": "SandboxService",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "access",
+          "label": "ACCESS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "applied",
+          "label": "APPLIED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "expires_unix",
+          "label": "EXPIRES UNIX",
+          "priority": 0,
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "property": "gateway",
+          "label": "GATEWAY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "host",
+          "label": "HOST",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "legacy_url",
+          "label": "LEGACY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "protocol",
+          "label": "PROTOCOL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "sandbox",
+          "label": "SANDBOX",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "version",
+          "label": "VERSION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "workspace",
+          "label": "WORKSPACE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "operationIds": [
+        "listSandboxServices"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "listSandboxServices",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/v1/users:#/schemas/User",
       "kind": "collection",
       "schemaRef": "#/schemas/User",
@@ -3523,6 +4418,18 @@
         {
           "property": "sandbox_template_id",
           "label": "SANDBOX TEMPLATE ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -3773,14 +4680,38 @@
           "type": "string"
         },
         {
+          "property": "registered_repository_id",
+          "label": "REGISTERED REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "repository_id",
           "label": "REPOSITORY ID",
           "priority": 0,
           "type": "string"
         },
         {
+          "property": "repository_registration",
+          "label": "REPOSITORY REGISTRATION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "role",
           "label": "ROLE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -3859,6 +4790,18 @@
         {
           "property": "repository_id",
           "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -4053,6 +4996,18 @@
           "type": "string"
         },
         {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -4149,6 +5104,18 @@
           "type": "string"
         },
         {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -4190,6 +5157,18 @@
           "type": "string"
         },
         {
+          "property": "challenge",
+          "label": "CHALLENGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge_id",
+          "label": "CHALLENGE ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "created_at",
           "label": "CREATED AT",
           "priority": 0,
@@ -4199,6 +5178,30 @@
         {
           "property": "default_branch",
           "label": "DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_default_branch",
+          "label": "FORGE DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_full_name",
+          "label": "FORGE FULL NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_owner_id",
+          "label": "FORGE OWNER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_repository_id",
+          "label": "FORGE REPOSITORY ID",
           "priority": 0,
           "type": "string"
         },
@@ -4215,8 +5218,26 @@
           "type": "string"
         },
         {
+          "property": "import_allowed",
+          "label": "IMPORT ALLOWED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
           "property": "import_path",
           "label": "IMPORT PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "import_source",
+          "label": "IMPORT SOURCE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "instance_url",
+          "label": "INSTANCE URL",
           "priority": 0,
           "type": "string"
         },
@@ -4227,8 +5248,40 @@
           "type": "string"
         },
         {
+          "property": "last_check_message",
+          "label": "LAST CHECK MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_check_reason",
+          "label": "LAST CHECK REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_checked_at",
+          "label": "LAST CHECKED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "pending_expires_at",
+          "label": "PENDING EXPIRES AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "provider",
           "label": "PROVIDER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "registrant",
+          "label": "REGISTRANT",
           "priority": 0,
           "type": "string"
         },
@@ -4254,6 +5307,51 @@
         {
           "property": "url",
           "label": "URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_mode",
+          "label": "VERIFICATION MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_reason",
+          "label": "VERIFICATION REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_request_answered_at",
+          "label": "VERIFICATION REQUEST ANSWERED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_requested_at",
+          "label": "VERIFICATION REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_state",
+          "label": "VERIFICATION STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verified_at",
+          "label": "VERIFIED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verified_commit_sha",
+          "label": "VERIFIED COMMIT SHA",
           "priority": 0,
           "type": "string"
         }
@@ -4331,6 +5429,18 @@
         {
           "property": "repository_id",
           "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -4433,6 +5543,18 @@
         {
           "property": "repository_id",
           "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -4735,6 +5857,108 @@
       "source": {}
     },
     {
+      "id": "item:/api/hypershell/v1/gateways/{id}/services/{service_id}:#/schemas/SandboxService",
+      "kind": "item",
+      "schemaRef": "#/schemas/SandboxService",
+      "label": "SandboxService",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "access",
+          "label": "ACCESS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "applied",
+          "label": "APPLIED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "expires_unix",
+          "label": "EXPIRES UNIX",
+          "priority": 0,
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "property": "gateway",
+          "label": "GATEWAY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "host",
+          "label": "HOST",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "legacy_url",
+          "label": "LEGACY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "protocol",
+          "label": "PROTOCOL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "sandbox",
+          "label": "SANDBOX",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "version",
+          "label": "VERSION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "workspace",
+          "label": "WORKSPACE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "getSandboxService",
+        "updateSandboxService"
+      ],
+      "capabilities": [
+        "get",
+        "update"
+      ],
+      "getOperationId": "getSandboxService",
+      "source": {}
+    },
+    {
       "id": "item:/api/hypershell/v1/gateways/{id}:#/schemas/Gateway",
       "kind": "item",
       "schemaRef": "#/schemas/Gateway",
@@ -4764,6 +5988,12 @@
         {
           "property": "can_edit",
           "label": "CAN EDIT",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "can_manage_services",
+          "label": "CAN MANAGE SERVICES",
           "priority": 0,
           "type": "boolean"
         },
@@ -4817,8 +6047,21 @@
           "type": "string"
         },
         {
+          "property": "exposed_service_count",
+          "label": "EXPOSED SERVICE COUNT",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
           "property": "external_dns",
           "label": "EXTERNAL DNS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_service_routing",
+          "label": "GATEWAY SERVICE ROUTING",
           "priority": 0,
           "type": "string"
         },
@@ -4873,6 +6116,13 @@
           "format": "int64"
         },
         {
+          "property": "observed_service_exposure_generation",
+          "label": "OBSERVED SERVICE EXPOSURE GENERATION",
+          "priority": 0,
+          "type": "integer",
+          "format": "int64"
+        },
+        {
           "property": "oidc",
           "label": "OIDC",
           "priority": 0,
@@ -4903,8 +6153,70 @@
           "type": "string"
         },
         {
+          "property": "service_discovery_enabled",
+          "label": "SERVICE DISCOVERY ENABLED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "service_exposure_generation",
+          "label": "SERVICE EXPOSURE GENERATION",
+          "priority": 0,
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "property": "service_exposure_reason",
+          "label": "SERVICE EXPOSURE REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_exposure_state",
+          "label": "SERVICE EXPOSURE STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_phase",
+          "label": "SERVICE ROUTING CUTOVER PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_reason",
+          "label": "SERVICE ROUTING CUTOVER REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_requested_at",
+          "label": "SERVICE ROUTING CUTOVER REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "service_routing_cutover_requested_by",
+          "label": "SERVICE ROUTING CUTOVER REQUESTED BY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "service_type",
           "label": "SERVICE TYPE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -5184,6 +6496,18 @@
           "priority": 0,
           "type": "string",
           "format": "date-time"
+        },
+        {
+          "property": "source_commit_sha",
+          "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
         },
         {
           "property": "status",
@@ -6249,7 +7573,7 @@
             "name": "skip_default_workspace_bootstrap",
             "type": "boolean",
             "required": false,
-            "description": "Skip adding an openshell-user service account to the gateway's OpenShell default workspace",
+            "description": "Skip adding an openshell-user service account to the gateway's OpenShell default workspace. Without it, the account is added in the background after it is created; default_workspace reports the progress",
             "default": false
           }
         ]
@@ -7348,6 +8672,79 @@
         "create"
       ],
       "summary": "Create a new workspace membership",
+      "presentation": {}
+    },
+    {
+      "id": "cutoverServiceRouting",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/services/cutover"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "confirm",
+            "type": "boolean",
+            "required": true,
+            "description": "Must be true after reviewing the permanent loss of the gateway-mediated URLs."
+          },
+          {
+            "name": "version",
+            "type": "string",
+            "required": true,
+            "description": "The version of the reviewed cutover."
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Request the explicit cutover of a legacy gateway from gateway-mediated routing to the application Gateway (OSG-SVXT-02)",
       "presentation": {}
     },
     {
@@ -8714,6 +10111,55 @@
       "presentation": {}
     },
     {
+      "id": "getCITrustOptions",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/ci_trusts/options"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gateway_id",
+          "in": "query",
+          "required": true,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "The gateway whose CI trust options are returned"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "CI trust options of a gateway",
+      "presentation": {}
+    },
+    {
       "id": "getGateway",
       "method": "GET",
       "pathParts": [
@@ -8933,6 +10379,100 @@
         "get"
       ],
       "summary": "Get an OpenShell gateway service account",
+      "presentation": {}
+    },
+    {
+      "id": "getGatewayServices",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/services"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page number of record list when record list exceeds specified page size",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page size, 1 to 100 (OSG-SVCX-16)",
+          "default": 20
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`. An invalid value is rejected with 400 naming search."
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Comma-separated `\u003cfield\u003e asc` or `\u003cfield\u003e desc` terms over name, sandbox, access, host and gateway. The default is `gateway asc, name asc`; the gateway ID and service ID are always the final tiebreak."
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "Get the exposure state and a page of services for one gateway",
       "presentation": {}
     },
     {
@@ -9570,6 +11110,72 @@
         "get"
       ],
       "summary": "Get a role binding by ID",
+      "presentation": {}
+    },
+    {
+      "id": "getSandboxService",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/services/"
+        },
+        {
+          "parameter": "service_id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        },
+        {
+          "name": "service_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Get one sandbox service on a gateway the caller manages",
       "presentation": {}
     },
     {
@@ -10604,7 +12210,7 @@
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Specifies the order by criteria. The syntax of this parameter is\nsimilar to the syntax of the _order by_ clause of an SQL statement,\nbut using the names of the json attributes / column of the account.\nFor example, in order to retrieve all accounts ordered by username:\n\n```sql\nusername asc\n```\n\nOr in order to retrieve all accounts ordered by username _and_ first name:\n\n```sql\nusername asc, firstName asc\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nthe gateway list defaults to newest-first ordering: creation time\ndescending with a stable secondary order by gateway identifier,\napplied before pagination so the first page holds the newest\naccessible gateways overall and equal creation timestamps are\ndeterministic across pages."
+          "description": "Specifies the order by criteria. The syntax of this parameter is\nsimilar to the syntax of the _order by_ clause of an SQL statement,\nbut using the names of the json attributes / column of the account.\nFor example, in order to retrieve all accounts ordered by username:\n\n```sql\nusername asc\n```\n\nOr in order to retrieve all accounts ordered by username _and_ first name:\n\n```sql\nusername asc, firstName asc\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nthe gateway list defaults to newest-first ordering: creation time\ndescending with a stable secondary order by gateway identifier,\napplied before pagination so the first page holds the newest\naccessible gateways overall and equal creation timestamps are\ndeterministic across pages.\n\nThe gateway list also orders by the server-computed\n`exposed_service_count asc` or `exposed_service_count desc`\n(OSG-SVCX-16), before pagination. A gateway whose count is omitted\nfor the caller sorts after every gateway with a count in both\ndirections, and equal counts are ordered by gateway identifier\nascending. Any other direction is rejected with 400 naming orderBy."
         },
         {
           "name": "fields",
@@ -11822,6 +13428,94 @@
       "presentation": {}
     },
     {
+      "id": "listSandboxServices",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/services"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page number of record list when record list exceeds specified page size",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page size, 1 to 100 (OSG-SVCX-16)",
+          "default": 20
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`. An invalid value is rejected with 400 naming search."
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Comma-separated `\u003cfield\u003e asc` or `\u003cfield\u003e desc` terms over name, sandbox, access, host and gateway. The default is `gateway asc, name asc`; the gateway ID and service ID are always the final tiebreak."
+        },
+        {
+          "name": "gateway",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Narrow the collection to one gateway, by name or ID (at most 256 characters)"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List sandbox services on the gateways the caller manages (OSG-SVCX-16, SEC-RBAC-40)",
+      "presentation": {}
+    },
+    {
       "id": "listSandboxTemplates",
       "method": "GET",
       "pathParts": [
@@ -12425,6 +14119,83 @@
           "destructive": true
         }
       }
+    },
+    {
+      "id": "restartServiceSandbox",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/services/restart"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "confirm",
+            "type": "boolean",
+            "required": true,
+            "description": "Must be true after acknowledging sandbox downtime."
+          },
+          {
+            "name": "sandbox",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "version",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Stop and start a default-workspace sandbox whose supervisor lacks the application listener",
+      "presentation": {}
     },
     {
       "id": "revokeGatewayAccess",
@@ -13064,6 +14835,12 @@
             "required": false
           },
           {
+            "name": "service_discovery_enabled",
+            "type": "boolean",
+            "required": false,
+            "description": "Turn sandbox service exposure on or off for a managed gateway. Only owners and administrators of the gateway may change it (SEC-RBAC-40). It advances service_exposure_generation, not generation. It cannot be set back to absent."
+          },
+          {
             "name": "target_bundle",
             "type": "string",
             "required": false,
@@ -13674,7 +15451,22 @@
             "required": false
           },
           {
+            "name": "name",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "provider",
+            "type": "string",
+            "required": false
+          },
+          {
             "name": "secret_source_id",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "url",
             "type": "string",
             "required": false
           }
@@ -13708,6 +15500,98 @@
         "update"
       ],
       "summary": "Update a repository",
+      "presentation": {}
+    },
+    {
+      "id": "updateSandboxService",
+      "method": "PATCH",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/services/"
+        },
+        {
+          "parameter": "service_id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        },
+        {
+          "name": "service_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "access",
+            "type": "string",
+            "required": true,
+            "enum": [
+              "authenticated",
+              "public"
+            ]
+          },
+          {
+            "name": "confirm",
+            "type": "boolean",
+            "required": false,
+            "description": "Required and true for public access."
+          },
+          {
+            "name": "version",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "update"
+      ],
+      "summary": "Change the sign-in requirement on a current service installation",
       "presentation": {}
     },
     {
@@ -14006,6 +15890,65 @@
       ],
       "summary": "Upload the durable material for an existing secret source",
       "presentation": {}
+    },
+    {
+      "id": "verifyRepository",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/repositories/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/verify"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "requestBody": {
+        "required": false,
+        "contentType": "application/json"
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Request a verification of a repository registration",
+      "presentation": {}
     }
   ],
   "edges": [
@@ -14236,6 +16179,28 @@
       "navigable": true
     },
     {
+      "id": "collection:/api/hypershell/v1/gateways/{id}/services:#/schemas/SandboxService-\u003eitem:/api/hypershell/v1/gateways/{id}/services/{service_id}:#/schemas/SandboxService:item",
+      "name": "details",
+      "sourceViewId": "collection:/api/hypershell/v1/gateways/{id}/services:#/schemas/SandboxService",
+      "targetViewId": "item:/api/hypershell/v1/gateways/{id}/services/{service_id}:#/schemas/SandboxService",
+      "sourceOperationId": "getGatewayServices",
+      "targetOperationId": "getSandboxService",
+      "provenance": "collection-item",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "frame-path",
+          "source": "id"
+        },
+        {
+          "target": "service_id",
+          "sourceKind": "row-property",
+          "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
       "id": "collection:/api/hypershell/v1/gateways:#/schemas/Gateway-\u003eitem:/api/hypershell/v1/gateways/{id}:#/schemas/Gateway:item",
       "name": "details",
       "sourceViewId": "collection:/api/hypershell/v1/gateways:#/schemas/Gateway",
@@ -14435,6 +16400,23 @@
           "target": "gateway_id",
           "sourceKind": "row-property",
           "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/v1/gateways/{id}:#/schemas/Gateway-\u003ecollection:/api/hypershell/v1/gateways/{id}/services:#/schemas/SandboxService:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/v1/gateways/{id}:#/schemas/Gateway",
+      "targetViewId": "collection:/api/hypershell/v1/gateways/{id}/services:#/schemas/SandboxService",
+      "sourceOperationId": "getGateway",
+      "targetOperationId": "getGatewayServices",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
         }
       ],
       "navigable": true

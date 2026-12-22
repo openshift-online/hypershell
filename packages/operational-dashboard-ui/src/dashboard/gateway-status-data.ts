@@ -1,16 +1,17 @@
+import {
+  chartStatusColor,
+  type GatewayStatusAppearance,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
 import type { IntlShape } from "react-intl";
 
 import type { OperationalMetricStatus } from "../application/dashboard-types";
 import { messages } from "../messages";
-import { STATUS_DONUT_COLORS } from "./status-donut-colors";
 import {
   buildStatusDonutData,
   type StatusDonutDatum,
   type StatusDonutLegendDatum,
   type StatusDonutSeries,
 } from "./status-donut-data";
-
-export const GATEWAY_STATUS_COLORS = STATUS_DONUT_COLORS;
 
 export const GATEWAY_STATUS_ORDER = [
   "healthy",
@@ -20,6 +21,14 @@ export const GATEWAY_STATUS_ORDER = [
 ] as const satisfies readonly (keyof OperationalMetricStatus)[];
 
 export type GatewayStatusKey = (typeof GATEWAY_STATUS_ORDER)[number];
+
+/** WEB-OPS-12: the status appearance of each gateway donut bucket. */
+export const GATEWAY_STATUS_APPEARANCES = {
+  degraded: "warning",
+  failed: "danger",
+  healthy: "success",
+  provisioning: "progress",
+} as const satisfies Record<GatewayStatusKey, GatewayStatusAppearance>;
 
 export type GatewayStatusDatum = StatusDonutDatum;
 export type GatewayStatusLegendDatum = StatusDonutLegendDatum;
@@ -47,7 +56,7 @@ export function buildGatewayStatusData(
       const label = gatewayStatusLabel(intl, key);
 
       return {
-        color: GATEWAY_STATUS_COLORS[key],
+        color: chartStatusColor(GATEWAY_STATUS_APPEARANCES[key]),
         count,
         label,
         legendName: intl.formatMessage(messages.statusDonutLegend, {

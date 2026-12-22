@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
+	"io"
 
 	"github.com/spf13/cobra"
 
@@ -34,11 +34,15 @@ var Cmd = &cobra.Command{
 	RunE:    run,
 }
 
+// DefaultColumns show which registrations still need a proof (CLI-RVER-04).
+// The challenge is never a default column.
+const DefaultColumns = "id, name, url, provider, verification_state, verification_reason, status, created_at"
+
 func init() {
 	fs := Cmd.Flags()
 	arguments.AddParameterFlag(fs, &args.parameter)
 	arguments.AddNoHeadersFlag(fs, &args.noHeaders)
-	arguments.AddColumnsFlag(fs, &args.columns, "id, name, url, provider, status, created_at")
+	arguments.AddColumnsFlag(fs, &args.columns, DefaultColumns)
 	arguments.AddOutputFlag(fs, &args.outputFmt)
 	fs.StringVar(&args.search, "search", "", "Search filter expression.")
 	fs.StringVar(&args.orderBy, "order-by", "", "Order by expression.")
@@ -70,11 +74,11 @@ func run(cmd *cobra.Command, argv []string) error {
 	}
 
 	if args.outputFmt == "json" {
-		return listJSON(conn, searchQuery)
+		return listJSON(cmd.OutOrStdout(), conn, searchQuery)
 	}
 
 	printer, err := output.NewPrinter().
-		Writer(os.Stdout).
+		Writer(cmd.OutOrStdout()).
 		Pager(cfg.Pager).
 		Build(ctx)
 	if err != nil {
@@ -119,7 +123,7 @@ func run(cmd *cobra.Command, argv []string) error {
 	return nil
 }
 
-func listJSON(conn *connection.Connection, search string) error {
+func listJSON(out io.Writer, conn *connection.Connection, search string) error {
 	size := 100
 	page := 1
 	var allItems []json.RawMessage
@@ -145,5 +149,5 @@ func listJSON(conn *connection.Connection, search string) error {
 	if err != nil {
 		return err
 	}
-	return dump.Pretty(os.Stdout, body)
+	return dump.Pretty(out, body)
 }

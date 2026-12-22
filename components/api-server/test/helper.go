@@ -16,6 +16,8 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/cmd/hypershell/environments"
 	localapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/apiserver"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/ciBroker"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/testutil"
 )
@@ -123,7 +125,20 @@ func (helper *Helper) startAPIServer() {
 		slog.Error("Unable to load OpenAPI spec", "error", err)
 		os.Exit(1)
 	}
-	helper.APIServer = pkgserver.NewDefaultAPIServer(environments.Environment(), specData)
+	// The test server is the production chain of cmd/hypershell serve: the
+	// HyperShell API server with the CI token broker route outside the JWT
+	// handler (SEC-RBAC-11). With no broker settings the broker answers 503.
+	brokerHandler, err := ciBroker.Setup(context.Background(), environments.Environment())
+	if err != nil {
+		slog.Error("Unable to set up the CI token broker", "error", err)
+		os.Exit(1)
+	}
+	apiServer, err := apiserver.New(environments.Environment(), specData, ciBroker.ExactRoute(brokerHandler))
+	if err != nil {
+		slog.Error("Unable to build the Test API server", "error", err)
+		os.Exit(1)
+	}
+	helper.APIServer = apiServer
 	listener, err := helper.APIServer.Listen()
 	if err != nil {
 		slog.Error("Unable to start Test API server", "error", err)

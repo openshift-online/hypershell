@@ -1,4 +1,8 @@
 import {
+  StatusIcon,
+  type GatewayStatusAppearance,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
+import {
   Bullseye,
   Button,
   Card,
@@ -19,23 +23,24 @@ import {
   EmptyStateVariant,
   Flex,
   FlexItem,
-  Icon,
   Stack,
   StackItem,
   Title,
   Tooltip,
 } from "@patternfly/react-core";
-import {
-  CheckCircleIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
-  TrendDownIcon,
-  TrendUpIcon,
-} from "@patternfly/react-icons";
+import { TrendDownIcon, TrendUpIcon } from "@patternfly/react-icons";
 import type { PropsWithChildren, ReactNode } from "react";
-import { FormattedMessage, useIntl, type IntlShape } from "react-intl";
+import {
+  FormattedMessage,
+  useIntl,
+  type IntlShape,
+  type MessageDescriptor,
+} from "react-intl";
 
-import type { OperationalMetric } from "../application/dashboard-types";
+import type {
+  DashboardMetricUnavailableReason,
+  OperationalMetric,
+} from "../application/dashboard-types";
 import {
   getMetricTrendChange,
   type MetricTrendChange,
@@ -44,6 +49,10 @@ import {
   formatOperationalMetricDisplayValue,
   isDisplayableOperationalMetricValue,
 } from "../dashboard/operational-metric-display";
+import {
+  DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  getMissingMetricReason,
+} from "../dashboard/dashboard-metric-sources";
 import { TrendSparklineChart } from "../dashboard/trend-sparkline-chart";
 import { getGatewayExceptionStatusCounts } from "../dashboard/gateway-exception-status-counts";
 import { GatewayReleasesChart } from "../dashboard/gateway-releases-chart";
@@ -65,6 +74,7 @@ import {
   getUtilizationPercentage,
   getUtilizationStatusLevel,
   isUtilizationMetric,
+  UTILIZATION_STATUS_APPEARANCES,
   UtilizationChart,
 } from "../dashboard/utilization-chart";
 import { getDashboardHelpMessage, messages } from "../messages";
@@ -106,7 +116,20 @@ export function DashboardWidgetContent({
   );
 }
 
-export function DashboardMetricUnavailable() {
+export type { DashboardMetricUnavailableReason };
+
+const METRIC_UNAVAILABLE_BODY_MESSAGES = {
+  "load-failed": messages.metricUnavailableLoadFailedBody,
+  "no-data": messages.metricUnavailableNoDataBody,
+  "not-configured": messages.metricUnavailableNotConfiguredBody,
+} as const satisfies Record<
+  DashboardMetricUnavailableReason,
+  MessageDescriptor
+>;
+
+export function DashboardMetricUnavailable({
+  reason,
+}: Readonly<{ reason: DashboardMetricUnavailableReason }>) {
   return (
     <Bullseye>
       <EmptyState headingLevel="h3" variant={EmptyStateVariant.sm}>
@@ -114,7 +137,7 @@ export function DashboardMetricUnavailable() {
           <FormattedMessage {...messages.metricUnavailableTitle} />
         </Title>
         <EmptyStateBody>
-          <FormattedMessage {...messages.metricUnavailableBody} />
+          <FormattedMessage {...METRIC_UNAVAILABLE_BODY_MESSAGES[reason]} />
         </EmptyStateBody>
       </EmptyState>
     </Bullseye>
@@ -581,7 +604,7 @@ export function ResourceReadinessCard({
               Number(readiness.unreadyResources) <= 0
                 ? undefined
                 : {
-                    content: <ExclamationCircleIcon />,
+                    content: <StatusIcon appearance="warning" />,
                     tone: "warning",
                   },
             value: readiness?.unreadyResources ?? (
@@ -601,7 +624,7 @@ export function CertificateHealthCard({
   const intl = useIntl();
 
   if (!health) {
-    return <DashboardMetricUnavailable />;
+    return <DashboardMetricUnavailable reason="no-data" />;
   }
 
   return (
@@ -624,7 +647,7 @@ export function CertificateHealthCard({
               Number(health.soonestDaysToExpiry) > 30
                 ? undefined
                 : {
-                    content: <ExclamationCircleIcon />,
+                    content: <StatusIcon appearance="warning" />,
                     tone: "warning",
                   },
             value:
@@ -802,10 +825,8 @@ function utilizationTrendTitle(
 export function UtilizationCard({
   trendCaption,
   metric,
-  color,
 }: Readonly<{
   metric: OperationalMetric;
-  color?: string;
   trendCaption?: string;
 }>) {
   const intl = useIntl();
@@ -817,7 +838,7 @@ export function UtilizationCard({
         <Stack hasGutter>
           {isUtilizationMetric(metric) ? (
             <StackItem>
-              <UtilizationChart color={color} metric={metric} />
+              <UtilizationChart metric={metric} />
             </StackItem>
           ) : null}
           {metric.trend && metric.trend.points.length >= 2 ? (
@@ -923,29 +944,6 @@ function UtilizationStatusIcon({
     },
   );
 
-  const statusIcon = (() => {
-    switch (statusLevel) {
-      case "ok":
-        return (
-          <Icon isInline status="success">
-            <CheckCircleIcon aria-hidden />
-          </Icon>
-        );
-      case "warning":
-        return (
-          <Icon isInline status="warning">
-            <ExclamationTriangleIcon aria-hidden />
-          </Icon>
-        );
-      case "danger":
-        return (
-          <Icon isInline status="danger">
-            <ExclamationCircleIcon aria-hidden />
-          </Icon>
-        );
-    }
-  })();
-
   return (
     <Tooltip content={tooltipContent} aria="labelledby">
       <Button
@@ -954,7 +952,7 @@ function UtilizationStatusIcon({
         isInline
         variant="plain"
       >
-        {statusIcon}
+        <StatusIcon appearance={UTILIZATION_STATUS_APPEARANCES[statusLevel]} />
       </Button>
     </Tooltip>
   );
@@ -970,7 +968,7 @@ function SummaryProvisionDurationValue({
   const intl = useIntl();
 
   if (!metric) {
-    return null;
+    return <SummaryUnavailableValue />;
   }
 
   const durationValue = metric.provisionDuration?.[valueKey];
@@ -979,7 +977,7 @@ function SummaryProvisionDurationValue({
     durationValue === undefined ||
     !isDisplayableOperationalMetricValue(durationValue)
   ) {
-    return null;
+    return <SummaryUnavailableValue />;
   }
 
   return (
@@ -1055,12 +1053,11 @@ function SummaryUtilizationValue({
   );
 }
 
-const summaryUnavailableValue = "-";
-
+/** WEB-OPS-08: a summary row with a missing value shows "Unknown". */
 function SummaryUnavailableValue() {
   return (
     <span className="hypershell-dashboard-summary-unavailable">
-      {summaryUnavailableValue}
+      <FormattedMessage {...messages.unknown} />
     </span>
   );
 }
@@ -1106,16 +1103,6 @@ function SummaryGatewayStatusCount({
     count,
     status: statusLabel,
   });
-  const statusIcon =
-    variant === "danger" ? (
-      <Icon isInline status="danger">
-        <ExclamationCircleIcon aria-hidden />
-      </Icon>
-    ) : (
-      <Icon isInline status="warning">
-        <ExclamationTriangleIcon aria-hidden />
-      </Icon>
-    );
 
   return (
     <Flex
@@ -1132,7 +1119,7 @@ function SummaryGatewayStatusCount({
             isInline
             variant="plain"
           >
-            {statusIcon}
+            <StatusIcon appearance={variant} />
           </Button>
         </Tooltip>
       </FlexItem>
@@ -1254,6 +1241,54 @@ export function getInventoryExceptionCounts(
   }
 
   return { danger, warning };
+}
+
+/**
+ * PLAT-INV-06 and WEB-OPS-36.02: the shared danger and warning status icons of
+ * the inventory exceptions row. No visible text states their meaning, so each
+ * icon has a localized tooltip and button label with its severity and count.
+ */
+export function InventoryExceptionIndicators({
+  counts,
+}: Readonly<{ counts: InventoryExceptionCounts }>) {
+  const intl = useIntl();
+  const indicators = [
+    {
+      appearance: "danger",
+      count: counts.danger,
+      message: messages.platformInventoryExceptionsDanger,
+    },
+    {
+      appearance: "warning",
+      count: counts.warning,
+      message: messages.platformInventoryExceptionsWarning,
+    },
+  ] as const;
+
+  return (
+    <>
+      {indicators.map(({ appearance, count, message }) => {
+        if (count <= 0) {
+          return null;
+        }
+
+        const label = intl.formatMessage(message, { count });
+
+        return (
+          <Tooltip key={appearance} content={label} aria="labelledby">
+            <Button
+              aria-label={label}
+              className="hypershell-dashboard-summary-gateway-status__icon"
+              isInline
+              variant="plain"
+            >
+              <StatusIcon appearance={appearance} />
+            </Button>
+          </Tooltip>
+        );
+      })}
+    </>
+  );
 }
 
 function SummaryInventoryStatusCounts({
@@ -1455,7 +1490,7 @@ export function UsageSummaryCard({
             indicator:
               resourceSummary.attention > 0
                 ? {
-                    content: <ExclamationCircleIcon aria-hidden />,
+                    content: <StatusIcon appearance="danger" />,
                     tone: "negative",
                   }
                 : undefined,
@@ -1473,48 +1508,159 @@ export function UsageSummaryCard({
   );
 }
 
-export function AttentionRequiredCard({
-  metrics,
-}: Readonly<{ metrics: readonly OperationalMetric[] }>) {
-  const intl = useIntl();
+type AttentionRequiredCounts = Readonly<{
+  degradedGateways: number | undefined;
+  expiringSandboxes: number | undefined;
+  failedGateways: number | undefined;
+  idleOrOrphanedSandboxes: number | undefined;
+}>;
+
+interface AttentionRequiredUnavailable {
+  readonly kind: "unavailable";
+  readonly reason: DashboardMetricUnavailableReason;
+}
+
+interface AttentionRequiredAvailable {
+  readonly counts: AttentionRequiredCounts;
+  readonly kind: "counts";
+}
+
+type AttentionRequiredState =
+  AttentionRequiredAvailable | AttentionRequiredUnavailable;
+
+export type AttentionRequiredAppearance = Extract<
+  GatewayStatusAppearance,
+  "danger" | "success" | "unknown" | "warning"
+>;
+
+/**
+ * WEB-OPS-30: reads the attention counts without turning a missing metric or
+ * a missing count into zero. A missing metric makes the whole widget
+ * unavailable, with the WEB-OPS-08 reason of the gateway metric first.
+ */
+function getAttentionRequiredState(
+  metrics: readonly OperationalMetric[],
+  failedSources: readonly string[] | undefined,
+): AttentionRequiredState {
   const gateway = metrics.find(
     (metric) => metric.id === "provisioned-gateways",
   );
   const sandboxes = metrics.find(
     (metric) => metric.id === "provisioned-sandboxes",
   );
-  const counts = [
-    [messages.gatewayStatusFailedGateways, gateway?.status?.failed ?? 0],
-    [messages.gatewayStatusDegradedGateways, gateway?.status?.degraded ?? 0],
+
+  if (!gateway || !sandboxes) {
+    return {
+      kind: "unavailable",
+      reason: getMissingMetricReason(
+        gateway ? "provisioned-sandboxes" : "provisioned-gateways",
+        failedSources,
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    };
+  }
+
+  const { idleSandboxes, orphanedSandboxes } = sandboxes;
+
+  return {
+    counts: {
+      degradedGateways: gateway.status?.degraded,
+      expiringSandboxes: sandboxes.expiringSandboxes,
+      failedGateways: gateway.status?.failed,
+      idleOrOrphanedSandboxes:
+        idleSandboxes === undefined || orphanedSandboxes === undefined
+          ? undefined
+          : idleSandboxes + orphanedSandboxes,
+    },
+    kind: "counts",
+  };
+}
+
+/**
+ * WEB-OPS-30: the Attention required header icon, in the
+ * `patterns/status-summary.md` precedence. An unavailable body is unknown;
+ * then danger, warning, success when every count is present and zero, and
+ * unknown otherwise.
+ */
+export function getAttentionRequiredAppearance(
+  metrics: readonly OperationalMetric[],
+  failedSources?: readonly string[],
+): AttentionRequiredAppearance {
+  const state = getAttentionRequiredState(metrics, failedSources);
+  if (state.kind === "unavailable") {
+    return "unknown";
+  }
+
+  const { counts } = state;
+  if ((counts.failedGateways ?? 0) > 0) {
+    return "danger";
+  }
+
+  const warningCounts = [
+    counts.degradedGateways,
+    counts.expiringSandboxes,
+    counts.idleOrOrphanedSandboxes,
+  ];
+  if (warningCounts.some((count) => (count ?? 0) > 0)) {
+    return "warning";
+  }
+
+  return Object.values(counts).every((count) => count === 0)
+    ? "success"
+    : "unknown";
+}
+
+export function AttentionRequiredCard({
+  failedSources,
+  metrics,
+}: Readonly<{
+  failedSources?: readonly string[];
+  metrics: readonly OperationalMetric[];
+}>) {
+  const intl = useIntl();
+  const state = getAttentionRequiredState(metrics, failedSources);
+
+  if (state.kind === "unavailable") {
+    return (
+      <WidgetContent>
+        <DashboardMetricUnavailable reason={state.reason} />
+      </WidgetContent>
+    );
+  }
+
+  const rows = [
+    [messages.gatewayStatusFailedGateways, state.counts.failedGateways],
+    [messages.gatewayStatusDegradedGateways, state.counts.degradedGateways],
     [
       messages.sandboxAttentionExpiringSandboxes,
-      sandboxes?.expiringSandboxes ?? 0,
+      state.counts.expiringSandboxes,
     ],
     [
       messages.sandboxAttentionIdleOrOrphaned,
-      (sandboxes?.idleSandboxes ?? 0) + (sandboxes?.orphanedSandboxes ?? 0),
+      state.counts.idleOrOrphanedSandboxes,
     ],
   ] as const;
-  const hasAttention = counts.some(([, count]) => count > 0);
+  // A count shows when it is above zero or unknown (WEB-OPS-30).
+  const visibleRows = rows.filter(([, count]) => count !== 0);
 
   return (
     <WidgetContent>
-      {hasAttention ? (
+      {visibleRows.length > 0 ? (
         <DescriptionList
           isHorizontal
           className="hypershell-dashboard-attention-required"
           aria-label={intl.formatMessage(messages.attentionRequiredWidget)}
         >
-          {counts.map(([label, count]) =>
-            count > 0 ? (
-              <DescriptionListGroup key={label.id}>
-                <DescriptionListTerm>
-                  <FormattedMessage {...label} />
-                </DescriptionListTerm>
-                <DescriptionListDescription>{count}</DescriptionListDescription>
-              </DescriptionListGroup>
-            ) : null,
-          )}
+          {visibleRows.map(([label, count]) => (
+            <DescriptionListGroup key={label.id}>
+              <DescriptionListTerm>
+                <FormattedMessage {...label} />
+              </DescriptionListTerm>
+              <DescriptionListDescription>
+                {count ?? <SummaryUnavailableValue />}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+          ))}
         </DescriptionList>
       ) : (
         <Content>

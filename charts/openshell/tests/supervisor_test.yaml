@@ -7,6 +7,7 @@ templates:
   - templates/supervisor-networkpolicy.yaml
   - templates/supervisor-token-secret.yaml
   - templates/supervisor-pdb.yaml
+  - templates/supervisor-serviceaccount.yaml
   - templates/gateway-config.yaml
 release:
   name: openshell
@@ -43,12 +44,192 @@ tests:
           value: "[::]:5501"
         documentIndex: 0
       - equal:
-          path: spec.template.spec.containers[0].args[8]
+          path: spec.template.spec.containers[0].args[10]
           value: "[::]:5500"
         documentIndex: 0
       - notContains:
           path: spec.template.spec.containers[0].args
           content: --policy-dns-ipv6-egress
+        documentIndex: 0
+  - it: gives shared supervisors a separate metrics pod port when enabled
+    set:
+      supervisor.listenAddress: "::"
+      supervisor.metrics.enabled: true
+      supervisor.metrics.port: 9191
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_METRICS_PORT
+            value: "9191"
+        template: templates/supervisor.yaml
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: metrics
+            containerPort: 9191
+            protocol: TCP
+        template: templates/supervisor.yaml
+      - notContains:
+          path: spec.ports
+          any: true
+          content:
+            name: metrics
+        template: templates/supervisor-service.yaml
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^metrics_port\s*='
+        template: templates/gateway-config.yaml
+  - it: uses port 9090 for gateway and shared supervisor metrics by default
+    set:
+      supervisor.metrics.enabled: true
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_METRICS_PORT
+            value: "9090"
+        template: templates/supervisor.yaml
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: metrics
+            containerPort: 9090
+            protocol: TCP
+        template: templates/supervisor.yaml
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^metrics_bind_address\s*=\s*"0\.0\.0\.0:9090"$'
+        template: templates/gateway-config.yaml
+  - it: rejects a metrics port that conflicts with the shared runtime listener
+    template: templates/supervisor.yaml
+    set:
+      supervisor.metrics.enabled: true
+      supervisor.metrics.port: 5500
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor metrics port must differ from runtime, health, and enabled app listener ports
+  - it: defaults the metrics port when reused release values lack the key
+    template: templates/supervisor.yaml
+    set:
+      supervisor.metrics.enabled: true
+      supervisor.metrics.port: null
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: metrics
+            containerPort: 9090
+            protocol: TCP
+  - it: rejects an explicitly invalid metrics port
+    template: templates/supervisor.yaml
+    set:
+      supervisor.metrics.enabled: true
+      supervisor.metrics.port: 0
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.metrics.port must be an integer between 1024 and 65535
+  - it: rejects an extra environment override of the metrics port
+    template: templates/supervisor.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+      supervisor:
+        metrics:
+          enabled: true
+        extraEnv:
+          - name: OPENSHELL_METRICS_PORT
+            value: "9191"
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.extraEnv reserves OPENSHELL_METRICS_PORT. Configure scraping with supervisor.metrics.enabled and supervisor.metrics.port.
+  - it: rejects an extra environment bind address that would enable scraping
+    template: templates/supervisor.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+      supervisor:
+        extraEnv:
+          - name: OPENSHELL_METRICS_BIND_ADDRESS
+            value: "0.0.0.0:9191"
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.extraEnv reserves OPENSHELL_METRICS_BIND_ADDRESS. Configure scraping with supervisor.metrics.enabled and supervisor.metrics.port.
+  - it: renders direct OTLP settings with Prometheus disabled
+    template: templates/supervisor.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+      supervisor:
+        extraEnv:
+          - name: OPENSHELL_OTLP_METRICS_ENDPOINT
+            valueFrom:
+              secretKeyRef:
+                name: supervisor-otel
+                key: endpoint
+          - name: OPENSHELL_OTLP_METRICS_PROTOCOL
+            value: http/protobuf
+          - name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+            value: shared-supervisor-1
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_ENDPOINT
+            valueFrom:
+              secretKeyRef:
+                name: supervisor-otel
+                key: endpoint
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_PROTOCOL
+            value: http/protobuf
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+            value: shared-supervisor-1
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.uid
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: OPENSHELL_METRICS_PORT
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].ports
+          any: true
+          content:
+            name: metrics
         documentIndex: 0
   - it: passes the driver policy DNS IPv6 settings to the supervisor pool
     template: templates/supervisor.yaml
@@ -60,22 +241,22 @@ tests:
           nat64_prefixes: ["2001:db8:64::/96"]
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].args[11]
+          path: spec.template.spec.containers[0].args[13]
           value: --policy-dns-ipv6-egress
         documentIndex: 0
       - equal:
-          path: spec.template.spec.containers[0].args[12]
+          path: spec.template.spec.containers[0].args[14]
           value: enabled
         documentIndex: 0
       - equal:
-          path: spec.template.spec.containers[0].args[13]
+          path: spec.template.spec.containers[0].args[15]
           value: --nat64-prefix
         documentIndex: 0
       - equal:
-          path: spec.template.spec.containers[0].args[14]
+          path: spec.template.spec.containers[0].args[16]
           value: 2001:db8:64::/96
         documentIndex: 0
-  - it: deploys the supervisor pool without Kubernetes identity in the gateway namespace
+  - it: deploys the supervisor pool with a Pod identity and no Kubernetes API access in the gateway namespace
     template: templates/supervisor.yaml
     set:
       gatewayConfig:
@@ -89,6 +270,9 @@ tests:
       - hasDocuments:
           count: 1
         template: templates/supervisor-service.yaml
+      - notExists:
+          path: spec.internalTrafficPolicy
+        template: templates/supervisor-service.yaml
       - hasDocuments:
           count: 1
         template: templates/supervisor-networkpolicy.yaml
@@ -98,6 +282,9 @@ tests:
       - hasDocuments:
           count: 1
         template: templates/supervisor-pdb.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/supervisor-serviceaccount.yaml
       - equal:
           path: kind
           value: Deployment
@@ -105,6 +292,28 @@ tests:
       - equal:
           path: metadata.namespace
           value: gateway
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: openshell-supervisor
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: identity
+            mountPath: /var/run/secrets/openshell-supervisor
+            readOnly: true
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: identity
+            projected:
+              sources:
+                - serviceAccountToken:
+                    audience: openshell-supervisor
+                    expirationSeconds: 600
+                    path: token
         documentIndex: 0
       - equal:
           path: spec.replicas
@@ -128,6 +337,8 @@ tests:
             - 0.0.0.0:5501
             - --token-file
             - /etc/openshell/supervisor-token/token
+            - --identity-token-file
+            - /var/run/secrets/openshell-supervisor/token
             - --runtime-listen
             - 0.0.0.0:5500
             - --session-root
@@ -350,7 +561,7 @@ tests:
           pattern: 'supervisor_topology = "gateway"'
       - matchRegex:
           path: data["gateway.toml"]
-          pattern: 'shared_supervisor = \{ runtime_port = 5500, service_name = "openshell-supervisor", service_namespace = "gateway", token_secret_name = "openshell-supervisor-token" \}'
+          pattern: 'shared_supervisor = \{ require_identity_token = false, runtime_port = 5500, service_account_name = "openshell-supervisor", service_name = "openshell-supervisor", service_namespace = "gateway", token_secret_name = "openshell-supervisor-token" \}'
   - it: runs one replica as a high-availability pool by default
     template: templates/supervisor.yaml
     set:
@@ -408,6 +619,14 @@ tests:
             valueFrom:
               fieldRef:
                 fieldPath: metadata.name
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.uid
         documentIndex: 0
       - contains:
           path: spec.template.spec.containers[0].env
@@ -617,7 +836,7 @@ tests:
         template: templates/supervisor.yaml
       - matchRegex:
           path: data["gateway.toml"]
-          pattern: 'shared_supervisor = \{ runtime_port = 5500, service_name = "openshell-supervisor", service_namespace = "gateway", token_secret_name = "openshell-supervisor-token" \}'
+          pattern: 'shared_supervisor = \{ require_identity_token = false, runtime_port = 5500, service_account_name = "openshell-supervisor", service_name = "openshell-supervisor", service_namespace = "gateway", token_secret_name = "openshell-supervisor-token" \}'
         template: templates/gateway-config.yaml
       - notMatchRegex:
           path: data["gateway.toml"]
@@ -653,7 +872,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["gateway.toml"]
-          pattern: 'shared_supervisor = \{ runtime_port = 5500, service_name = "openshell-supervisor", service_namespace = "gateway", token_secret_name = "openshell-supervisor-token" \}'
+          pattern: 'shared_supervisor = \{ require_identity_token = false, runtime_port = 5500, service_account_name = "openshell-supervisor", service_name = "openshell-supervisor", service_namespace = "gateway", token_secret_name = "openshell-supervisor-token" \}'
       - matchRegex:
           path: data["gateway.toml"]
           pattern: '\[openshell\.gateway\.supervisor_pool\]\nmax_instances_per_member = 128\nmax_members_per_gateway = 32\nrecovery_timeout_secs = 60\n'
@@ -693,7 +912,7 @@ tests:
           pattern: '\[openshell\.gateway\.supervisor_pool\]\n(max_[a-z_]+ = [0-9]+\n)*recovery_timeout_secs = 45\n'
       - matchRegex:
           path: data["gateway.toml"]
-          pattern: 'shared_supervisor = \{ runtime_port = 5500, service_name = "openshell-supervisor", service_namespace = "gateway", token_secret_name = "openshell-supervisor-token" \}'
+          pattern: 'shared_supervisor = \{ require_identity_token = false, runtime_port = 5500, service_account_name = "openshell-supervisor", service_name = "openshell-supervisor", service_namespace = "gateway", token_secret_name = "openshell-supervisor-token" \}'
   - it: renders no supervisor pool without the gateway topology
     template: templates/gateway-config.yaml
     set:
@@ -769,6 +988,43 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].resources.limits.memory
           value: 512Mi
+        template: templates/supervisor.yaml
+        documentIndex: 0
+  - it: defaults node supervisors to a cap of 300
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '\[openshell\.gateway\.supervisor_pool\]\nmax_instances_per_member = 300\n'
+        template: templates/gateway-config.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_SUPERVISOR_POOL_MAX_INSTANCES
+            value: "300"
+        template: templates/supervisor.yaml
+        documentIndex: 0
+  - it: keeps an explicit per-member cap in the node topology
+    set:
+      supervisor:
+        pool:
+          maxInstancesPerMember: 1000
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '\[openshell\.gateway\.supervisor_pool\]\nmax_instances_per_member = 1000\n'
+        template: templates/gateway-config.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_SUPERVISOR_POOL_MAX_INSTANCES
+            value: "1000"
         template: templates/supervisor.yaml
         documentIndex: 0
   - it: accepts a per-member cap of one sandbox
@@ -994,7 +1250,7 @@ tests:
           supervisor_topology: invalid
     asserts:
       - failedTemplate:
-          errorMessage: supervisor_topology must be gateway or workspace; omit it to disable the shared supervisor
+          errorMessage: supervisor_topology must be gateway, node, or workspace; omit it to disable the shared supervisor
   - it: rejects enabled topology for another compute driver
     template: templates/supervisor.yaml
     set:
@@ -1006,3 +1262,173 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: supervisor_topology requires the kubernetes compute driver
+  - it: runs one supervisor per node bound to its node in the node topology
+    template: templates/supervisor.yaml
+    set:
+      supervisor:
+        # The node topology ignores replicas, which exceed the member limit.
+        replicas: 3
+        pool:
+          maxMembersPerGateway: 2
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - equal:
+          path: kind
+          value: DaemonSet
+      - notExists:
+          path: spec.replicas
+      - notExists:
+          path: spec.strategy
+      - equal:
+          path: spec.updateStrategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 0
+              maxUnavailable: 1
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: openshell-supervisor
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - notExists:
+          path: spec.template.spec.nodeSelector
+      - notExists:
+          path: spec.template.spec.tolerations
+      - notExists:
+          path: spec.template.spec.priorityClassName
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_SUPERVISOR_POOL_MEMBER_ID
+            valueFrom:
+              fieldRef:
+                fieldPath: spec.nodeName
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --node-supervisor
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: /var/run/secrets/openshell-supervisor/token
+  - it: replaces the configured share of node supervisors at once
+    template: templates/supervisor.yaml
+    set:
+      supervisor:
+        updateStrategy:
+          maxUnavailable: 10%
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - equal:
+          path: spec.updateStrategy.rollingUpdate
+          value:
+            maxSurge: 0
+            maxUnavailable: 10%
+  - it: replaces one node supervisor at once when values predate the update strategy
+    template: templates/supervisor.yaml
+    set:
+      supervisor:
+        updateStrategy: null
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - equal:
+          path: spec.updateStrategy.rollingUpdate
+          value:
+            maxSurge: 0
+            maxUnavailable: 1
+  - it: sets the node supervisor priority class
+    template: templates/supervisor.yaml
+    set:
+      supervisor:
+        priorityClassName: system-node-critical
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - equal:
+          path: kind
+          value: DaemonSet
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: system-node-critical
+  - it: places node supervisors on tainted and selected nodes
+    template: templates/supervisor.yaml
+    set:
+      supervisor:
+        nodeSelector:
+          openshell.ai/sandbox-pool: gpu
+        tolerations:
+          - key: nvidia.com/gpu
+            operator: Exists
+            effect: NoSchedule
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - equal:
+          path: kind
+          value: DaemonSet
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            openshell.ai/sandbox-pool: gpu
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - key: nvidia.com/gpu
+              operator: Exists
+              effect: NoSchedule
+  - it: keeps node-topology runtimes on their node and renders no disruption budget
+    template: templates/supervisor-service.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - equal:
+          path: spec.internalTrafficPolicy
+          value: Local
+        template: templates/supervisor-service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/supervisor-pdb.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/supervisor-serviceaccount.yaml
+      - equal:
+          path: automountServiceAccountToken
+          value: false
+        template: templates/supervisor-serviceaccount.yaml
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: 'supervisor_topology = "node"'
+        template: templates/gateway-config.yaml
+  - it: rejects autoscaling in the node topology
+    template: templates/supervisor.yaml
+    set:
+      supervisor:
+        autoscaling:
+          enabled: true
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.autoscaling.enabled requires supervisor_topology = gateway
+  - it: names the node topology in its refusals
+    template: templates/supervisor.yaml
+    set:
+      upstreamProxy:
+        url: http://proxy.example:3128
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor_topology=node does not support upstream proxy settings

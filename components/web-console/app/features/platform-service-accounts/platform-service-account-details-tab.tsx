@@ -1,6 +1,8 @@
 import {
   CommandBlock,
   externalLinkUrls,
+  formatDateTime,
+  parseDateValue,
   shellArgument,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
@@ -21,23 +23,28 @@ import {
 import { useState } from "react";
 import { useIntl, type IntlShape } from "react-intl";
 
-import type { PlatformServiceAccountDetail } from "../../application/platform-service-accounts/platform-service-account-types";
+import {
+  isRepositoryManagedPlatformServiceAccount,
+  type PlatformServiceAccountDetail,
+} from "../../application/platform-service-accounts/platform-service-account-types";
 import { platformServiceAccountDetailMessages as messages } from "./platform-service-account-detail-messages";
+import { PlatformServiceAccountFederatedCredentials } from "./platform-service-account-federated-credentials";
 import { PlatformServiceAccountStatus } from "./platform-service-account-status";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 
 const apiUrlMarker = "HYPERSHELL_API_URL";
 const defaultApiUrl = externalLinkUrls.hyperShellApiUrlPlaceholder;
 
-/** A localized date and time, or undefined for a missing or invalid value. */
+/**
+ * A localized date and time with the time zone (WEB-I18N-01), or undefined for
+ * a missing or invalid value so that the caller can choose its fallback.
+ */
 export function formatAccountDateTime(
   intl: IntlShape,
   value: string | undefined,
 ): string | undefined {
-  if (value === undefined || Number.isNaN(Date.parse(value))) {
-    return undefined;
-  }
-  return intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
+  const date = parseDateValue(value);
+  return date === undefined ? undefined : formatDateTime(intl, date);
 }
 
 /** The client secret file read by the hsctl login command (WEB-PSA-11). */
@@ -116,7 +123,10 @@ function LoginCommand({ clientId }: { clientId: string }) {
   );
 }
 
-/** The Details tab: About and Connection (WEB-PSA-17). */
+/**
+ * The Details tab: About and Connection (WEB-PSA-17). A repository-managed
+ * account shows Federated credentials in place of Connection (WEB-PSA-25).
+ */
 export function PlatformServiceAccountDetailsTab({
   account,
 }: {
@@ -124,16 +134,18 @@ export function PlatformServiceAccountDetailsTab({
 }) {
   const intl = useIntl();
   const provisioning = account.status === "provisioning";
+  const repositoryManaged = isRepositoryManagedPlatformServiceAccount(account);
   const unknown = intl.formatMessage(sharedMessages.unknownValue);
   const notSet = intl.formatMessage(sharedMessages.notSet);
   const availableLater = intl.formatMessage(messages.availableWhenProvisioned);
   const { connection } = account;
   const clientId = connection.clientId ?? account.clientId;
   const lifetime = connection.accessTokenLifetimeSeconds;
-  const createdAt = formatAccountDateTime(intl, account.createdAt) ?? unknown;
-  const secretGeneratedAt =
-    formatAccountDateTime(intl, account.secretGeneratedAt) ??
-    (provisioning ? availableLater : unknown);
+  const createdAt = formatDateTime(intl, account.createdAt);
+  const secretGeneratedAt = repositoryManaged
+    ? intl.formatMessage(messages.noClientSecret)
+    : (formatAccountDateTime(intl, account.secretGeneratedAt) ??
+      (provisioning ? availableLater : unknown));
 
   const copyable = (
     value: string | undefined,
@@ -211,96 +223,102 @@ export function PlatformServiceAccountDetailsTab({
           </CardBody>
         </Card>
       </StackItem>
-      <StackItem>
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Title headingLevel="h2" size="xl">
-                {intl.formatMessage(messages.connectionTitle)}
-              </Title>
-            </CardTitle>
-            <Content component="p">
-              {intl.formatMessage(messages.connectionIntro)}
-            </Content>
-          </CardHeader>
-          <CardBody>
-            <Stack hasGutter>
-              <StackItem>
-                <DescriptionList isHorizontal>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>
-                      {intl.formatMessage(messages.clientId)}
-                    </DescriptionListTerm>
-                    <DescriptionListDescription>
-                      {provisioning
-                        ? availableLater
-                        : copyable(
-                            clientId,
-                            intl.formatMessage(messages.clientId),
-                            intl.formatMessage(messages.copyClientId),
-                          )}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>
-                      {intl.formatMessage(messages.tokenEndpoint)}
-                    </DescriptionListTerm>
-                    <DescriptionListDescription>
-                      {copyable(
-                        connection.tokenEndpoint,
-                        intl.formatMessage(messages.tokenEndpoint),
-                        intl.formatMessage(messages.copyTokenEndpoint),
-                      )}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>
-                      {intl.formatMessage(messages.issuer)}
-                    </DescriptionListTerm>
-                    <DescriptionListDescription>
-                      {copyable(
-                        connection.issuer,
-                        intl.formatMessage(messages.issuer),
-                        intl.formatMessage(messages.copyIssuer),
-                      )}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>
-                      {intl.formatMessage(messages.managementScope)}
-                    </DescriptionListTerm>
-                    <DescriptionListDescription>
-                      {connection.managementScope ?? unknown}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>
-                      {intl.formatMessage(messages.tokenLifetime)}
-                    </DescriptionListTerm>
-                    <DescriptionListDescription>
-                      {lifetime === undefined
-                        ? unknown
-                        : intl.formatMessage(messages.tokenLifetimeValue, {
-                            minutes: lifetime / 60,
-                            seconds: intl.formatNumber(lifetime, {
-                              style: "unit",
-                              unit: "second",
-                              unitDisplay: "long",
-                            }),
-                          })}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                </DescriptionList>
-              </StackItem>
-              {!provisioning && clientId ? (
+      {repositoryManaged ? (
+        <StackItem>
+          <PlatformServiceAccountFederatedCredentials account={account} />
+        </StackItem>
+      ) : (
+        <StackItem>
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <Title headingLevel="h2" size="xl">
+                  {intl.formatMessage(messages.connectionTitle)}
+                </Title>
+              </CardTitle>
+              <Content component="p">
+                {intl.formatMessage(messages.connectionIntro)}
+              </Content>
+            </CardHeader>
+            <CardBody>
+              <Stack hasGutter>
                 <StackItem>
-                  <LoginCommand clientId={clientId} />
+                  <DescriptionList isHorizontal>
+                    <DescriptionListGroup>
+                      <DescriptionListTerm>
+                        {intl.formatMessage(messages.clientId)}
+                      </DescriptionListTerm>
+                      <DescriptionListDescription>
+                        {provisioning
+                          ? availableLater
+                          : copyable(
+                              clientId,
+                              intl.formatMessage(messages.clientId),
+                              intl.formatMessage(messages.copyClientId),
+                            )}
+                      </DescriptionListDescription>
+                    </DescriptionListGroup>
+                    <DescriptionListGroup>
+                      <DescriptionListTerm>
+                        {intl.formatMessage(messages.tokenEndpoint)}
+                      </DescriptionListTerm>
+                      <DescriptionListDescription>
+                        {copyable(
+                          connection.tokenEndpoint,
+                          intl.formatMessage(messages.tokenEndpoint),
+                          intl.formatMessage(messages.copyTokenEndpoint),
+                        )}
+                      </DescriptionListDescription>
+                    </DescriptionListGroup>
+                    <DescriptionListGroup>
+                      <DescriptionListTerm>
+                        {intl.formatMessage(messages.issuer)}
+                      </DescriptionListTerm>
+                      <DescriptionListDescription>
+                        {copyable(
+                          connection.issuer,
+                          intl.formatMessage(messages.issuer),
+                          intl.formatMessage(messages.copyIssuer),
+                        )}
+                      </DescriptionListDescription>
+                    </DescriptionListGroup>
+                    <DescriptionListGroup>
+                      <DescriptionListTerm>
+                        {intl.formatMessage(messages.managementScope)}
+                      </DescriptionListTerm>
+                      <DescriptionListDescription>
+                        {connection.managementScope ?? unknown}
+                      </DescriptionListDescription>
+                    </DescriptionListGroup>
+                    <DescriptionListGroup>
+                      <DescriptionListTerm>
+                        {intl.formatMessage(messages.tokenLifetime)}
+                      </DescriptionListTerm>
+                      <DescriptionListDescription>
+                        {lifetime === undefined
+                          ? unknown
+                          : intl.formatMessage(messages.tokenLifetimeValue, {
+                              minutes: lifetime / 60,
+                              seconds: intl.formatNumber(lifetime, {
+                                style: "unit",
+                                unit: "second",
+                                unitDisplay: "long",
+                              }),
+                            })}
+                      </DescriptionListDescription>
+                    </DescriptionListGroup>
+                  </DescriptionList>
                 </StackItem>
-              ) : null}
-            </Stack>
-          </CardBody>
-        </Card>
-      </StackItem>
+                {!provisioning && clientId ? (
+                  <StackItem>
+                    <LoginCommand clientId={clientId} />
+                  </StackItem>
+                ) : null}
+              </Stack>
+            </CardBody>
+          </Card>
+        </StackItem>
+      )}
     </Stack>
   );
 }

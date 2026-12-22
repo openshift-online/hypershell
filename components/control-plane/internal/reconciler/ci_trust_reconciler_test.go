@@ -106,12 +106,17 @@ func newCITrustTestReconciler(kc ciFederationKeycloak, provider *pb.CIProvider, 
 		gatewaySvc:         gw,
 		federationClientID: defaultCIFederationClientID,
 		clusterID:          testClusterID,
+		brokerURL:          testBrokerURL,
 	}
 }
+
+// testBrokerURL is the CI token broker URL the test reconciler publishes.
+const testBrokerURL = "https://api.example.com/api/hypershell/v1/ci/token"
 
 func githubProvider() *pb.CIProvider {
 	return &pb.CIProvider{
 		Metadata:       &pb.ObjectReference{Id: "prov-1"},
+		Name:           "github-actions",
 		Forge:          "github",
 		Issuer:         "https://token.actions.githubusercontent.com",
 		Audience:       "openshell-fleet",
@@ -174,8 +179,8 @@ func TestCITrustUpsert_RealizesFederationAndWritesStatus(t *testing.T) {
 	if got := trustSvc.updated.GetStatusWorkspace(); got != "gh-acme" {
 		t.Errorf("status.workspace = %q, want gh-acme", got)
 	}
-	if got := trustSvc.updated.GetStatusExchangeEndpoint(); got != "https://keycloak.example.com/realms/hypershell/protocol/openid-connect/token" {
-		t.Errorf("status.exchange_endpoint = %q", got)
+	if got := trustSvc.updated.GetStatusExchangeEndpoint(); got != testBrokerURL {
+		t.Errorf("status.exchange_endpoint = %q, want the CI token broker URL %q", got, testBrokerURL)
 	}
 	if trustSvc.updated.GetStatusWorkflowHint() == "" {
 		t.Error("status.workflow_hint should be set")

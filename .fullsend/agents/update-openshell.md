@@ -290,7 +290,7 @@ grep -rn  "<OLD_VERSION>" . | grep -v '\.git/'      # must return only intention
 | `specs/platform/openshell-gateway-database.spec.md` | none since the 2026-09-16 rewrite (no gateway image refs remain) | Keep in the discovery grep; historically **was pinned to a git SHA, not a semver tag** |
 | `scripts/kind/lib.sh`, `scripts/kind/up.sh` | Defaults sourced from `OPENSHELL_VERSION` | Kind preload must use the same workload image as e2e |
 | `tests/e2e/{suite.go,phases.go,access_phases.go,smoke.sh}` | Shared workload pin passed explicitly with `sandbox create --from` | No independent image literal; Go suite reads the file, smoke sources it through `lib.sh` |
-| `skills/deploy/ibm-cluster/SKILL.md` | mirror + `openshell gateway add` commands + `v1beta1` API-version note | ROKS mirror docs |
+| `skills/deploy/ibm-cluster/SKILL.md` | mirror + `openshell gateway add` commands + `v1beta1` API-version note | ROKS mirror docs. When the run cannot reach Quay, drop the old digests, keep tag-only references, and say so in the comment above the commands |
 | `skills/deploy/gcp-cluster/SKILL.md` | gateway image in the example REST calls | Pin, not a fixture |
 | `skills/deploy/deploy-cluster/SKILL.md` | gateway and supervisor image examples | Pin |
 | `specs/platform/openshell-image-auto-update.spec.md` | example gateway tag | Pin citation |
@@ -339,6 +339,22 @@ facts rather than the active pin:
   becomes `<tag without v>+hs`, and they kept `v0.1.10-rhaiv.0` while `main`
   pinned v0.1.8. The bare-digits grep flags them. (Noted on the
   v0.1.11-rhaiv.0 bump.)
+- the `odh-openshell-cli:v0.0.116-rhaiv.6` strings in
+  `scripts/install-openshell_test.sh`, and the `odh-openshell-gateway:v0.1.5`
+  image-rendering examples in `components/control-plane/internal/helm/values_test.go`
+  and the tag/digest scenarios of
+  `specs/platform/openshell-gateway-helm-adoption.spec.md`. They test how a
+  reference is parsed or rendered, not the deployed pin. The ROKS-naming grep
+  flags them. (Noted on the v0.1.12-rhaiv.3 bump.)
+- the chart versions around the reader-form threshold
+  `0.1.13-rhaiv.1` (`discoveryCertificateChartVersion` in
+  `components/control-plane/internal/helm/service_exposure.go`, the cases in
+  `service_exposure_test.go`, `internal/servicerouting/exposure_form_test.go`,
+  and the OSG-SVXT-07 scenarios in
+  `specs/platform/sandbox-service-exposure.transitional.spec.md`). They name
+  the first release with `discovery_enabled` and the older release that still
+  needs the grant file, not the pin. Remove them with OSG-SVXT-07, not on a
+  bump. (Noted on the v0.1.13-rhaiv.1 bump.)
 
 If unsure whether an occurrence is a pin or a fixture, treat it as a pin and note
 the ambiguity in the [Learnings log](#learnings-log).
@@ -543,6 +559,15 @@ patch is present, not that it renders correctly; run
    git diff <CURRENT_TAG> <TARGET_TAG> -- proto/ | grep -E '^-[^-]' | grep -v '^-\s*//'
    ```
 
+   NVIDIA release notes overstate what a midstream bump brings. The midstream
+   merges upstream `main` continuously, so a feature in NVIDIA's `vX.Y.Z` notes
+   can already be in an older `rhaiv` tag. Before calling a release-note item
+   new, check that its upstream PR is not in the current tag:
+
+   ```bash
+   git log --oneline <CURRENT_TAG> | grep '(#<upstream PR>)'   # a hit: not new
+   ```
+
    Classify each change against the [Contract surfaces](#contract-surfaces-to-triage).
    Produce a short **impact report**: `mechanical` (tag bump is enough) vs
    `needs-decision` (upstream changed a contract HyperShell renders, or shipped a
@@ -735,6 +760,15 @@ patch is present, not that it renders correctly; run
    a maintainer call. If this run was triggered by a pending `needs-decision` issue
    (Step 0), close it now with a link to the PR.
 
+9. **Live-test the upgrade.** CI creates every gateway fresh on the new
+   version, so it cannot show that existing gateways survive the bump. Run
+   [`test-openshell-upgrade`](../test-openshell-upgrade/SKILL.md) on the PR's
+   own environment and judge its report. Give it the behaviours triage flagged
+   (its step 5), in particular release notes that limit rollback or require
+   gateways and supervisors to move together. Its CI job tests from
+   `origin/main`, so when a previous bump PR is still open, merge that one
+   first or the test starts from the older pin.
+
 ## Contract surfaces to triage
 
 A release is only a mechanical tag bump if it touches **none** of these. If it
@@ -802,6 +836,94 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.13-rhaiv.1 (2026-12-18, v0.1.12-rhaiv.3 -> v0.1.13-rhaiv.1, Fullsend
+  code phase of #1576 on spec PR #1578):** Code change. Two upstream changes
+  break HyperShell configuration that a pin sweep alone leaves in place.
+  - **Range.** 93 commits. `routes.rs` and `openshell.proto` are unchanged.
+    `compute_driver.proto` changes are internal to the gateway.
+  - **Removed key in a strict table.** Upstream #6509 removes
+    `[openshell.gateway.auth] discovery_grants_file`, and that table uses
+    `deny_unknown_fields`, so a gateway that still gets the key does not start.
+    The reader now uses `[openshell.gateway.mtls_auth] discovery_enabled`.
+    Release rhaiv.3 rejects that key in turn, so the controller picks the form
+    from the deployed chart version (OSG-SVXT-07): gateways on an older chart
+    keep the grant file until a full pass moves them. Lesson: for every TOML
+    key the controller renders, diff the upstream config struct and check
+    for `deny_unknown_fields`; a removed key there is a crash, not a no-op.
+  - **Reader certificate.** With no fingerprint grant, revocation deletes the
+    reader key and certificate, and the reader certificate lives 24 hours
+    (renewed 8 hours before expiry) instead of the cert-manager default of
+    90 days (OSG-SVCX-06). A grant file gateway accepts a renewed reader only
+    after the kubelet refreshes its grant mount, so discovery retries with the
+    last accepted certificate when the gateway rejects the renewed one
+    (`internal/apps/discovery_reader.go`).
+  - **Sandbox updates.** Upstream #6351 removes the opt-in. The control plane
+    no longer renders `enable_sandbox_updates` or reads
+    `GATEWAY_ENABLE_SANDBOX_UPDATES` (OSG-CORE-23). Deployed overlays that set
+    the variable are in the deployment repository.
+  - **Chart.** Patch `0001-service-http-port.patch` was refreshed for the new
+    `service.appProtocol` block. The gateway Deployment now uses
+    `maxSurge: 1`, `maxUnavailable: 0`, `minReadySeconds: 10` and
+    `terminationGracePeriodSeconds: 60`. The new `proxy.*` and supervisor node
+    topology values are off by default and unused.
+  - **Migration.** `012_index_sandbox_labels.sql` adds an index. A rhaiv.3
+    gateway on a database that ran it fails the `sqlx` missing-version check,
+    so a rollback needs a database restore.
+  - **Images.** Quay was reachable; the ROKS mirror digests were refreshed.
+  - **Routing across the upgrade.** Upstream #6681 registers the supervisor
+    endpoint at bootstrap, so sandboxes of managed gateways that run across
+    the upgrade lose exposed services until they restart (OSG-RTXT-01).
+  - **Coverage gap.** The live upgrade test skips the managed service exposure
+    checks until #1497 is done, so a green run does not prove OSG-SVCX-06,
+    OSG-SVXT-07 or OSG-RTXT-01.
+
+- **v0.1.12-rhaiv.3 (2026-12-17, v0.1.12-rhaiv.2 -> v0.1.12-rhaiv.3, Fullsend
+  code phase of #1508 on spec PR #1509):** Clean mechanical bump, no drift.
+  - **Range.** 2 commits (opendatahub-io/openshell#229 and its carry commit),
+    18 files, all under `tests/suites/odh/`. The re-vendored chart is byte for
+    byte the same, and the proto, migration, `routes.rs` and `crates/` diffs
+    are empty. A rollback to rhaiv.2 runs against the same database schema.
+  - **Images.** Quay was reachable. Gateway, supervisor, sandbox and CLI all
+    exist for the tag. The four `odh-openshell-*-on-tag` Konflux builds
+    passed; upstream `Cargo Deny` failed on the tag commit, which builds no
+    image.
+  - **ROKS digests.** `skopeo copy` rejects a source with both a tag and a
+    digest, so `ibm-cluster/SKILL.md` now names the source by digest only and
+    keeps the tag on the destination.
+  - **Console.** v0.1.6 is still the newest release on line 0.1, and its Quay
+    digest equals the pin.
+  - **Upgrade test.** CI now runs the upgrade test on its own after OpenShift
+    E2E when `OPENSHELL_TAG` changes (#1507). The code phase cannot reach a
+    cluster, so it reads the CI job result rather than running `run.sh`.
+
+- **v0.1.12-rhaiv.2 (2026-12-15, v0.1.11-rhaiv.1 -> v0.1.12-rhaiv.2, Fullsend
+  code phase of #1442 on spec PR #1443):** Mechanical bump, no control-plane
+  code change. 35 commits.
+  - **Superseded PR.** #1341 (v0.1.12-rhaiv.0) was still open. From rhaiv.0 to
+    rhaiv.2 the only changes are midstream CI, `ubi-minimal-pqc` base image
+    digests in the four Konflux Dockerfiles, OWNERS and the RHOAI installer
+    (`deploy/rhoai/`). The vendored chart is byte for byte the same as in
+    #1341, and the proto, migration and `routes.rs` diffs are empty. So the
+    #1341 triage and its live upgrade result (46 of 46) still describe the
+    gateway code. Reuse an open superseded PR's triage this way, but still
+    run the live test on the new PR.
+  - **Images.** The sandbox could not reach `quay.io`, but the GitHub check
+    runs on the tag commit show the four `Red Hat Konflux / odh-openshell-*-on-tag`
+    builds (gateway, supervisor, sandbox, CLI) passed:
+    `gh api repos/opendatahub-io/openshell/commits/<sha>/check-runs`. Their
+    output has no digest. The ROKS mirror commands in `ibm-cluster/SKILL.md`
+    are tag-only until a run with Quay access pins them.
+  - **Console.** v0.1.6 is still the newest release on line 0.1. Its digest
+    came from #1341, which read it from Quay. The v0.1.5 to v0.1.6 env
+    contract changed only the `AUTH_DISABLED` description.
+  - **Upgrade test.** OSG-ROUT-13.05 asks that a sandbox created after the
+    upgrade serves a service through the upgraded gateway. `run.sh after` now
+    exposes and fetches a service in `s-new` as well as in `s-web`.
+  - **Bot accounts cannot start the live test.** `/pr-extend` from a GitHub
+    App account is skipped (`comment.user.type != 'Bot'`). A person with write
+    access comments `/pr-extend`, then pushes to the PR with the
+    `pr-environment/upgrade-test` label.
 
 - **v0.1.11-rhaiv.1 (2026-12-08, v0.1.11-rhaiv.0 -> v0.1.11-rhaiv.1, interactive
   no-arg run):** Mechanical bump, no code change. 27 commits, same NVIDIA base.
@@ -1135,7 +1257,7 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
   branch-naming pattern that earlier runs never closed or even flagged:
   `#810` (`rhaiv.4`), `#822` (`rhaiv.0`), `#845` (`rhaiv.1`) - each superseded by
   the next day's run, none mentioning the others. This is the
-  create-and-ignore anti-pattern the repo's own CLAUDE.md warns against
+  create-and-ignore anti-pattern the repo's own AGENTS.md warns against
   ("Reconcile, don't create-or-skip"), just applied to PRs instead of resources.
   Fix: added a "check for an already-open PR" step right after the version
   exit-condition (see above) that greps open PRs for the

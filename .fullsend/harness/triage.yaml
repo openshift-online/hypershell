@@ -4,10 +4,9 @@ agent: agents/triage.md
 description: "Triage and label new issues"
 role: triage
 slug: fullsend-triage
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:578b69ae7313fcdec62fdd11946bd98e8637359d63c757f8e98e6ec6179cc1db
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:e6d56a29df82ff861682a38812f49f4c4352beb5d37bde6a6b2684476a28e748
 policy: policies/base.yaml
 providers:
-  - vertex-ai
   - github
   - package-registries
   - providers/hypershell-vertex.yaml
@@ -95,6 +94,19 @@ trigger: |
     && !event.state.labels.exists(l, l == "agent/workable")
     && !event.state.labels.exists(l, l == "agent/needs-input")
     && !event.state.labels.exists(l, l == "agent/duplicate")
+    && !event.state.labels.exists(l, l == "agent/reviewable-spec")
+    && !event.state.labels.exists(l, l == "agent/review-spec-approved")
+    && !event.state.labels.exists(l, l == "agent/review-spec-rejected")
+    && !event.state.labels.exists(l, l == "agent/code-conflicts")
+    && !event.state.labels.exists(l, l == "agent/reviewable-code")
+    && !event.state.labels.exists(l, l == "agent/review-code-approved")
+    && !event.state.labels.exists(l, l == "agent/review-code-rejected")
+    && !event.state.labels.exists(l, l == "agent/release-pending")
+    && !event.state.labels.exists(l, l == "agent/release-verified")
+    && !event.state.labels.exists(l, l == "agent/release-verification-failed")
+# Triage starts only on an item with no phase label (SDLC-HOOK transition
+# contract). State routing (SDLC-HOST-03) submits an agent/allowed event for every
+# routed item, so the trigger excludes every later phase label.
 # Credentials reach the sandbox only as OpenShell provider placeholders
 # (SDLC-HOST-09/10): these profiles back the providers above.
 openshell:

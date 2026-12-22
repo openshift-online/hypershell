@@ -1,7 +1,7 @@
 # Gateway Metrics Dashboard
 
 **Status:** Active
-**Applies to:** `components/api-server` Prometheus metrics endpoint, `components/web-console` BFF and SPA, `packages/gateway-management-ui` shared component library, `deploy/base` and `deploy/kind` Kubernetes manifests
+**Applies to:** `components/api-server` Prometheus metrics endpoint, `components/web-console` BFF (including its metrics sources and query aggregation) and SPA, `packages/gateway-management-ui` shared component library, `deploy/base` and `deploy/kind` Kubernetes manifests
 
 ## Purpose
 
@@ -126,7 +126,7 @@ The named port `metrics` on the `hypershell-api-server` Service SHALL map to por
 
 The web-console BFF SHALL expose `GET /api/metrics/gateways` as a same-origin proxy route that queries Prometheus and returns the `hypershell_gateways_total` phase counts as JSON. The browser SHALL never contact Prometheus directly.
 
-The BFF SHALL accept a `PROMETHEUS_URL` environment variable (validated as an HTTP or HTTPS origin, no credentials, no path) defaulting to `http://127.0.0.1:9090`. The BFF SHALL accept a `PROMETHEUS_QUERY_TIMEOUT_MS` environment variable (integer milliseconds, 100–120000) defaulting to `10000`. Every `/api/metrics/*` route SHALL query `GET {PROMETHEUS_URL}/api/v1/query` with the configured timeout.
+The BFF SHALL accept a `PROMETHEUS_URL` environment variable (validated as an HTTP or HTTPS origin, no credentials, no path) defaulting to `http://127.0.0.1:9090`. The BFF SHALL accept a `PROMETHEUS_QUERY_TIMEOUT_MS` environment variable (integer milliseconds, 100–120000) defaulting to `10000`. Every `/api/metrics/*` route SHALL query `GET {source}/api/v1/query` (and `query_range` where a trend is defined) with the configured timeout, where `{source}` is the metrics source assigned to each series by OBS-GMD-09. API-server series, including `hypershell_gateways_total`, are read from `PROMETHEUS_URL`.
 
 The response SHALL be `{ "counts": { "Running": N, "Provisioning": N, "Degraded": N, "Failed": N } }` where each value is an integer. Phases absent from the Prometheus response SHALL NOT be omitted from the JSON; the client is responsible for defaulting absent phases to zero.
 
@@ -201,7 +201,14 @@ Each card SHALL display the phase name (localized via `react-intl`) in the Patte
 
 The component SHALL use TanStack Query with `queryKey: ["gateways", "metrics"]` and SHALL refetch every `30_000` ms to stay aligned with the Prometheus scrape interval.
 
-While loading, the component SHALL render a PatternFly `Spinner` with a localized `aria-label`. When the query has errored or produced no data, the component SHALL render a PatternFly `EmptyState` with a localized error title and recovery guidance. When data is available, the component SHALL render all five phase cards, defaulting absent phases from the API response to `0`.
+While loading, the component SHALL render a PatternFly `Spinner` with a localized `aria-label`. When data is available, the component SHALL render all five phase cards, defaulting absent phases from the API response to `0`.
+
+When the query has errored or produced no data, the component SHALL follow `web-console/patterns/patterns/error-recovery.md` with a danger PatternFly `EmptyState`, as the gateway Policies tab does (`web-console/gateway-list-detail.spec.md`, WEB-GLIS-26):
+
+- The heading SHALL be the EmptyState `titleText`, not a heading inside the body: **Couldn't load metrics**.
+- The body SHALL be **The metrics couldn't be loaded. Try again.** User-facing copy SHALL NOT name Prometheus or another backing service.
+- A **Retry** action SHALL call the query's `refetch`. While the query is fetching, Retry SHALL be disabled and SHALL show progress.
+- When a retry succeeds, the phase cards SHALL replace the error state. When it fails, the error state SHALL stay.
 
 All user-visible strings SHALL be declared with `defineMessages` and rendered through `FormattedMessage` or `intl.formatMessage`. No literal string SHALL appear in JSX.
 
@@ -219,12 +226,14 @@ All user-visible strings SHALL be declared with `defineMessages` and rendered th
 - THEN a spinner with a localized `aria-label` SHALL be visible
 - AND no phase cards SHALL be rendered
 
-#### Scenario: OBS-GMD-06.03 -- Error state shows recovery guidance
+#### Scenario: OBS-GMD-06.03 -- Error state shows a titled danger empty state with retry
 
 - GIVEN `GET /api/metrics/gateways` returns HTTP `502`
 - WHEN `GatewayMetricsDashboard` renders after the error
-- THEN a localized error title and recovery guidance SHALL be shown
+- THEN a danger empty state SHALL be shown whose title is "Couldn't load metrics"
+- AND it SHALL offer an enabled **Retry** action
 - AND no phase cards SHALL be rendered
+- AND the visible text SHALL NOT mention Prometheus
 
 #### Scenario: OBS-GMD-06.04 -- Dashboard auto-refetches
 
@@ -233,13 +242,32 @@ All user-visible strings SHALL be declared with `defineMessages` and rendered th
 - THEN TanStack Query SHALL re-issue `GET /api/metrics/gateways`
 - AND the displayed counts SHALL update to reflect the new response
 
+#### Scenario: OBS-GMD-06.05 -- Retry in progress, then success
+
+- GIVEN `GatewayMetricsDashboard` shows the error state
+- WHEN the user activates **Retry**
+- THEN `GET /api/metrics/gateways` SHALL be requested again
+- AND **Retry** SHALL be disabled and show progress while the request is in flight
+- AND when the request succeeds, the five phase cards SHALL replace the error state
+
+#### Scenario: OBS-GMD-06.06 -- Failed retry keeps the error state
+
+- GIVEN `GatewayMetricsDashboard` shows the error state
+- WHEN the user activates **Retry** and `GET /api/metrics/gateways` returns HTTP `502` again
+- THEN the error state SHALL stay visible with an enabled **Retry** action
+
 ---
 
 ### Requirement: OBS-GMD-07 -- BFF Metrics Route Registration
 
 The BFF SHALL recognise `/dashboard` and `/metrics` as valid SPA shell routes (returning `index.html` for direct navigation and refresh) alongside `/`, `/gateways`, `/login`, `/gateways/new`, and `/gateways/:gatewayId`.
 
-When OIDC is enabled, browser navigations to `/metrics` SHALL require dashboard-operator authorization (WEB-OPS-04). Non-admin users SHALL be redirected to `/`. The SPA route module for `/metrics` SHALL wrap `GatewayMetricsDashboard` in the same `RequireDashboardAdmin` guard used by `/dashboard`.
+When OIDC is enabled, browser navigations to `/metrics` SHALL require dashboard-operator authorization (WEB-OPS-04). Non-admin users SHALL be redirected to `/`. The SPA route module for `/metrics` SHALL wrap `GatewayMetricsDashboard` in the shared route permission gate (`web-console/architecture.spec.md` WEB-AUTH-05) with the dashboard-operator access rule. The gate values are:
+
+- **Area:** gateway metrics.
+- **Signed-out explanation:** the same as the dashboard-operator dashboards (REL-DASH-04): the dashboard is available to platform administrators and dashboard viewers.
+- **No-role explanation:** the user doesn't have access to gateway metrics; they are available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role.
+- **Next action:** a link to the operational dashboard (`/dashboard`).
 
 The `route-contract.json` file SHALL declare `"dashboard": "dashboard"` and `"metrics": "metrics"` so the BFF and SPA share a single source of truth for each path.
 
@@ -266,9 +294,210 @@ When running locally under Kind, the web-console Deployment SHALL be patched wit
 
 This patch SHALL live in `deploy/kind/kustomization.yaml` alongside the existing web-console OIDC patch. It SHALL NOT appear in `deploy/base` because the Prometheus service address is environment-specific.
 
+Kind runs one cluster, so its Prometheus already holds every control-plane and gateway series. The Kind configuration SHALL leave `FLEET_PROMETHEUS_URL` (OBS-GMD-09) unset.
+
 #### Scenario: OBS-GMD-08.01 -- BFF resolves Prometheus in Kind
 
 - GIVEN the Kind cluster is running with `make kind-up`
 - WHEN the BFF handles `GET /api/metrics/gateways`
 - THEN it SHALL forward the query to `http://prometheus-operated.hypershell-system.svc.cluster.local:9090`
 - AND `GET /api/metrics/gateways` SHALL return live phase counts from Prometheus
+
+---
+
+### Requirement: OBS-GMD-09 -- BFF Fleet Metrics Source
+
+Each physical cluster runs its own Prometheus, which scrapes only the control
+planes and gateways on that cluster. A HyperShell instance can have managed
+clusters on several physical clusters. The API-server metrics come from the
+database and cover every gateway of the instance, but the control-plane and
+gateway-native series of an instance are spread across the Prometheus instances
+of its physical clusters. The BFF SHALL support an optional **fleet metrics
+source**: a Prometheus-compatible query endpoint that holds the control-plane and
+gateway-native series of every physical cluster, with an instance label on each
+series.
+
+The BFF SHALL accept these settings:
+
+| Setting | Required | Accepted values | Default and omission behavior |
+| --- | --- | --- | --- |
+| `FLEET_PROMETHEUS_URL` | No | HTTP or HTTPS origin, no credentials, no path (same validation as `PROMETHEUS_URL`) | When omitted, the BFF reads every series in the table below from `PROMETHEUS_URL`, scoped by `PROMETHEUS_NAMESPACE` when it is set |
+| `FLEET_PROMETHEUS_TOKEN_FILE` | No | Path of a file that holds a bearer token | When omitted, the BFF sends no `Authorization` header to the fleet source |
+| `FLEET_PROMETHEUS_CA_FILE` | No | Path of a file that holds a PEM CA bundle | When omitted, the BFF uses the default trust store |
+| `FLEET_PROMETHEUS_INSTANCE_LABEL` | No | Prometheus label name (`[a-zA-Z_][a-zA-Z0-9_]*`) | `hypershell_instance` |
+| `FLEET_PROMETHEUS_INSTANCE` | Yes, when `FLEET_PROMETHEUS_URL` is set | 1 to 63 characters, lowercase letters, digits, and `-`, starting and ending with a letter or digit (for example `hyp2`) | None. Setting `FLEET_PROMETHEUS_URL` without it is a configuration error |
+
+The token and CA files follow the same rules as `CLUSTER_PROMETHEUS_TOKEN_FILE`
+and `CLUSTER_PROMETHEUS_CA_FILE`: the BFF SHALL read them again for each request,
+SHALL require an `https` `FLEET_PROMETHEUS_URL` when either file is set (else a
+configuration error at startup), SHALL NOT follow redirects with the token, and
+SHALL NOT log file paths, token values, or credential errors with their values.
+`FLEET_PROMETHEUS_TOKEN_FILE`, `FLEET_PROMETHEUS_CA_FILE`,
+`FLEET_PROMETHEUS_INSTANCE`, or `FLEET_PROMETHEUS_INSTANCE_LABEL` set without
+`FLEET_PROMETHEUS_URL` SHALL be a configuration error that names the setting.
+
+When `FLEET_PROMETHEUS_URL` is set, the BFF SHALL read these series from the
+fleet source:
+
+| Route | Series read from the fleet source |
+| --- | --- |
+| `GET /api/metrics/gateway-sandboxes` and `GET /api/homepage/platform-overview` | `gateway_sandbox_orphaned`, `gateway_sandbox_expiring`, `gateway_sandbox_idle` |
+| `GET /api/metrics/certificate-health` | `gateway_certificate_*` |
+| `GET /api/metrics/oidc-client-sync` | `oidc_client_*` |
+| `GET /api/metrics/control-plane-reconciliation` | Every series of the route |
+| `GET /api/metrics/resource-readiness` | `gateway_sandbox_ready`, `gateway_sandbox_ready_source_available`, `gateway_sandbox_total` |
+| `GET /api/metrics/usage/gateways` | `openshell_server_grpc_requests_total`, `openshell_server_http_requests_total` |
+| `GET /api/metrics/usage/sandboxes` | `gateway_sandbox_total` |
+| `GET /api/metrics/usage/sandbox-lifetime` | `gateway_sandbox_lifetime_seconds_*` |
+| Cost routes (`web-console/cost-dashboard.spec.md`) | The gateway request series used to find unused gateways |
+
+This specification calls the source of the series in this table the **metrics
+source for control-plane and gateway series**: the fleet source when
+`FLEET_PROMETHEUS_URL` is set, and otherwise `PROMETHEUS_URL`.
+
+When the BFF reads these series from `PROMETHEUS_URL` and `PROMETHEUS_NAMESPACE`
+is set, it SHALL scope control-plane series with
+`k8s_namespace_name="<PROMETHEUS_NAMESPACE>"`, the OTLP resource label every
+control-plane series carries (`platform/control-plane-observability.spec.md`
+OBS-CPL-07, `platform/gateway-sandbox-attention-status.spec.md` OBS-SBXA-06).
+Gateway request series carry the gateway namespace, not the instance namespace,
+so they take only the caller scoping of the route, as before this requirement.
+
+API-server series (for example `hypershell_gateways_total` and
+`hypershell_gateways_active_sandboxes_total`) SHALL stay on `PROMETHEUS_URL`.
+Cluster capacity series SHALL stay on `CLUSTER_PROMETHEUS_URL`, and cost
+recording rules SHALL stay on `COST_PROMETHEUS_URL`.
+
+**Instance scope.** The BFF SHALL add the matcher
+`<FLEET_PROMETHEUS_INSTANCE_LABEL>="<FLEET_PROMETHEUS_INSTANCE>"` to every series
+selector of every fleet query, including each operand of `or` and of binary
+expressions, instant queries, and range queries. Request input from the browser
+SHALL NOT change or remove this matcher. The instance matcher replaces the
+`PROMETHEUS_NAMESPACE` scoping (`namespace` or `k8s_namespace_name`) for fleet
+queries. Caller scoping (for example the `namespace` or `gateway_namespace`
+matcher for a non-administrator's authorized gateways) SHALL still apply.
+
+**Aggregation.** Fleet queries are scoped to one instance. Control-plane gauges
+SHALL be deduplicated by their entity labels and then added across control planes
+(`platform/control-plane-observability.spec.md` OBS-CPL-13). Gateway request
+counters SHALL keep their existing `sum` and `count by (namespace)` forms over the
+gateway namespace label; gateway namespaces are unique within an instance.
+
+**Failure.** When `FLEET_PROMETHEUS_URL` is set and a fleet query fails, the
+affected value SHALL be unavailable under the existing failure rules of its route.
+The BFF SHALL NOT retry that query against `PROMETHEUS_URL`, because the result
+would silently cover only part of the instance. The same applies when the fleet
+source answers but holds no series for a query: the value SHALL follow the
+absent-series rule of its route (unavailable, not zero, where the route defines
+it so) and the BFF SHALL NOT query `PROMETHEUS_URL` for it.
+
+#### Scenario: OBS-GMD-09.01 -- Control-plane series of every physical cluster are counted
+
+- GIVEN `FLEET_PROMETHEUS_URL` is set and `FLEET_PROMETHEUS_INSTANCE=hyp2`
+- AND the fleet source holds `gateway_sandbox_idle` with `hypershell_instance="hyp2"` from three control planes with distinct `hypershell_cluster_id` values (for `hyp2`, `hyp2-spoke1`, and `hyp2-spoke2`), with values `3`, `0`, and `5`
+- AND it holds `gateway_sandbox_idle = 9` with `hypershell_instance="hyp0"`
+- WHEN the BFF handles `GET /api/metrics/gateway-sandboxes`
+- THEN `idle_sandboxes` SHALL be `8`
+
+#### Scenario: OBS-GMD-09.02 -- Without a fleet source the BFF reads PROMETHEUS_URL
+
+- GIVEN `FLEET_PROMETHEUS_URL` is not set
+- WHEN the BFF handles any route in the fleet-source table
+- THEN it SHALL read those series from `PROMETHEUS_URL`
+- AND it SHALL scope them by `PROMETHEUS_NAMESPACE` when it is set, and by the caller scoping of the route
+
+#### Scenario: OBS-GMD-09.03 -- Every fleet query carries the instance matcher
+
+- GIVEN `FLEET_PROMETHEUS_URL` is set and `FLEET_PROMETHEUS_INSTANCE=hyp2`
+- WHEN the BFF sends any query to the fleet source
+- THEN every series selector in the query SHALL include `hypershell_instance="hyp2"`
+- AND no query parameter from the browser SHALL change that matcher
+
+#### Scenario: OBS-GMD-09.04 -- Missing instance is a configuration error
+
+- GIVEN `FLEET_PROMETHEUS_URL` is set and `FLEET_PROMETHEUS_INSTANCE` is not set
+- WHEN the BFF starts
+- THEN configuration validation SHALL fail and name `FLEET_PROMETHEUS_INSTANCE`
+
+#### Scenario: OBS-GMD-09.05 -- Token is not sent on a redirect
+
+- GIVEN `FLEET_PROMETHEUS_URL` is an `https` origin and `FLEET_PROMETHEUS_TOKEN_FILE` is set
+- WHEN the fleet source answers a query with an HTTP redirect
+- THEN the BFF SHALL NOT send the token to the redirect target
+- AND the affected value SHALL be unavailable
+
+#### Scenario: OBS-GMD-09.06 -- A failed fleet query does not fall back
+
+- GIVEN `FLEET_PROMETHEUS_URL` is set and the fleet source is unreachable
+- WHEN the BFF handles `GET /api/metrics/certificate-health`
+- THEN the route SHALL report certificate health as unavailable under its failure rules
+- AND the BFF SHALL NOT send the certificate queries to `PROMETHEUS_URL`
+
+#### Scenario: OBS-GMD-09.07 -- An absent fleet series is unavailable, not zero
+
+Source: resolved gap from the spec review of this requirement; the absent-series
+rules of each route (`platform/gateway-sandbox-attention-status.spec.md`
+OBS-SBXA-07, `web-console/operational-dashboard.spec.md` WEB-OPS-33,
+`web-console/reliability-dashboard.spec.md` REL-DASH-15) and the no-fallback
+rule above.
+
+- GIVEN `FLEET_PROMETHEUS_URL` is set and the fleet source is reachable
+- AND it holds no `gateway_sandbox_idle`, `gateway_sandbox_ready`, or `oidc_client_*` series for the instance
+- WHEN the BFF handles `GET /api/metrics/gateway-sandboxes`, `GET /api/metrics/resource-readiness`, and `GET /api/metrics/oidc-client-sync`
+- THEN `idle_sandboxes` SHALL be omitted (OBS-SBXA-07)
+- AND sandbox readiness SHALL be unavailable (WEB-OPS-33)
+- AND OIDC client sync accuracy SHALL be unknown (REL-DASH-15)
+- AND none of these values SHALL be reported as `0`
+- AND the BFF SHALL NOT send these queries to `PROMETHEUS_URL`
+
+#### Scenario: OBS-GMD-09.08 -- Instance label without a fleet source is a configuration error
+
+Source: resolved gap from the spec review of this requirement; the rule above
+for the other `FLEET_PROMETHEUS_*` settings.
+
+- GIVEN `FLEET_PROMETHEUS_INSTANCE_LABEL` is set and `FLEET_PROMETHEUS_URL` is not set
+- WHEN the BFF starts
+- THEN configuration validation SHALL fail and name `FLEET_PROMETHEUS_INSTANCE_LABEL`
+
+---
+
+### Requirement: OBS-GMD-10 -- BFF Replica-Safe Aggregation
+
+The BFF SHALL build every query that aggregates a per-entity gauge from one shared
+aggregation module, with one typed helper for each gauge class:
+
+- API-server gauges: the per-gateway, per-cluster phase, and instance scalar
+  forms of `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04.
+- Control-plane gauges: the per-gateway, per-cluster count, and per-cluster
+  minimum forms of `platform/control-plane-observability.spec.md` OBS-CPL-13.
+
+No BFF metric module SHALL write its own deduplication expression or add replica
+copies with a plain `sum`. The fleet-dashboard BFF SHALL likewise build its
+aggregations from one Go helper (GTW-ATTR-05).
+
+For one instance and the same Prometheus data, the homepage active-sandbox total
+(WEB-HOME-07), the operational dashboard value and trends (WEB-OPS-06,
+OBS-SBXT-04, OBS-SBXT-05), the usage dashboard active sandboxes for a platform
+administrator (WEB-USE-08), and the fleet-dashboard instance total (GTW-ATTR-05)
+SHALL be equal.
+
+**Verification:** The BFF SHALL include a test for each helper that evaluates
+its expression against fixture series and asserts the exact result. The fixtures
+SHALL hold two replica copies of each series, two or more gateways on one managed
+cluster, and two or more control planes. The BFF tests and the fleet-dashboard
+tests SHALL evaluate one shared fixture and assert the same active-sandbox total.
+The BFF SHALL include fleet-source tests for the instance matcher, the fallback to
+`PROMETHEUS_URL` when the fleet source is not configured, and the redirect rule
+(OBS-GMD-09).
+
+#### Scenario: OBS-GMD-10.01 -- All active-sandbox surfaces agree
+
+- GIVEN a fixture with two API-server replica copies of `hypershell_gateways_active_sandboxes_total` for gateways with `3` and `1` active sandboxes on `hyp2-spoke0` and `2` on `hyp2-spoke1`
+- WHEN the homepage, the operational dashboard, the usage dashboard (platform administrator), and the fleet dashboard compute the active-sandbox total of the instance
+- THEN each total SHALL be `6`
+
+#### Scenario: OBS-GMD-10.02 -- Helpers are the only source of aggregation forms
+
+- GIVEN a BFF metric module aggregates an API-server or control-plane gauge
+- WHEN a reviewer reads the module
+- THEN the module SHALL build the expression with a helper from the shared aggregation module

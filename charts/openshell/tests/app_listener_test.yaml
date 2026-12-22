@@ -7,6 +7,29 @@ release:
   name: openshell
   namespace: gateway
 tests:
+  - it: preserves explicit zero budgets for runtime validation
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+        openshell.supervisor.app_listener:
+          enabled: true
+          base_url: https://services.example.com
+          max_connections: 0
+          max_connections_per_sandbox: 0
+        openshell.drivers.kubernetes.sandbox_runtime.app_listener:
+          tls_secret_name: app-tls
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_APP_MAX_CONNECTIONS
+            value: "0"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_APP_MAX_CONNECTIONS_PER_SANDBOX
+            value: "0"
   - it: disabled configuration adds no socket port TLS mount or app Service
     set:
       gatewayConfig:

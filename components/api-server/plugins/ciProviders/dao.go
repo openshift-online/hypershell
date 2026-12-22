@@ -2,7 +2,10 @@ package ciProviders
 
 import (
 	"context"
+	"errors"
+	"time"
 
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -13,6 +16,11 @@ type CIProviderDao interface {
 	Get(ctx context.Context, id string) (*CIProvider, error)
 	Create(ctx context.Context, ciProvider *CIProvider) (*CIProvider, error)
 	Replace(ctx context.Context, ciProvider *CIProvider) (*CIProvider, error)
+	// UpdateLocked reads the row FOR UPDATE in a transaction, passes it to
+	// apply, and writes only the columns that apply returns. It returns the
+	// row as written and whether a column was written. An error from apply is
+	// returned unchanged and nothing is written.
+	UpdateLocked(ctx context.Context, id string, apply func(current *CIProvider) (map[string]interface{}, error)) (*CIProvider, bool, error)
 	Delete(ctx context.Context, id string) error
 	FindByIDs(ctx context.Context, ids []string) (CIProviderList, error)
 	All(ctx context.Context) (CIProviderList, error)
@@ -52,13 +60,64 @@ func (d *sqlCIProviderDao) Create(ctx context.Context, ciProvider *CIProvider) (
 	return ciProvider, nil
 }
 
+// statusFields are the CIProvider fields that only the control plane writes,
+// through UpdateLocked. Replace never writes them, so a spec write (REST
+// PATCH) cannot restore a stale status that it read before a concurrent
+// status write.
+var statusFields = []string{"StatusIdpAlias", "Conditions"}
+
 func (d *sqlCIProviderDao) Replace(ctx context.Context, ciProvider *CIProvider) (*CIProvider, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	if err := g2.Omit(clause.Associations).Save(ciProvider).Error; err != nil {
+	omit := append([]string{clause.Associations}, statusFields...)
+	if err := g2.Omit(omit...).Save(ciProvider).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return nil, err
 	}
 	return ciProvider, nil
+}
+
+// UpdateLocked is the read-merge-write of the control-plane status write. The
+// row lock serializes it with every other UpdateLocked of the same row, so two
+// status writers cannot lose each other's condition, and the column-scoped
+// UPDATE leaves every column that apply does not name (for example a
+// concurrently patched idp_alias) as stored.
+func (d *sqlCIProviderDao) UpdateLocked(ctx context.Context, id string, apply func(current *CIProvider) (map[string]interface{}, error)) (*CIProvider, bool, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var item CIProvider
+	changed := false
+	var applyErr error
+	err := g2.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&item, "id = ?", id).Error; err != nil {
+			return err
+		}
+		columns, err := apply(&item)
+		if err != nil {
+			applyErr = err
+			return err
+		}
+		if len(columns) == 0 {
+			return nil
+		}
+		// UpdateColumns runs no hooks and does not track updated_at, so the
+		// timestamp is written explicitly.
+		now := time.Now()
+		columns["updated_at"] = now
+		if err := tx.Model(&CIProvider{}).Where("id = ?", id).UpdateColumns(columns).Error; err != nil {
+			return err
+		}
+		item.UpdatedAt = now
+		changed = true
+		return nil
+	})
+	if err != nil {
+		// A refused write or a missing row is not a database failure, so it
+		// does not roll back an enclosing request transaction.
+		if applyErr == nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			db.MarkForRollback(ctx, err)
+		}
+		return nil, false, err
+	}
+	return &item, changed, nil
 }
 
 func (d *sqlCIProviderDao) Delete(ctx context.Context, id string) error {

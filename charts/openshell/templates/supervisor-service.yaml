@@ -13,6 +13,10 @@ metadata:
     {{- include "openshell.labels" . | nindent 4 }}
     app.kubernetes.io/component: supervisor
 spec:
+  {{- if include "openshell.supervisorNodeTopology" . }}
+  # A runtime that dials the Service reaches its own node's supervisor.
+  internalTrafficPolicy: Local
+  {{- end }}
   selector:
     {{- include "openshell.supervisorSelectorLabels" . | nindent 4 }}
   ports:

@@ -1,15 +1,25 @@
 import {
   defaultPlatformServiceAccountListRequest,
-  isPlatformServiceAccountCostCenter,
+  platformServiceAccountCostCenterMaxLength,
+  platformServiceAccountCostCenterPattern,
   platformServiceAccountSearchMaxLength,
   platformServiceAccountFilterStatuses,
   platformServiceAccountPageSizes,
   platformServiceAccountSortFields,
-  type PlatformServiceAccountFilterStatus,
   type PlatformServiceAccountListRequest,
   type PlatformServiceAccountPageSize,
-  type PlatformServiceAccountSortField,
+  type PlatformServiceAccountSortOrder,
 } from "../../application/platform-service-accounts/platform-service-account-types";
+import {
+  enumParameter,
+  optionalEnumParameter,
+  pageParameter,
+  pageSizeParameter,
+  prefixUrlStateSchema,
+  readUrlState,
+  textParameter,
+  writeUrlState,
+} from "../../lib/url-state";
 
 /** Detail page tabs kept in the validated `tab` parameter (WEB-PSA-02). */
 export const platformServiceAccountDetailTabs = [
@@ -21,95 +31,109 @@ export const platformServiceAccountDetailTabs = [
 export type PlatformServiceAccountDetailTab =
   (typeof platformServiceAccountDetailTabs)[number];
 
-function isOneOf<Value extends string>(
-  values: readonly Value[],
-  candidate: string | null,
-): candidate is Value {
-  return (
-    candidate !== null && (values as readonly string[]).includes(candidate)
-  );
+/** Default page size of the Gateways tab (WEB-PSA-02, WEB-PSA-20). */
+export const platformServiceAccountGatewaysDefaultPageSize = 20;
+
+/** The Gateways tab page and page size (WEB-PSA-02, WEB-PSA-20). */
+export interface PlatformServiceAccountGatewaysPaging {
+  page: number;
+  size: PlatformServiceAccountPageSize;
 }
+
+const defaults = defaultPlatformServiceAccountListRequest;
+
+const sortOrders: readonly PlatformServiceAccountSortOrder[] = ["asc", "desc"];
+
+/**
+ * The collection page parameters (WEB-PSA-02, WEB-DATA-05). A search longer
+ * than the console maximum, and a cost center outside the PLAT-PSA format,
+ * which can never match an account, fall back to the default, so a request
+ * URL stays bounded (UIS-PERF-02 rule 1).
+ */
+const listUrlStateSchema = {
+  costCenter: textParameter(
+    "cost_center",
+    platformServiceAccountCostCenterMaxLength,
+    platformServiceAccountCostCenterPattern,
+  ),
+  order: enumParameter("order", sortOrders, defaults.order),
+  page: pageParameter("page"),
+  search: textParameter("search", platformServiceAccountSearchMaxLength),
+  size: pageSizeParameter(
+    "size",
+    platformServiceAccountPageSizes,
+    defaults.size,
+  ),
+  sort: enumParameter("sort", platformServiceAccountSortFields, defaults.sort),
+  status: optionalEnumParameter("status", platformServiceAccountFilterStatuses),
+};
+
+/** The detail page tab, which has no prefix (WEB-PSA-02, WEB-DATA-05). */
+const detailTabUrlStateSchema = {
+  tab: enumParameter("tab", platformServiceAccountDetailTabs, "details"),
+};
+
+/**
+ * The Gateways tab paging, with the `gateways-` prefix: `gateways-page` and
+ * `gateways-size` (WEB-PSA-02, WEB-DATA-05).
+ */
+const gatewaysUrlStateSchema = prefixUrlStateSchema("gateways", {
+  page: pageParameter("page"),
+  size: pageSizeParameter(
+    "size",
+    platformServiceAccountPageSizes,
+    platformServiceAccountGatewaysDefaultPageSize,
+  ),
+});
 
 /** Reads the selected tab; a missing or invalid value selects Details. */
 export function parsePlatformServiceAccountDetailTab(
   params: URLSearchParams,
 ): PlatformServiceAccountDetailTab {
-  const tab = params.get("tab");
-  return isOneOf(platformServiceAccountDetailTabs, tab) ? tab : "details";
+  return readUrlState(detailTabUrlStateSchema, params).tab;
 }
 
 /**
- * Reads the page. At most 9 digits are accepted, so the page stays a safe
- * integer that the API accepts and the request URL stays bounded.
+ * Writes the selected tab; Details, the default, is written as no parameter.
+ * Unrelated parameters are kept.
  */
-function parsePage(value: string | null): number {
-  if (value === null || !/^\d{1,9}$/u.test(value)) {
-    return defaultPlatformServiceAccountListRequest.page;
-  }
-  const page = Number.parseInt(value, 10);
-  return page >= 1 ? page : defaultPlatformServiceAccountListRequest.page;
+export function writePlatformServiceAccountDetailTab(
+  previous: URLSearchParams,
+  tab: PlatformServiceAccountDetailTab,
+): URLSearchParams {
+  return writeUrlState(detailTabUrlStateSchema, previous, { tab });
 }
 
 /**
- * Reads the search text. Text longer than the console maximum is invalid and
- * falls back to the default, so a request URL stays bounded (UIS-PERF-02).
+ * Reads the Gateways tab paging. A missing or invalid value selects page 1
+ * and 20 rows per page.
  */
-function parseSearch(value: string | null): string {
-  return value !== null && value.length <= platformServiceAccountSearchMaxLength
-    ? value
-    : defaultPlatformServiceAccountListRequest.search;
+export function parsePlatformServiceAccountGatewaysPaging(
+  params: URLSearchParams,
+): PlatformServiceAccountGatewaysPaging {
+  return readUrlState(gatewaysUrlStateSchema, params);
 }
 
 /**
- * Reads the exact cost center filter. A value outside the PLAT-PSA cost center
- * format can never match an account, so it falls back to the default.
+ * Writes the Gateways tab paging, omitting each value that equals its default.
+ * Unrelated parameters, including the tab, are kept.
  */
-function parseCostCenter(value: string | null): string {
-  return value !== null && isPlatformServiceAccountCostCenter(value)
-    ? value
-    : defaultPlatformServiceAccountListRequest.costCenter;
-}
-
-function parseSize(value: string | null): PlatformServiceAccountPageSize {
-  const size = value === null ? Number.NaN : Number(value);
-  return (
-    platformServiceAccountPageSizes.find((option) => option === size) ??
-    defaultPlatformServiceAccountListRequest.size
-  );
+export function writePlatformServiceAccountGatewaysPaging(
+  previous: URLSearchParams,
+  paging: PlatformServiceAccountGatewaysPaging,
+): URLSearchParams {
+  return writeUrlState(gatewaysUrlStateSchema, previous, paging);
 }
 
 /**
  * Reads the collection state from validated URL search parameters
- * (WEB-PSA-02, WEB-DATA-02). An invalid value falls back to its default.
+ * (WEB-PSA-02, WEB-DATA-05). An invalid value falls back to its default.
  */
 export function parsePlatformServiceAccountListState(
   params: URLSearchParams,
 ): PlatformServiceAccountListRequest {
-  const status = params.get("status");
-  const sort = params.get("sort");
-  const order = params.get("order");
-  return {
-    costCenter: parseCostCenter(params.get("cost_center")),
-    order:
-      order === "asc" || order === "desc"
-        ? order
-        : defaultPlatformServiceAccountListRequest.order,
-    page: parsePage(params.get("page")),
-    search: parseSearch(params.get("search")),
-    size: parseSize(params.get("size")),
-    sort: isOneOf<PlatformServiceAccountSortField>(
-      platformServiceAccountSortFields,
-      sort,
-    )
-      ? sort
-      : defaultPlatformServiceAccountListRequest.sort,
-    ...(isOneOf<PlatformServiceAccountFilterStatus>(
-      platformServiceAccountFilterStatuses,
-      status,
-    )
-      ? { status }
-      : {}),
-  };
+  const { status, ...state } = readUrlState(listUrlStateSchema, params);
+  return status === undefined ? state : { ...state, status };
 }
 
 /**
@@ -120,25 +144,10 @@ export function writePlatformServiceAccountListState(
   previous: URLSearchParams,
   state: PlatformServiceAccountListRequest,
 ): URLSearchParams {
-  const next = new URLSearchParams(previous);
-  const defaults = defaultPlatformServiceAccountListRequest;
-  const entries: readonly [string, string, string][] = [
-    ["search", state.search, defaults.search],
-    ["status", state.status ?? "", ""],
-    ["cost_center", state.costCenter, defaults.costCenter],
-    ["sort", state.sort, defaults.sort],
-    ["order", state.order, defaults.order],
-    ["page", String(state.page), String(defaults.page)],
-    ["size", String(state.size), String(defaults.size)],
-  ];
-  for (const [name, value, fallback] of entries) {
-    if (value === fallback) {
-      next.delete(name);
-    } else {
-      next.set(name, value);
-    }
-  }
-  return next;
+  return writeUrlState(listUrlStateSchema, previous, {
+    ...state,
+    status: state.status,
+  });
 }
 
 /** True when a search or filter is active (WEB-PSA-06 filtered empty). */

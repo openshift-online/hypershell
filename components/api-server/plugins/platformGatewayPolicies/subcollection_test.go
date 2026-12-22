@@ -84,7 +84,7 @@ func TestSubCollectionSearch(t *testing.T) {
 		if svcErr != nil {
 			t.Fatalf("search %q rejected: %v", raw, svcErr)
 		}
-		terms := q.Search.terms()
+		terms := q.Search.Terms()
 		if len(terms) != len(want) {
 			t.Fatalf("search %q: got %+v", raw, terms)
 		}

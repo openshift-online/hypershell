@@ -64,18 +64,9 @@ openshell_tag() { ( source "$1/OPENSHELL_VERSION" && echo "${OPENSHELL_TAG}" ); 
 # Where Konflux pushes the images of every main commit that changes a component.
 KONFLUX_REGISTRY=quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main
 
-# main_image <worktree> <image name> <paths...>: the Konflux image of the last
-# commit in that worktree's history that changed the component. The same rule CI
-# uses to pick main's image for a component a pull request does not change.
-main_image() {
-  local wt=$1 name=$2 sha ref
-  shift 2
-  sha=$(git -C "${wt}" log -1 --format=%H HEAD -- "$@")
-  [[ -n "${sha}" ]] || return 1
-  ref="${KONFLUX_REGISTRY}/${name}:${sha}"
-  skopeo inspect --raw "docker://${ref}" >/dev/null 2>&1 || return 1
-  echo "${ref}"
-}
+# Resolve published base images, allowing source-identical pipeline-only gaps.
+# shellcheck source=image-resolver.sh
+source "${SCRIPT_DIR}/image-resolver.sh"
 
 # deployed_image <deployment> <container>: the image that runs now. Before the
 # first roll that is what CI deployed; after it, the saved original.
@@ -105,6 +96,8 @@ cmd_build() {
     esac
   done
   [[ -n "${pr}" || -n "${new_ref}" ]] || die "build needs --pr <number> or --new-ref <ref>"
+  ensure_run_identity || die "cannot prepare a run identity"
+  log "run gateways: ${GW_MAIN}, ${GW_IDLE}, ${GW_FRESH}"
 
   local repo base_sha new_sha old_wt="${UPGRADE_TEST_DIR}/old" new_wt="${UPGRADE_TEST_DIR}/new"
   repo=$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)
@@ -211,6 +204,7 @@ OLD_CONTROLLER_IMAGE=${old_cp_image}
 NEW_CONTROLLER_IMAGE=${new_cp_image}
 OLD_API=${old_api}
 NEW_API=${new_api}
+KUBE_CONTEXT=$(printf '%q' "$(kube_context)")
 EOF
   log "old stack: ${base_ref} at ${old_short}, OpenShell ${old_tag}"
   log "new stack: merge at ${new_short}, OpenShell ${new_tag}"
@@ -326,7 +320,7 @@ cmd_fixtures() {
   done
   for n in "${GW_MAIN}" "${GW_IDLE}"; do
     wait_gw "${n}" '.phase=="Running" and .gateway_version!=null and .observed_generation==.generation' 600 \
-      || die "gateway ${n} did not become Running with a reported version"
+      || { gateway_diagnostics "${n}"; die "gateway ${n} did not become Running with a reported version"; }
   done
 
   if ! kubectl get ns "${ECHO_NS}" >/dev/null 2>&1; then
@@ -410,8 +404,19 @@ cmd_before() {
   snapshot before
   verify before
   # Names the report needs after the gateways are gone.
+  # run_context: what the report calls the cluster. On a PR environment the
+  # namespace, not the context, which names the CI cluster's API host and service
+  # account in a public job summary.
+  run_context() {
+    if [[ "${UPGRADE_TEST_DRIVER}" == openshift-pr ]]; then echo "${HYPERSHELL_NAMESPACE} (PR environment)"; else kube_context; fi
+  }
+  # The cluster is recorded here, so a report rendered later (after cleanup, or
+  # with another context) still names the cluster the test ran on.
   cat > "${UPGRADE_TEST_DIR}/run" <<EOF
 MAIN_NS=$(gwfield "${GW_MAIN}" .namespace)
+RUN_CONTEXT=$(printf '%q' "$(run_context)")
+RUN_DRIVER=${UPGRADE_TEST_DRIVER}
+SANDBOX_KERNEL=$(sandbox_kernel s-web)
 EOF
   local f="${UPGRADE_TEST_DIR}/verify-before.txt" n
   for n in "${GW_MAIN}" "${GW_IDLE}"; do
@@ -426,6 +431,16 @@ EOF
     "$(grep '^env=' "${f}" | head -1)"
   check before "workspace marker written" "$(grep -qx 'marker-s-run-old' "${f}"; echo $?)" "s-run"
   egress_checks before s-web
+  route_check before s-web "sandbox service"
+}
+
+# Service exposure needs the managed application-ingress setup, which the
+# ephemeral upgrade environment does not yet provide. Keep the coverage gap in
+# each phase's results until the managed path can be tested.
+route_check() {
+  local phase=$1 sb=$2 label=$3
+  check "${phase}" "${label} on ${sb} answers through managed application ingress" skip \
+    "service exposure is not tested: managed application ingress is not configured for this upgrade test"
 }
 
 cmd_pending() {
@@ -449,45 +464,87 @@ cmd_pending() {
     "pods, secrets and Helm releases of every gateway"
 }
 
+# One line per probe: the time, then the status and version, or why it failed
+# ("no answer: <first line of the error>", "no answer: timed out").
 cmd_probe_loop() {
+  local t out line
   while [[ ! -f "${UPGRADE_TEST_DIR}/stop-probe" ]]; do
-    printf '%s  %s\n' "$(date +%H:%M:%S)" \
-      "$(timeout 20 "${SELF}" osh "${GW_MAIN}" status 2>&1 | grep -E 'Status|Version' | tr -s ' \n' ' ')"
+    t=$(date +%H:%M:%S)
+    out=$(timeout 20 "${SELF}" osh "${GW_MAIN}" status 2>&1)
+    line=$(grep -E 'Status|Version' <<<"${out}" | tr -s ' \n' ' ')
+    if [[ "${line}" != *Connected* ]]; then
+      line="no answer: $(quiet <<<"${out}" | head -1 | tr -s ' \t' ' ' | cut -c1-160)"
+      [[ "${line}" == "no answer: " ]] && line="no answer: timed out"
+    fi
+    printf '%s  %s\n' "${t}" "${line}"
     sleep 1
   done >> "${UPGRADE_TEST_DIR}/probe.log"
 }
 
+# probe_outage <probe.log>: "<longest outage in seconds> <good probes>". The
+# outage counts from the start of the log to the first good answer, between
+# two good answers, and from the last good answer to the end of the log, so a
+# gateway that never answers or stops answering for good cannot pass. Times
+# that go backwards are taken to cross midnight.
+probe_outage() {
+  awk '{ split($1, t, ":"); raw = t[1]*3600 + t[2]*60 + t[3]
+         if (n && raw + off < prev) off += 86400
+         now = raw + off; prev = now
+         if (!n) first = now; n++; last = now
+         if (/Connected/) { if (good) { if (now - lastgood > max) max = now - lastgood } else lead = now - first
+                            good++; lastgood = now } }
+       END { if (!good) max = last - first
+             else { if (lead > max) max = lead; if (last - lastgood > max) max = last - lastgood }
+             print max + 0, good + 0 }' "$1"
+}
+
 cmd_upgrade() {
   load_env
-  local idle_ns idle_uid start took ok=1 total failed gap
+  local idle_ns idle_uid main_ns start took ok=1 rollout_ok=1 version_ok=1 total failed gap good probe_pid
   idle_ns=$(gwfield "${GW_IDLE}" .namespace)
   idle_uid=$(gateway_pod_uid "${idle_ns}")
   rm -f "${UPGRADE_TEST_DIR}/stop-probe" "${UPGRADE_TEST_DIR}/probe.log"
   "${SELF}" probe-loop &
+  probe_pid=$!
+  # Stop the probe however this phase ends; `die` exits, and a probe left
+  # running keeps starting CLI containers and writing to the next run's log.
+  # shellcheck disable=SC2064  # expand the pid now
+  trap "touch '${UPGRADE_TEST_DIR}/stop-probe'; kill ${probe_pid} 2>/dev/null" EXIT
   sleep 10
   start=${SECONDS}
   roll new
   wait_gw "${GW_MAIN}" ".deployed_bundle==\"${NEW_BUNDLE}\" and .observed_generation==.generation and .phase==\"Running\"" 600 && ok=0
   took=$((SECONDS - start))
+  main_ns=$(gwfield "${GW_MAIN}" .namespace)
+  [[ -n "${main_ns}" && "${main_ns}" != null ]] && wait_gateway_rollout "${main_ns}" && rollout_ok=0
+  [[ "${rollout_ok}" == 0 ]] || gateway_diagnostics "${GW_MAIN}"
+  # The controller can publish the new bundle while API version observation
+  # still reflects an old pod during a rolling update. Keep probing and wait
+  # for the expected version, bundle and generation to converge together.
+  wait_upgraded_gateway "${GW_MAIN}" "${NEW_BUNDLE}" "$(ver "${NEW_TAG}")" 120 && version_ok=0
+  [[ "${version_ok}" == 0 ]] || gateway_diagnostics "${GW_MAIN}"
   sleep 20
   touch "${UPGRADE_TEST_DIR}/stop-probe"
   wait
   check upgrade "main gateway upgraded with no further request" "${ok}" "${took}s after the rollout started"
-  check upgrade "main gateway reports the new version" \
-    "$([[ "$(gwfield "${GW_MAIN}" .gateway_version)" == "$(ver "${NEW_TAG}")" ]]; echo $?)" "$(gwfield "${GW_MAIN}" .gateway_version)"
+  check upgrade "gateway workload rollout completed" "${rollout_ok}" "namespace ${main_ns}"
+  check upgrade "main gateway reports the new version" "${version_ok}" "$(gwfield "${GW_MAIN}" .gateway_version)"
   total=$(wc -l < "${UPGRADE_TEST_DIR}/probe.log" | tr -d ' ')
   failed=$(grep -vc Connected "${UPGRADE_TEST_DIR}/probe.log")
   # A single-replica gateway cannot swap its pod with no gap at all, so the
-  # measure is the longest time between two good answers, not zero failures.
-  gap=$(awk '/Connected/ { split($1, t, ":"); now = t[1]*3600 + t[2]*60 + t[3];
-      if (seen && now - last > max) max = now - last; last = now; seen = 1 }
-    END { print max + 0 }' "${UPGRADE_TEST_DIR}/probe.log")
+  # measure is the longest outage, not zero failures.
+  read -r gap good < <(probe_outage "${UPGRADE_TEST_DIR}/probe.log")
   check upgrade "clients were cut off for at most ${UPGRADE_TEST_MAX_OUTAGE_SECONDS}s" \
-    "$([[ ${total} -gt 0 && ${gap} -le ${UPGRADE_TEST_MAX_OUTAGE_SECONDS} ]]; echo $?)" \
+    "$([[ ${good:-0} -gt 0 && ${gap:-0} -le ${UPGRADE_TEST_MAX_OUTAGE_SECONDS} ]]; echo $?)" \
     "longest gap ${gap}s; ${failed} of ${total} probes failed"
   check upgrade "idle gateway stayed on the old version" \
     "$([[ "$(gwfield "${GW_IDLE}" .gateway_version)" == "$(ver "${OLD_TAG}")" && "$(gateway_pod_uid "${idle_ns}")" == "${idle_uid}" ]]; echo $?)" \
     "$(gwfield "${GW_IDLE}" .gateway_version)"
+}
+
+forget_results() { # forget_results <phase>
+  [[ -f "${RESULTS}" ]] || return 0
+  awk -F'\t' -v p="$1" '$2 != p' "${RESULTS}" > "${RESULTS}.tmp" && mv "${RESULTS}.tmp" "${RESULTS}"
 }
 
 subset() { [[ -z "$(comm -23 <(sort "$1") <(sort "$2"))" ]]; }   # every line of $1 is in $2
@@ -552,6 +609,9 @@ cmd_after() {
   egress_checks after s-web "pre-upgrade sandbox"
   allow_egress s-new
   egress_checks after s-new "new sandbox"
+  # Record that service continuity is not covered for either sandbox.
+  route_check after s-web "pre-upgrade sandbox service"
+  route_check after s-new "post-upgrade sandbox service"
 
   out=$(CLI_TAG="${OLD_TAG}" osh "${GW_MAIN}" sandbox list 2>&1 | quiet)
   check after "old CLI still works against the new gateway" "$(grep -q '^s-run' <<<"${out}"; echo $?)" \
@@ -561,16 +621,24 @@ cmd_after() {
 # egress_checks <phase> <sandbox> [label]: the allowed host answers, a host
 # outside the policy stays blocked. On a failure in "before", check that the
 # cluster itself has internet access.
+# The refusal must come from curl itself (HTTP 000 with a connection error), so
+# a sandbox that is gone or a CLI that failed cannot pass as "refused".
 egress_checks() {
-  local phase=$1 sb=$2 label=${3:-sandbox} code
-  code=$(egress_code "${sb}" "${UPGRADE_TEST_EGRESS_HOST}")
+  local phase=$1 sb=$2 label=${3:-sandbox} r
+  r=$(egress_code "${sb}" "${UPGRADE_TEST_EGRESS_HOST}")
   check "${phase}" "${label} reaches ${UPGRADE_TEST_EGRESS_HOST} through its policy" \
-    "$(reached "${code}"; echo $?)" "${sb}: HTTP ${code}"
-  code=$(osh "${OSH_GW:-${GW_MAIN}}" sandbox exec -n "${sb}" -- \
-    curl -s -m 10 -o /dev/null -w '%{http_code}' "https://${UPGRADE_TEST_DENIED_HOST}/" 2>/dev/null | quiet | tail -1 | tr -dc '0-9')
-  code=${code:-000}
+    "$(reached "${r%% *}"; echo $?)" "${sb}: $(egress_evidence "${r}")"
+  r=$(egress_try "${sb}" "${UPGRADE_TEST_DENIED_HOST}")
   check "${phase}" "${label} is refused ${UPGRADE_TEST_DENIED_HOST}, which no policy allows" \
-    "$([[ "${code}" == 000 ]]; echo $?)" "${sb}: HTTP ${code}"
+    "$(refused "${r}"; echo $?)" "${sb}: $(egress_evidence "${r}")"
+}
+
+egress_evidence() { # "301 0" -> "HTTP 301"; "000 7" -> "HTTP 000, curl exit 7"
+  case "$1" in
+    none) echo "curl did not run (sandbox or gateway unreachable)" ;;
+    *" 0") echo "HTTP ${1%% *}" ;;
+    *) echo "HTTP ${1%% *}, curl exit ${1##* }" ;;
+  esac
 }
 
 cmd_current() {
@@ -584,7 +652,7 @@ cmd_current() {
 
 cmd_reapply() {
   load_env
-  local ns uid0 rev0 ok=1 target
+  local ns uid0 uid1 rev0 ok=1 target
   ns=$(gwfield "${GW_MAIN}" .namespace)
   uid0=$(gateway_pod_uid "${ns}")
   rev0=$(helm_revisions "${ns}")
@@ -596,8 +664,9 @@ cmd_reapply() {
     sleep 3
   done
   check reapply "token forces a new Helm revision" "${ok}" "revisions ${rev0} -> $(helm_revisions "${ns}")"
+  uid1=$(gateway_pod_uid "${ns}")
   check reapply "reapply at the same version keeps the pod" \
-    "$([[ "$(gateway_pod_uid "${ns}")" == "${uid0}" ]]; echo $?)" "${uid0}"
+    "$([[ -n "${uid0}" && "${uid1}" == "${uid0}" ]]; echo $?)" "before=${uid0:-none}; after=${uid1:-none}"
 }
 
 # A brand-new install on the upgraded stack: a gateway that never ran the old
@@ -647,6 +716,7 @@ cmd_fresh() {
   check fresh "sandbox sees only a placeholder" "$([[ "${out}" == env=placeholder ]]; echo $?)" "${out}"
   allow_egress s-fresh
   egress_checks fresh s-fresh "new sandbox"
+  route_check fresh s-fresh "new sandbox service"
 }
 
 # Checks of one phase as a Markdown table.
@@ -672,6 +742,9 @@ render_report() {
 
 **Result: ${passed} checks passed, ${failed} failed, ${skipped} skipped.**
 
+**Coverage gap: sandbox service exposure is skipped before and after the upgrade
+and on fresh gateways; managed application ingress is not configured for this test.**
+
 This test answers one question: can gateways that already exist move to the
 new OpenShell version without losing anything?
 
@@ -686,7 +759,9 @@ The bundle name is what a gateway's \`target_bundle\` must match before a
 controller touches it. The test gives each controller its name through
 \`HYPERSHELL_BUNDLE\`, the same setting a release uses.
 
-The cluster is \`$(kubectl config current-context 2>/dev/null)\`, driven as \`${UPGRADE_TEST_DRIVER}\`.
+The cluster is \`${RUN_CONTEXT:-unknown}\`, driven as \`${RUN_DRIVER:-${UPGRADE_TEST_DRIVER}}\`.
+Sandboxes ran on kernel \`${SANDBOX_KERNEL:-unknown}\`. Egress results hold for that kernel only:
+OpenShell v0.1.10 broke egress on kernels older than 6.4 (RHEL 9 and RHCOS) and nowhere else.
 
 ## Step 1. Build a realistic starting point on the old version
 
@@ -746,6 +821,7 @@ compares. Then it uses the fixtures the way a user would after an upgrade:
   \`${UPGRADE_TEST_DENIED_HOST}\`, a host outside its policy. A pass on refusal shows
   the policy still decides; it does not fail open.
 - It lists sandboxes with the old CLI version.
+- Service exposure checks are skipped; managed application ingress is not configured.
 
 $(checks_table after)
 
@@ -798,6 +874,7 @@ upgrade gets none of that history, so the test also creates gateway
 and one sandbox, \`s-fresh\`, that uses it. The sandbox must run the new
 supervisor, get the credential injected, see only a placeholder, reach
 \`${UPGRADE_TEST_EGRESS_HOST}\` through its policy and be refused \`${UPGRADE_TEST_DENIED_HOST}\`.
+Service exposure is not tested.
 
 A failure here with steps 1 to 6 passing means the new version breaks new
 installs, not upgrades.
@@ -808,9 +885,9 @@ $(checks_table fresh)
 
 - The web console is not swapped.
 - A gateway pinned to an old image cannot be created through the API.
-- Anything listed as SKIP above.
+- Sandbox service exposure before and after the upgrade, including on a fresh gateway, is skipped: managed application ingress is not configured for this upgrade test.
+- Anything else listed as SKIP above.
 $([[ "${UPGRADE_TEST_DRIVER}" == kind ]] && printf '%s\n' \
-  "- Sandbox service URLs do not route on Kind, on either version." \
   "- Kind is one node of plain Kubernetes. Routes, storage classes and multi-cluster placement are not exercised.")
 
 ## Evidence
@@ -823,18 +900,18 @@ EOF
 # save_render_inputs: the small files render.py reads. Each is optional, so a
 # run that stopped early still renders a comment that says so.
 save_render_inputs() {
-  local d="${UPGRADE_TEST_DIR}" env_name run_url="" MAIN_NS=""
+  local d="${UPGRADE_TEST_DIR}" env_name run_url="" MAIN_NS="" RUN_CONTEXT="" RUN_DRIVER="" SANDBOX_KERNEL=""
   # shellcheck disable=SC1091
   [[ -f "${d}/run" ]] && source "${d}/run"
   if [[ -n "${UPGRADE_TEST_PR_ENV:-}" ]]; then
     env_name="${HYPERSHELL_NAMESPACE} (PR environment)"
   else
-    env_name="$(kubectl config current-context 2>/dev/null) (${UPGRADE_TEST_DRIVER})"
+    env_name="${RUN_CONTEXT:-$(kube_context)} (${RUN_DRIVER:-${UPGRADE_TEST_DRIVER}})"
   fi
   [[ -n "${GITHUB_RUN_ID:-}" ]] && run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
   jq -n --arg old "${OLD_TAG:-}" --arg new "${NEW_TAG:-}" --arg ob "${OLD_BUNDLE:-}" --arg nb "${NEW_BUNDLE:-}" \
-    --arg env "${env_name}" --arg run "${run_url}" \
-    '{old_tag:$old,new_tag:$new,old_bundle:$ob,new_bundle:$nb,environment:$env,run_url:$run}' > "${d}/facts.json"
+    --arg env "${env_name}" --arg run "${run_url}" --arg k "${SANDBOX_KERNEL}" \
+    '{old_tag:$old,new_tag:$new,old_bundle:$ob,new_bundle:$nb,environment:$env,run_url:$run,kernel:$k}' > "${d}/facts.json"
   : > "${d}/config.diff"; : > "${d}/db.diff"; : > "${d}/sandboxes.txt"
   [[ -f "${RESULTS}" ]] || : > "${RESULTS}"
   [[ -n "${MAIN_NS}" && -f "${d}/snap-after/gateways.tsv" ]] || return 0
@@ -847,7 +924,7 @@ save_render_inputs() {
 # report: report.md (every step explained, for the job summary), plus the PR
 # comment (comment.md) and the HTML report (report.html) from render.py.
 cmd_report() {
-  [[ -f "${UPGRADE_TEST_DIR}/env" ]] && load_env
+  [[ -f "${UPGRADE_TEST_DIR}/env" ]] && load_env any
   save_render_inputs
   python3 "${SCRIPT_DIR}/render.py" "${UPGRADE_TEST_DIR}" || log "WARNING: render.py failed"
   [[ -f "${UPGRADE_TEST_DIR}/run" ]] || die "no run recorded; the before phase writes it (comment.md says no checks ran)"
@@ -858,7 +935,13 @@ cmd_report() {
 }
 
 cmd_cleanup() {
-  local n id ns namespaces=()
+  # A preflight failure can invoke cleanup before build initialized this run.
+  # Never fall back to deleting the old fixed names in that case.
+  if [[ ! -f "${run_identity_file}" && ! -f "${UPGRADE_TEST_DIR}/env" ]]; then
+    log "no upgrade run was initialized; nothing to clean up"
+    return 0
+  fi
+  local n id ns unclean=0 namespaces=()
   for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     id=$(gwfield "${n}" .id)
     [[ -n "${id}" ]] || continue
@@ -868,12 +951,12 @@ cmd_cleanup() {
   done
   for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     for _ in $(seq 1 100); do [[ -z "$(gwjson "${n}")" ]] && break; sleep 3; done
-    [[ -z "$(gwjson "${n}")" ]] || log "WARNING: gateway ${n} is still being deleted"
+    [[ -z "$(gwjson "${n}")" ]] || { log "WARNING: gateway ${n} is still being deleted"; unclean=1; }
   done
   # The controller that deployed the gateways also removes them, so wait for
   # their namespaces before swapping it out.
   for ns in ${namespaces[@]+"${namespaces[@]}"}; do
-    kubectl wait --for=delete "ns/${ns}" --timeout=300s >&2 || log "WARNING: namespace ${ns} is still terminating"
+    kubectl wait --for=delete "ns/${ns}" --timeout=300s >&2 || { log "WARNING: namespace ${ns} is still terminating"; unclean=1; }
   done
   if [[ -f "${UPGRADE_TEST_DIR}/created-echo-ns" ]]; then
     kubectl delete ns "${ECHO_NS}" --ignore-not-found --wait=false >&2
@@ -882,7 +965,13 @@ cmd_cleanup() {
     kubectl -n "${ECHO_NS}" delete pod/up-echo service/up-echo --ignore-not-found --wait=false >&2
   fi
   restore_originals
-  log "fixtures removed, original Deployments restored"
+  log "original Deployments restored"
+  if (( unclean )); then
+    log "WARNING: fixture cleanup timed out; inspect the gateway and namespace warnings above"
+    return 1
+  fi
+  log "fixtures removed"
+  touch "${UPGRADE_TEST_DIR}/cleanup-complete"
 }
 
 cmd_purge() {
@@ -896,6 +985,34 @@ cmd_purge() {
 }
 
 # --------------------------------------------------------------- doctor
+
+# same_api_server <token>: the API URL and the kube context must reach the same
+# API server, or the swaps land on one cluster while the checks read another.
+# The API answers with an x-operation-id; the API server it swaps logs it.
+same_api_server() {
+  local op sel n
+  op=$(curl -sS ${CURL_TLS[@]+"${CURL_TLS[@]}"} -m 20 -D - -o /dev/null -H "Authorization: Bearer $1" \
+    "${UPGRADE_TEST_API_URL}/api/hypershell/v1/gateways" 2>/dev/null \
+    | awk -F': ' 'tolower($1)=="x-operation-id" {print $2}' | tr -d '\r')
+  sel=$(kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy hypershell-api-server -o json 2>/dev/null \
+    | jq -r '.spec.selector.matchLabels // {} | to_entries | map(.key + "=" + .value) | join(",")')
+  if [[ -z "${op}" || -z "${sel}" ]]; then
+    echo "warn  could not tell whether ${UPGRADE_TEST_API_URL} is the API server in ${HYPERSHELL_NAMESPACE} (no operation id or selector)"
+    return 0
+  fi
+  for _ in 1 2 3 4 5; do
+    n=$(kubectl -n "${HYPERSHELL_NAMESPACE}" logs -l "${sel}" -c api-server --since=2m --tail=-1 2>/dev/null | grep -c "${op}")
+    [[ "${n}" -gt 0 ]] && break
+    sleep 2
+  done
+  if [[ "${n}" -gt 0 ]]; then
+    ok "${UPGRADE_TEST_API_URL} is the API server in ${HYPERSHELL_NAMESPACE} on this context"
+  elif kubectl auth can-i get pods/log -n "${HYPERSHELL_NAMESPACE}" >/dev/null 2>&1; then
+    no "${UPGRADE_TEST_API_URL} is not the API server in ${HYPERSHELL_NAMESPACE} on context '$(kube_context)': its request ${op} is not in that server's log (check KUBECONFIG and UPGRADE_TEST_API_URL)"
+  else
+    echo "warn  may not read API server logs, so could not tell whether ${UPGRADE_TEST_API_URL} is the API server in ${HYPERSHELL_NAMESPACE}"
+  fi
+}
 
 # Read-only preflight. Prints one line per need and fails if any is unmet.
 cmd_doctor() {
@@ -928,6 +1045,11 @@ cmd_doctor() {
         | (keys | any(test("argocd.argoproj.io|fluxcd.io")))
           or ((.["app.kubernetes.io/managed-by"] // "") | test("(?i)argo|flux"))' >/dev/null; then
       no "Deployment ${d} is owned by a GitOps or packaging tool, which would revert the swap; use a cluster nobody else reconciles"
+    elif kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy "${d}" -o json \
+        | jq -e '(.metadata.labels // {}) | has("app.kubernetes.io/instance")' >/dev/null; then
+      # Argo CD's older label tracking uses this label. Helm and Kustomize set it
+      # too, so it is a warning, not a failure.
+      echo "warn  Deployment ${d} has app.kubernetes.io/instance, which Argo CD label tracking uses; make sure nothing reconciles it"
     else
       ok "Deployment ${d} exists and nothing else reconciles it"
     fi
@@ -960,6 +1082,7 @@ cmd_doctor() {
       code=$(curl -sS ${CURL_TLS[@]+"${CURL_TLS[@]}"} -m 20 -o /dev/null -w '%{http_code}' \
         -H "Authorization: Bearer ${t}" "${UPGRADE_TEST_API_URL}/api/hypershell/v1/gateways" 2>/dev/null)
       if [[ "${code}" == 200 ]]; then ok "API ${UPGRADE_TEST_API_URL} lists gateways"; else no "API ${UPGRADE_TEST_API_URL} answered ${code:-nothing} to a gateway list"; fi
+      same_api_server "${t}"
       if jq -Rr 'split(".")[1] | gsub("-";"+") | gsub("_";"/") | . + "=" * ((4 - length % 4) % 4) | @base64d' <<<"${t}" 2>/dev/null \
         | grep -q 'platform:admin'; then
         ok "the token carries platform:admin (needed to set target_bundle)"
@@ -996,8 +1119,12 @@ cmd_doctor() {
 
   echo "# images"
   if [[ -f "${UPGRADE_TEST_DIR}/env" ]]; then
-    load_env
-    ok "stacks recorded: ${OLD_TAG} (${OLD_CONTROLLER_IMAGE}) -> ${NEW_TAG} (${NEW_CONTROLLER_IMAGE})"
+    load_env any
+    if [[ -n "${KUBE_CONTEXT:-}" && "${KUBE_CONTEXT}" != "$(kube_context)" ]]; then
+      no "stacks were recorded on context '${KUBE_CONTEXT}', not this one; run build again for this cluster"
+    else
+      ok "stacks recorded: ${OLD_TAG} (${OLD_CONTROLLER_IMAGE}) -> ${NEW_TAG} (${NEW_CONTROLLER_IMAGE})"
+    fi
   elif [[ "${UPGRADE_TEST_DRIVER}" == openshift-pr ]]; then
     if command -v skopeo >/dev/null; then
       ok "build will use the images of PR environment ${UPGRADE_TEST_PR_ENV} and main's Konflux images for the base"
@@ -1041,13 +1168,11 @@ case "${phase}" in
   build) cmd_build "$@" ;;
   old) cmd_old ;;
   fixtures) cmd_fixtures ;;
-  before) cmd_before ;;
-  pending) cmd_pending ;;
-  upgrade) cmd_upgrade ;;
-  after) cmd_after ;;
-  current) cmd_current ;;
-  reapply) cmd_reapply ;;
-  fresh) cmd_fresh ;;
+  # A phase run again replaces its earlier results, so a fixed FAIL goes away
+  # and no check is counted twice.
+  before|pending|upgrade|after|current|reapply|fresh)
+    forget_results "${phase}"
+    "cmd_${phase}" ;;
   report) cmd_report ;;
   all)
     cmd_doctor || die "doctor found problems; fix them before the test changes anything"

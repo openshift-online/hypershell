@@ -29,6 +29,11 @@ import type {
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
+import {
+  useDialogTypeahead,
+  type DialogTypeaheadOption,
+  type DialogTypeaheadOptionKind,
+} from "../shared/dialog-typeahead";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
   accessSearchDebounceMilliseconds,
@@ -147,10 +152,17 @@ function HelperMessage({
       );
       break;
     default:
+      // No account is entered, so the Grant access action stays disabled; say
+      // what is missing (WEB-ACC-04).
       item = (
-        <HelperTextItem>
-          {intl.formatMessage(messages.serviceAccountFinderHelp)}
-        </HelperTextItem>
+        <>
+          <HelperTextItem>
+            {intl.formatMessage(messages.serviceAccountFinderRequired)}
+          </HelperTextItem>
+          <HelperTextItem>
+            {intl.formatMessage(messages.serviceAccountFinderHelp)}
+          </HelperTextItem>
+        </>
       );
   }
   return (
@@ -252,11 +264,44 @@ export function PlatformServiceAccountFinder({
     setIsOpen(pastedClientId(value) === undefined);
   };
 
+  const showLoading = isSearchPending || accounts.isPending;
+  const showNoResults = !showLoading && items.length === 0 && !accounts.isError;
+  const options = items.map((item) => {
+    const reason = serviceAccountUnavailableReason(
+      intl.formatMessage,
+      item.status,
+    );
+    const kind: DialogTypeaheadOptionKind =
+      reason === null ? "selectable" : "unavailable";
+    return { item, kind, reason };
+  });
+  const typeaheadOptions: DialogTypeaheadOption[] = showLoading
+    ? [{ key: "loading", kind: "status" }]
+    : showNoResults
+      ? [{ key: "no-results", kind: "status" }]
+      : [
+          ...options.map((option) => ({
+            key: option.item.clientId,
+            kind: option.kind,
+          })),
+          ...(hasMore ? [{ key: "more", kind: "status" } as const] : []),
+        ];
+  // A pasted client ID keeps the menu closed, also on ArrowDown and ArrowUp
+  // (WEB-ACC-12). Keyboard selection and menu placement: WEB-UIEX-09.
+  const isMenuOpen = isOpen && !isPasted;
+  const typeahead = useDialogTypeahead({
+    inputId,
+    isOpen: isMenuOpen,
+    onChoose: choose,
+    onOpenChange: setIsOpen,
+    options: typeaheadOptions,
+  });
+
   const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
     <MenuToggle
       aria-label={intl.formatMessage(messages.serviceAccountFinderLabel)}
       isDisabled={isDisabled}
-      isExpanded={isOpen}
+      isExpanded={isMenuOpen}
       isFullWidth
       onClick={() => {
         setIsOpen((open) => !open && !isPasted);
@@ -270,12 +315,14 @@ export function PlatformServiceAccountFinder({
           aria-label={intl.formatMessage(messages.serviceAccountFinderLabel)}
           inputId={inputId}
           inputProps={{
+            ...typeahead.inputProps,
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || accounts.isFetching,
             "aria-describedby": helperId,
+            "aria-required": true,
             autoComplete: "off",
           }}
-          isExpanded={isOpen}
+          isExpanded={isMenuOpen}
           onChange={(_event, value) => {
             enter(value);
           }}
@@ -306,23 +353,14 @@ export function PlatformServiceAccountFinder({
     </MenuToggle>
   );
 
-  const showLoading = isSearchPending || accounts.isPending;
-  const showNoResults = !showLoading && items.length === 0 && !accounts.isError;
-
   return (
     <Stack hasGutter>
       <StackItem>
         <Select
+          {...typeahead.selectProps}
           id="gateway-access-service-account-select"
-          isOpen={isOpen && !isPasted}
+          isOpen={isMenuOpen}
           maxMenuHeight="min(20rem, 40vh)"
-          onOpenChange={setIsOpen}
-          onSelect={(_event, value) => {
-            if (typeof value === "string") {
-              choose(value);
-            }
-          }}
-          popperProps={{ preventOverflow: true }}
           selected={selectedOption?.clientId}
           toggle={toggle}
           variant="typeahead"
@@ -331,13 +369,20 @@ export function PlatformServiceAccountFinder({
             aria-label={intl.formatMessage(
               messages.serviceAccountFinderOptions,
             )}
+            id={typeahead.listId}
           >
             {showLoading ? (
-              <SelectOption isAriaDisabled key="loading" value={loadingValue}>
+              <SelectOption
+                {...typeahead.optionProps(0)}
+                isAriaDisabled
+                key="loading"
+                value={loadingValue}
+              >
                 {intl.formatMessage(messages.serviceAccountFinderLoading)}
               </SelectOption>
             ) : showNoResults ? (
               <SelectOption
+                {...typeahead.optionProps(0)}
                 isAriaDisabled
                 key="no-results"
                 value={noResultsValue}
@@ -346,24 +391,24 @@ export function PlatformServiceAccountFinder({
               </SelectOption>
             ) : (
               <>
-                {items.map((item) => {
-                  const reason = serviceAccountUnavailableReason(
-                    intl.formatMessage,
-                    item.status,
-                  );
-                  return (
-                    <SelectOption
-                      description={reason ?? item.clientId}
-                      isAriaDisabled={reason !== null}
-                      key={item.clientId}
-                      value={item.clientId}
-                    >
-                      {item.name}
-                    </SelectOption>
-                  );
-                })}
+                {options.map(({ item, reason }, index) => (
+                  <SelectOption
+                    {...typeahead.optionProps(index)}
+                    description={reason ?? item.clientId}
+                    isAriaDisabled={reason !== null}
+                    key={item.clientId}
+                    value={item.clientId}
+                  >
+                    {item.name}
+                  </SelectOption>
+                ))}
                 {hasMore ? (
-                  <SelectOption isAriaDisabled key="more" value={moreValue}>
+                  <SelectOption
+                    {...typeahead.optionProps(options.length)}
+                    isAriaDisabled
+                    key="more"
+                    value={moreValue}
+                  >
                     {intl.formatMessage(messages.serviceAccountFinderMore)}
                   </SelectOption>
                 ) : null}

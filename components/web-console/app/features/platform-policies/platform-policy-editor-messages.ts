@@ -26,7 +26,7 @@ export const editorMessages = defineMessages({
   pageDescriptionEdit: {
     id: "app.platformPolicies.editor.pageDescriptionEdit",
     defaultMessage:
-      "Change the Cedar rules, message, or gateways of this policy. Its enforcement setting does not change.",
+      "Change the Cedar rules, message, or gateways of this policy. Its enforcement setting doesn't change.",
     description: "Description under the edit platform policy heading.",
   },
   pageMetaDescription: {
@@ -100,10 +100,16 @@ export const editorMessages = defineMessages({
     description:
       "Helper text confirming the fleet default request is not forbidden.",
   },
+  defaultUnknown: {
+    id: "app.platformPolicies.editor.defaultUnknown",
+    defaultMessage: "Unknown",
+    description:
+      "Value of a fleet default request in the defaults helper text when the server did not report it.",
+  },
   defaultsForbidden: {
     id: "app.platformPolicies.editor.defaultsForbidden",
     defaultMessage:
-      "These rules reject the fleet defaults (CPU request {cpu}, memory request {memory}, GPUs 0). Every sandbox that omits a value would be rejected, so you cannot save them.",
+      "These rules reject the fleet defaults (CPU request {cpu}, memory request {memory}, GPUs 0). Every sandbox that omits a value would be rejected, so you can't save them.",
     description: "Error when the draft would forbid the fleet default request.",
   },
   fixProblems: {
@@ -121,7 +127,7 @@ export const editorMessages = defineMessages({
   validationUnavailable: {
     id: "app.platformPolicies.editor.validationUnavailable",
     defaultMessage:
-      "HyperShell could not validate the rules. Save stays disabled until validation succeeds.",
+      "HyperShell couldn't validate the rules. Save stays disabled until validation succeeds.",
     description: "Helper text when the validation request failed.",
   },
   problemsTitle: {
@@ -202,7 +208,7 @@ export const editorMessages = defineMessages({
   previewAllowed: {
     id: "app.platformPolicies.editor.previewAllowed",
     defaultMessage:
-      "The test request is allowed. Change it on the Test tab to see the text a user receives when OpenShell rejects a request.",
+      "The test request is allowed. Change it on the Test tab to see the text people receive when OpenShell rejects a request.",
     description: "Denial preview when the test request is allowed.",
   },
   previewDenialHelper: {
@@ -224,7 +230,7 @@ export const editorMessages = defineMessages({
   nameHelperEdit: {
     id: "app.platformPolicies.editor.nameHelperEdit",
     defaultMessage:
-      "The name identifies the policy in rejections and cannot change.",
+      "The name identifies the policy in rejections and can't change.",
     description: "Helper of the read-only name field when editing.",
   },
   nameRequired: {
@@ -239,7 +245,7 @@ export const editorMessages = defineMessages({
   },
   messageLabel: {
     id: "app.platformPolicies.editor.messageLabel",
-    defaultMessage: "Message for users",
+    defaultMessage: "Message for gateway members",
     description: "Label of the policy user message field.",
   },
   messageHelper: {
@@ -251,13 +257,13 @@ export const editorMessages = defineMessages({
   messageSecretsWarning: {
     id: "app.platformPolicies.editor.messageSecretsWarning",
     defaultMessage:
-      "Everyone who uses an affected gateway can read this message. Do not include secrets, credentials, or internal hostnames.",
+      "Everyone who uses an affected gateway can read this message. Don't include secrets, credentials, or internal hostnames.",
     description:
       "Warning on the user message field: the message is visible to every affected user.",
   },
   messageRequired: {
     id: "app.platformPolicies.editor.messageRequired",
-    defaultMessage: "Enter a message for users.",
+    defaultMessage: "Enter a message for gateway members.",
     description: "Error when the user message is empty.",
   },
   documentationLabel: {
@@ -274,7 +280,7 @@ export const editorMessages = defineMessages({
   documentationSuggestionHelper: {
     id: "app.platformPolicies.editor.documentationSuggestionHelper",
     defaultMessage:
-      "Users can open it without signing in, so the link works from the OpenShell CLI.",
+      "People can open it without logging in, so the link works from the OpenShell CLI.",
     description:
       "Helper text next to the documentation URL suggestion explaining that the page is public.",
   },
@@ -381,13 +387,13 @@ export const editorMessages = defineMessages({
   },
   saveDeniedTitle: {
     id: "app.platformPolicies.editor.saveDeniedTitle",
-    defaultMessage: "You do not have permission to change platform policies",
+    defaultMessage: "You don't have permission to change platform policies",
     description: "Title of the alert when a policy write returns 403.",
   },
   saveDeniedBody: {
     id: "app.platformPolicies.editor.saveDeniedBody",
     defaultMessage:
-      "Your platform-policy:admin access may have been removed. Ask a platform administrator for access. Your draft was not saved.",
+      "Your platform-policy:admin access may have been removed. Ask a platform administrator for access. Your draft wasn't saved.",
     description: "Body of the alert when a policy write returns 403.",
   },
   saveConflictTitle: {
@@ -407,28 +413,13 @@ export const editorMessages = defineMessages({
   },
   saveFailedTitle: {
     id: "app.platformPolicies.editor.saveFailedTitle",
-    defaultMessage: "Could not save the policy",
+    defaultMessage: "Couldn't save the policy",
     description: "Title of the alert when a policy write fails otherwise.",
   },
   saveFailedBody: {
     id: "app.platformPolicies.editor.saveFailedBody",
     defaultMessage: "Try again. Your draft is still here.",
     description: "Body of the alert when a policy write fails otherwise.",
-  },
-  loadFailedTitle: {
-    id: "app.platformPolicies.editor.loadFailedTitle",
-    defaultMessage: "Could not load the policy",
-    description: "Title when the policy to edit could not be loaded.",
-  },
-  loadingPolicy: {
-    id: "app.platformPolicies.editor.loadingPolicy",
-    defaultMessage: "Loading policy",
-    description: "Accessible label while the policy to edit loads.",
-  },
-  retry: {
-    id: "app.platformPolicies.editor.retry",
-    defaultMessage: "Try again",
-    description: "Button that retries loading the policy.",
   },
   sidePanelLabel: {
     id: "app.platformPolicies.editor.sidePanelLabel",

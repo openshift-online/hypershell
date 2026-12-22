@@ -90,15 +90,34 @@ describe("GatewayPage policies", () => {
     expect(toGatewayDetailTab("policies")).toBe("policies");
   });
 
-  // Verifies: WEB-GLIS-26
+  // Verifies: WEB-GLIS-07, WEB-CIT-01.01
+  it("ends the tab order with Policies and then CI trusts", () => {
+    renderGateway("policies");
+
+    expect(toGatewayDetailTab("ci-trusts")).toBe("ci-trusts");
+    const names = screen.getAllByRole("tab").map((tab) => tab.textContent);
+    expect(names.slice(-2)).toEqual(["Policies", "CI trusts"]);
+  });
+
+  // Verifies: WEB-GLIS-26, WEB-GLIS-29.07
   it("renders the read-only Policies tab", async () => {
+    const command =
+      "openshell sandbox create -g payments-gateway --name my-sandbox --cpu 3 --memory 6Gi";
     renderGateway("policies");
 
     expect(screen.getByRole("tab", { name: "Policies" })).toBeTruthy();
     expect(await screen.findByText("No platform policies")).toBeTruthy();
+    // The fitting command renders in the shared command block, whose copy
+    // action names the gateway.
     expect(
-      screen.getByDisplayValue(
-        "openshell sandbox create -g payments-gateway --name my-sandbox --cpu 3 --memory 6Gi",
+      await screen.findByRole("button", {
+        name: "Copy fitting sandbox command for payments-gateway",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.textContent === command && element.tagName === "CODE",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /edit/iu })).toBeNull();

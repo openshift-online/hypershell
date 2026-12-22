@@ -29,6 +29,12 @@ const (
 	EventType_EVENT_TYPE_CREATED     EventType = 1
 	EventType_EVENT_TYPE_UPDATED     EventType = 2
 	EventType_EVENT_TYPE_DELETED     EventType = 3
+	// A liveness frame on a watch stream. It carries no resource_id and no
+	// resource, and describes no change. The API server sends it only to a
+	// client that opened the stream with the request metadata entry
+	// x-hypershell-watch-heartbeat: 1 (watch-stream-heartbeats.spec.md,
+	// CTRL-WHB-01, CTRL-WHB-02).
+	EventType_EVENT_TYPE_HEARTBEAT EventType = 4
 )
 
 // Enum value maps for EventType.
@@ -38,12 +44,14 @@ var (
 		1: "EVENT_TYPE_CREATED",
 		2: "EVENT_TYPE_UPDATED",
 		3: "EVENT_TYPE_DELETED",
+		4: "EVENT_TYPE_HEARTBEAT",
 	}
 	EventType_value = map[string]int32{
 		"EVENT_TYPE_UNSPECIFIED": 0,
 		"EVENT_TYPE_CREATED":     1,
 		"EVENT_TYPE_UPDATED":     2,
 		"EVENT_TYPE_DELETED":     3,
+		"EVENT_TYPE_HEARTBEAT":   4,
 	}
 )
 
@@ -231,6 +239,54 @@ func (x *ListMeta) GetTotal() int32 {
 	return 0
 }
 
+// CISubjectEvents is the GitHub event list of a CI subject (data-model.spec.md
+// PLAT-DATA-25, subject key events). It is a message so that the field that
+// holds it has presence: an absent field means the key is not set, and an
+// empty names list is a set key with no names (which the API server refuses).
+type CISubjectEvents struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Names         []string               `protobuf:"bytes,1,rep,name=names,proto3" json:"names,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CISubjectEvents) Reset() {
+	*x = CISubjectEvents{}
+	mi := &file_hypershell_v1_common_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CISubjectEvents) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CISubjectEvents) ProtoMessage() {}
+
+func (x *CISubjectEvents) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_common_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CISubjectEvents.ProtoReflect.Descriptor instead.
+func (*CISubjectEvents) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_common_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CISubjectEvents) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
+}
+
 type Error struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -245,7 +301,7 @@ type Error struct {
 
 func (x *Error) Reset() {
 	*x = Error{}
-	mi := &file_hypershell_v1_common_proto_msgTypes[2]
+	mi := &file_hypershell_v1_common_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -257,7 +313,7 @@ func (x *Error) String() string {
 func (*Error) ProtoMessage() {}
 
 func (x *Error) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_common_proto_msgTypes[2]
+	mi := &file_hypershell_v1_common_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -270,7 +326,7 @@ func (x *Error) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Error.ProtoReflect.Descriptor instead.
 func (*Error) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_common_proto_rawDescGZIP(), []int{2}
+	return file_hypershell_v1_common_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Error) GetId() string {
@@ -337,19 +393,22 @@ const file_hypershell_v1_common_proto_rawDesc = "" +
 	"\bListMeta\x12\x12\n" +
 	"\x04page\x18\x01 \x01(\x05R\x04page\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x05R\x04size\x12\x14\n" +
-	"\x05total\x18\x03 \x01(\x05R\x05total\"\x8e\x01\n" +
+	"\x05total\x18\x03 \x01(\x05R\x05total\"'\n" +
+	"\x0fCISubjectEvents\x12\x14\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names\"\x8e\x01\n" +
 	"\x05Error\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04href\x18\x03 \x01(\tR\x04href\x12\x12\n" +
 	"\x04code\x18\x04 \x01(\x05R\x04code\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\x12!\n" +
-	"\foperation_id\x18\x06 \x01(\tR\voperationId*o\n" +
+	"\foperation_id\x18\x06 \x01(\tR\voperationId*\x89\x01\n" +
 	"\tEventType\x12\x1a\n" +
 	"\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12EVENT_TYPE_CREATED\x10\x01\x12\x16\n" +
 	"\x12EVENT_TYPE_UPDATED\x10\x02\x12\x16\n" +
-	"\x12EVENT_TYPE_DELETED\x10\x03BgZegithub.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1b\x06proto3"
+	"\x12EVENT_TYPE_DELETED\x10\x03\x12\x18\n" +
+	"\x14EVENT_TYPE_HEARTBEAT\x10\x04BgZegithub.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1b\x06proto3"
 
 var (
 	file_hypershell_v1_common_proto_rawDescOnce sync.Once
@@ -364,17 +423,18 @@ func file_hypershell_v1_common_proto_rawDescGZIP() []byte {
 }
 
 var file_hypershell_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_hypershell_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_hypershell_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_hypershell_v1_common_proto_goTypes = []any{
 	(EventType)(0),                // 0: hypershell.v1.EventType
 	(*ObjectReference)(nil),       // 1: hypershell.v1.ObjectReference
 	(*ListMeta)(nil),              // 2: hypershell.v1.ListMeta
-	(*Error)(nil),                 // 3: hypershell.v1.Error
-	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
+	(*CISubjectEvents)(nil),       // 3: hypershell.v1.CISubjectEvents
+	(*Error)(nil),                 // 4: hypershell.v1.Error
+	(*timestamppb.Timestamp)(nil), // 5: google.protobuf.Timestamp
 }
 var file_hypershell_v1_common_proto_depIdxs = []int32{
-	4, // 0: hypershell.v1.ObjectReference.created_at:type_name -> google.protobuf.Timestamp
-	4, // 1: hypershell.v1.ObjectReference.updated_at:type_name -> google.protobuf.Timestamp
+	5, // 0: hypershell.v1.ObjectReference.created_at:type_name -> google.protobuf.Timestamp
+	5, // 1: hypershell.v1.ObjectReference.updated_at:type_name -> google.protobuf.Timestamp
 	2, // [2:2] is the sub-list for method output_type
 	2, // [2:2] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name
@@ -394,7 +454,7 @@ func file_hypershell_v1_common_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hypershell_v1_common_proto_rawDesc), len(file_hypershell_v1_common_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

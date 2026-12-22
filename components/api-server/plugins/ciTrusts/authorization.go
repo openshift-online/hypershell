@@ -144,3 +144,29 @@ func (a *tenancyAuthorizer) readableGatewayScope(ctx context.Context) (gatewayID
 	}
 	return gatewayIDs, false, nil
 }
+
+// authorizeOptions authorizes the CI trust options of gatewayID
+// (PLAT-CITR-27, SEC-RBAC-22.06). It uses the read rule: a caller who may not
+// read the gateway's trusts is 404, the same response as for a gateway that
+// does not exist. canManage is the result of the write check
+// (CanManageGatewayResources). When RBAC is not enforced (nil authorizer)
+// every caller may read and manage.
+func (a *tenancyAuthorizer) authorizeOptions(ctx context.Context, gatewayID string) (canManage bool, svcErr *errors.ServiceError) {
+	if a == nil {
+		return true, nil
+	}
+	bindings, svcErr := a.callerBindings(ctx)
+	if svcErr != nil {
+		return false, svcErr
+	}
+	if !rbac.CanReadGatewayResources(bindings, gatewayID) {
+		return false, optionsNotFound()
+	}
+	return rbac.CanManageGatewayResources(bindings, gatewayID), nil
+}
+
+// optionsNotFound is the one 404 of the CI trust options, for an unknown
+// gateway and for a caller who may not read it (SEC-RBAC-10).
+func optionsNotFound() *errors.ServiceError {
+	return errors.NotFound("gateway not found")
+}

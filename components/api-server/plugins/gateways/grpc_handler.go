@@ -16,6 +16,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
 	pkgrbac "github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/watchheartbeat"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/sandboxEvents"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
@@ -24,6 +25,7 @@ import (
 )
 
 type gatewayGRPCHandler struct {
+	inventory inventoryStore
 	pb.UnimplementedGatewayServiceServer
 	service           GatewayService
 	generic           services.GenericService
@@ -259,22 +261,30 @@ func (h *gatewayGRPCHandler) CreateGateway(ctx context.Context, req *pb.CreateGa
 		serverDnsNamesJSON = &s
 	}
 
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	gateway := &Gateway{
-		Name:           req.Name,
-		ClusterId:      clusterID,
-		Placement:      placementJSON,
-		ExternalDns:    req.ExternalDns,
-		TlsMode:        req.TlsMode,
-		ServiceType:    req.ServiceType,
-		Status:         statusField,
-		Phase:          phase,
-		Image:          req.Image,
-		ServerDnsNames: serverDnsNamesJSON,
-		Oidc:           req.Oidc,
-		Route:          req.Route,
-		DedicatedRoute: req.DedicatedRoute,
-		WorkspaceMode:  req.WorkspaceMode,                // platform-managed; the service funnel defaults it to managed
-		RepositoryId:   pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		Name:            req.Name,
+		ClusterId:       clusterID,
+		Placement:       placementJSON,
+		ExternalDns:     req.ExternalDns,
+		TlsMode:         req.TlsMode,
+		ServiceType:     req.ServiceType,
+		Status:          statusField,
+		Phase:           phase,
+		Image:           req.Image,
+		ServerDnsNames:  serverDnsNamesJSON,
+		Oidc:            req.Oidc,
+		Route:           req.Route,
+		DedicatedRoute:  req.DedicatedRoute,
+		WorkspaceMode:   req.WorkspaceMode,                    // platform-managed; the service funnel defaults it to managed
+		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
+		SourcePath:      sourcePath,
 	}
 	result, svcErr := h.service.Create(ctx, gateway)
 	if svcErr != nil {
@@ -340,6 +350,17 @@ func (h *gatewayGRPCHandler) UpdateGateway(ctx context.Context, req *pb.UpdateGa
 	if err := pkgrbac.EnforceImportOwnership(ctx, gateway.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write (the control-plane status
+	// write-back) keeps the stored value. It never advances generation.
+	gateway.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, gateway.SourceCommitSha)
+	// PLAT-DATA-11 source path: an import write stores the request's path (validated
+	// before any write); a non-import write ignores it and keeps the stored value.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, gateway.SourcePath)
+	if pathErr != nil {
+		return nil, pathErr
+	}
+	gateway.SourcePath = sourcePath
 	if req.Name != nil {
 		gateway.Name = *req.Name
 	}
@@ -682,6 +703,14 @@ func (h *gatewayGRPCHandler) WatchGateways(req *pb.WatchGatewaysRequest, stream 
 	clusterFilter := req.GetClusterId()
 
 	ctx := stream.Context()
+	// Send heartbeats on an opted-in stream (CTRL-WHB-02, CTRL-WHB-03). Every
+	// frame sent on stream restarts the heartbeat timer.
+	hb := watchheartbeat.Wrap(stream, func() *pb.WatchGatewaysResponse {
+		return &pb.WatchGatewaysResponse{Type: pb.EventType_EVENT_TYPE_HEARTBEAT}
+	})
+	defer hb.Stop()
+	stream = hb
+
 	sub, err := broker.Subscribe(ctx)
 	if err != nil {
 		return status.Errorf(codes.Unavailable, "failed to subscribe: %v", err)
@@ -699,6 +728,12 @@ func (h *gatewayGRPCHandler) WatchGateways(req *pb.WatchGatewaysRequest, stream 
 
 	for {
 		select {
+		case <-hb.C():
+			// A heartbeat does no database, broker, or scope work (CTRL-WHB-04).
+			if err := hb.SendHeartbeat(); err != nil {
+				slog.DebugContext(ctx, "WatchGateways heartbeat send failed", "subscriber_id", sub.ID, "error", err)
+				return err
+			}
 		case <-ctx.Done():
 			slog.DebugContext(ctx, "WatchGateways subscriber disconnected", "subscriber_id", sub.ID)
 			return nil

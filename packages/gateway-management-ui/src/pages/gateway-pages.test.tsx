@@ -11,8 +11,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import { GatewayOperationError } from "../application/gateway-types";
 import { GatewayUiProvider } from "../gateway-ui-provider";
 import type { GatewayConnection } from "../gateways/gateway-connections";
+import { detailTabPanelClassName } from "../shared/detail-tab-panel";
 import { GatewayPage, GatewaysPage, toGatewayDetailTab } from "./gateway-pages";
 
 const previewGateway: GatewayConnection = {
@@ -161,13 +163,16 @@ function mockServiceAccountCollection() {
 function renderPage(
   Page: () => React.ReactNode,
   currentUser?: { isPlatformAdmin?: boolean; username?: string },
+  intlOptions: { locale?: string; timeZone?: string } = {},
 ) {
+  const { locale = "en", timeZone = "UTC" } = intlOptions;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
+  // A fixed time zone keeps date assertions stable on every machine.
   return render(
-    <IntlProvider locale="en">
+    <IntlProvider locale={locale} timeZone={timeZone}>
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
           currentUser={currentUser}
@@ -179,6 +184,42 @@ function renderPage(
       </QueryClientProvider>
     </IntlProvider>,
   );
+}
+
+/** The header's sort state; a header without `aria-sort` is not sorted. */
+function columnSortState(name: string): string {
+  return (
+    screen.getByRole("columnheader", { name }).getAttribute("aria-sort") ??
+    "none"
+  );
+}
+
+/** The text of each body cell in the named column, in row order. */
+function columnText(label: string): (string | null)[] {
+  return Array.from(
+    document.querySelectorAll(`td[data-label="${label}"]`),
+    (cell) => cell.textContent,
+  );
+}
+
+// Gateways with multi-digit, zero and omitted service counts (WEB-GLIS-02.12).
+const servicesSortGateways: GatewayConnection[] = [
+  { ...previewGateway, exposedServiceCount: 0, id: "gw-zero", name: "gw-zero" },
+  { ...previewGateway, exposedServiceCount: 2, id: "gw-two", name: "gw-two" },
+  { ...previewGateway, exposedServiceCount: 10, id: "gw-ten", name: "gw-ten" },
+  { ...previewGateway, id: "gw-none", name: "gw-none" },
+];
+
+// An empty service-account list offers Create both in the toolbar and in the
+// empty state (WEB-GLIS-31); the toolbar action comes first.
+async function findToolbarServiceAccountCreate() {
+  const [toolbarCreate] = await screen.findAllByRole("button", {
+    name: "Create gateway service account",
+  });
+  if (!toolbarCreate) {
+    throw new Error("The Create gateway service account action is missing.");
+  }
+  return toolbarCreate;
 }
 
 function openConnectionTab() {
@@ -194,6 +235,29 @@ function getConnectionStepToggle(title: string) {
 
 function expandConnectionStep(title: string) {
   fireEvent.click(getConnectionStepToggle(title));
+}
+
+// Some ICU versions put a narrow no-break space before the day period.
+function normalizeSpaces(value: string | null | undefined) {
+  return value?.replace(/\s/gu, " ");
+}
+
+// A small-ICU runtime has no data for most locales and falls back to English.
+function hasLocaleData(locale: string) {
+  return Intl.DateTimeFormat.supportedLocalesOf([locale]).length > 0;
+}
+
+function createdCell(gatewayName: string) {
+  return screen
+    .getByRole("row", { name: new RegExp(gatewayName, "u") })
+    .querySelector("[data-label='Created']");
+}
+
+function descriptionValue(term: string): string | null | undefined {
+  const termElement = Array.from(document.querySelectorAll("dt")).find(
+    (element) => element.textContent === term,
+  );
+  return termElement?.nextElementSibling?.textContent;
 }
 
 describe("gateway shell pages", () => {
@@ -219,6 +283,124 @@ describe("gateway shell pages", () => {
     navigateMock.mockResolvedValue(undefined);
   });
 
+  // Verifies: WEB-GLIS-33.03
+  it("mounts the services panel only in its gateway tab", () => {
+    const gateway = {
+      ...previewGateway,
+      canManageServices: true,
+      namespace: "demo",
+    };
+    const panel = "Service from this gateway";
+    renderPage(
+      () => (
+        <GatewayPage
+          gatewayId={gateway.id}
+          gateway={gateway}
+          services={panel}
+        />
+      ),
+      { isPlatformAdmin: false },
+    );
+    expect(screen.queryByText(panel)).toBeNull();
+    const tabs = screen.getAllByRole("tab");
+    const connection = screen.getByRole("tab", { name: "Connection" });
+    const services = screen.getByRole("tab", { name: "Services" });
+    expect(tabs[tabs.indexOf(connection) + 1]).toBe(services);
+    fireEvent.click(services);
+    expect(screen.getByText(panel)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(screen.queryByText(panel)).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-07.06
+  it("spaces each tab panel once below the tab bar", () => {
+    mockServiceAccountCollection();
+    const gateway = {
+      ...previewGateway,
+      canManageServices: true,
+      namespace: "demo",
+    };
+    renderPage(
+      () => (
+        <GatewayPage
+          gatewayId={gateway.id}
+          gateway={gateway}
+          services="Service from this gateway"
+        />
+      ),
+      { isPlatformAdmin: false },
+    );
+    const tabs = [
+      "Details",
+      "Connection",
+      "Services",
+      // A loading sub-collection tab keeps the same spacing.
+      "Gateway service accounts",
+    ];
+    for (const name of tabs) {
+      fireEvent.click(screen.getByRole("tab", { name }));
+      // The medium top spacer is on the panel's single root element, with no
+      // inline padding (patterns/detail-tab-section.md).
+      const content = screen.getByRole("tabpanel").children;
+      expect(content).toHaveLength(1);
+      expect(content[0]?.classList.contains(detailTabPanelClassName)).toBe(
+        true,
+      );
+    }
+  });
+  // Verifies: WEB-GLIS-33.03
+  it.each([false, true])(
+    "gates service deep links without a gateway role (platform admin %s)",
+    (isPlatformAdmin) => {
+      const gateway = {
+        ...previewGateway,
+        namespace: "demo",
+        canManageServices: false,
+      };
+      const panel = "Restricted service";
+      renderPage(
+        () => (
+          <GatewayPage
+            gatewayId={gateway.id}
+            gateway={gateway}
+            activeTab={toGatewayDetailTab("services")}
+            services={panel}
+            servicesDenied="Service permission required"
+          />
+        ),
+        { isPlatformAdmin },
+      );
+      expect(screen.queryByRole("tab", { name: "Services" })).toBeNull();
+      expect(screen.queryByText(panel)).toBeNull();
+      expect(screen.getByText("Service permission required")).toBeTruthy();
+    },
+  );
+  // Verifies: WEB-GLIS-07.04
+  it("states the page purpose under the gateway name", () => {
+    renderPage(() => (
+      <GatewayPage
+        gatewayId="gateway-1"
+        gateway={{
+          clusterId: "cluster-east",
+          id: "gateway-1",
+          name: "team-a",
+          namespace: "openshell",
+          phase: "Running",
+          status: "Ready",
+        }}
+      />
+    ));
+
+    const heading = screen.getByRole("heading", { level: 1, name: "team-a" });
+    const purpose = screen.getByText(
+      "Connect to this gateway, manage who can use it, and review its configuration and policies.",
+    );
+    expect(purpose.tagName).toBe("P");
+    const header = heading.closest('[data-page-region="header"]');
+    expect(header?.contains(purpose)).toBe(true);
+    expect(purpose.textContent).not.toContain("team-a");
+    expect(purpose.textContent).not.toContain("Ready");
+  });
   // Verifies: OSG-HLTH-06.02
   it("renders gateway details with the shared connection actions", async () => {
     const user = userEvent.setup();
@@ -310,7 +492,7 @@ describe("gateway shell pages", () => {
     await user.click(screen.getByRole("button", { name: "Actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     let dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete Team gateway?",
+      name: "Warning alert:Permanently delete Team gateway?",
     });
     const title = dialog.querySelector(".pf-v6-c-modal-box__title");
     expect(title?.className).toContain("pf-m-warning");
@@ -328,19 +510,23 @@ describe("gateway shell pages", () => {
     await user.click(screen.getByRole("button", { name: "Actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete Team gateway?",
+      name: "Warning alert:Permanently delete Team gateway?",
     });
-    await user.click(
-      within(dialog).getByRole("button", { name: "Delete gateway" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteGatewayMock).toHaveBeenCalledWith("gateway-1");
     });
     expect(
       screen.queryByRole("dialog", {
-        name: "Warning alert:Delete Team gateway?",
+        name: "Warning alert:Permanently delete Team gateway?",
       }),
     ).toBeNull();
+    // WEB-GLIS-32.02: the list shows the delete toast from navigation state.
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith("/", {
+        state: { deletedGatewayName: "Team gateway" },
+      });
+    });
   });
 
   it("renders a connection command without OIDC flags when OIDC is not configured", () => {
@@ -424,9 +610,7 @@ describe("gateway shell pages", () => {
     openConnectionTab();
     expandConnectionStep("Add this gateway");
 
-    expect(
-      screen.getByText("Waiting for gateway provisioning..."),
-    ).toBeTruthy();
+    expect(screen.getByText("Waiting for gateway provisioning")).toBeTruthy();
     expect(
       screen.queryByText(/openshell gateway add/u, { selector: "code" }),
     ).toBeNull();
@@ -449,9 +633,7 @@ describe("gateway shell pages", () => {
     openConnectionTab();
     expandConnectionStep("Add this gateway");
 
-    expect(
-      screen.getByText("Waiting for gateway provisioning..."),
-    ).toBeTruthy();
+    expect(screen.getByText("Waiting for gateway provisioning")).toBeTruthy();
     expect(
       screen.queryByText(/openshell gateway add/u, { selector: "code" }),
     ).toBeNull();
@@ -488,7 +670,7 @@ describe("gateway shell pages", () => {
   it("shows a disabled console button while the console is still provisioning", () => {
     // Once the gateway is ready to connect the button appears, but until the
     // control plane publishes the console address it stays disabled (with a
-    // "Provisioning console..." tooltip) rather than hidden, so its eventual
+    // "Provisioning the console" tooltip) rather than hidden, so its eventual
     // availability is discoverable.
     renderPage(() => (
       <GatewayPage
@@ -590,9 +772,7 @@ describe("gateway shell pages", () => {
         />
       ));
 
-      expect(
-        screen.queryByText("Waiting for gateway provisioning..."),
-      ).toBeNull();
+      expect(screen.queryByText("Waiting for gateway provisioning")).toBeNull();
       unmount();
     }
   });
@@ -722,11 +902,7 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { name: "Gateway service accounts" }),
     );
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Create gateway service account",
-      }),
-    );
+    await user.click(await findToolbarServiceAccountCreate());
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
@@ -743,11 +919,16 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { hidden: true, name: "Connection" }),
     );
+    const dialog = screen.getByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    expect(dialog).toBeTruthy();
     expect(
-      screen.getByRole("dialog", {
-        name: "Leave without saving the client secret?",
-      }),
-    ).toBeTruthy();
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Leave setup" }).className,
+    ).toContain("pf-m-danger");
 
     // Returning keeps the secret available and stays on the tab.
     await user.click(screen.getByRole("button", { name: "Return to setup" }));
@@ -775,11 +956,7 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { name: "Gateway service accounts" }),
     );
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Create gateway service account",
-      }),
-    );
+    await user.click(await findToolbarServiceAccountCreate());
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
@@ -826,11 +1003,7 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { name: "Gateway service accounts" }),
     );
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Create gateway service account",
-      }),
-    );
+    await user.click(await findToolbarServiceAccountCreate());
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
@@ -844,11 +1017,13 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { hidden: true, name: "Connection" }),
     );
+    const dialog = screen.getByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    expect(dialog).toBeTruthy();
     expect(
-      screen.getByRole("dialog", {
-        name: "Leave without saving the client secret?",
-      }),
-    ).toBeTruthy();
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
 
     resolveCreate(serviceAccountCreateResult);
   });
@@ -1042,6 +1217,7 @@ describe("gateway shell pages", () => {
     expect(getGatewayPlacementMock).toHaveBeenCalledTimes(2);
   });
 
+  // Verifies: WEB-GLIS-31.01
   it("shows an empty state when there are no gateways", () => {
     renderPage(() => <GatewaysPage gateways={[]} />);
 
@@ -1051,19 +1227,66 @@ describe("gateway shell pages", () => {
         name: "No gateways",
       }),
     ).toBeTruthy();
+    expect(
+      screen.getByText("Provisioned gateways will appear here."),
+    ).toBeTruthy();
+    const provisionLinks = screen.getAllByRole("link", {
+      name: "Provision gateway",
+    });
+    // The toolbar action and the empty-state action.
+    expect(provisionLinks).toHaveLength(2);
+    expect(provisionLinks.map((link) => link.getAttribute("href"))).toEqual([
+      "/gateways/new",
+      "/gateways/new",
+    ]);
   });
 
+  // Verifies: WEB-GLIS-31.02
+  it("offers only clear filters when no gateway matches the search", () => {
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={{
+          page: 1,
+          search: "zzz",
+          size: 20,
+          sortDirection: "asc",
+          sortField: "name",
+        }}
+        gateways={[]}
+      />
+    ));
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No matching gateways" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("link", { name: "Provision gateway" }),
+    ).toHaveLength(1);
+  });
+
+  // Verifies: WEB-GLIS-32.01, WEB-GLIS-32.02, WEB-GLIS-32.03
   it("shows and dismisses a deletion receipt after detail navigation", async () => {
     const user = userEvent.setup();
+    const onDismissDeletedGateway = vi.fn();
     renderPage(() => (
-      <GatewaysPage deletedGatewayName="Team gateway" gateways={[]} />
+      <GatewaysPage
+        deletedGatewayName="Team gateway"
+        gateways={[]}
+        onDismissDeletedGateway={onDismissDeletedGateway}
+      />
     ));
 
     expect(
       await screen.findByText("Gateway Team gateway deleted"),
     ).toBeTruthy();
+    expect(
+      screen.getByText(/being torn down in the background\.$/u),
+    ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText("Gateway Team gateway deleted")).toBeNull();
+    // The host clears the delete result from the navigation state.
+    expect(onDismissDeletedGateway).toHaveBeenCalledOnce();
   });
 
   it("loads the gateway list from the API", async () => {
@@ -1298,14 +1521,266 @@ describe("gateway shell pages", () => {
     expect(listGatewaysMock).toHaveBeenCalledOnce();
   });
 
-  it("shows gateway API failures", async () => {
-    listGatewaysMock.mockRejectedValue(new Error("unavailable"));
+  // Verifies: WEB-GLIS-30.01
+  it("keeps the page header when the gateway list fails to load", async () => {
+    listGatewaysMock.mockRejectedValue(
+      new GatewayOperationError("unavailable"),
+    );
 
     renderPage(GatewaysPage);
 
+    const alert = await screen.findByRole("alert");
+    expect(alert.classList.contains("pf-m-danger")).toBe(true);
+    expect(alert.classList.contains("pf-m-inline")).toBe(true);
+    expect(within(alert).getByText("Couldn't load gateways")).toBeTruthy();
     expect(
-      await screen.findByText("Gateways could not be loaded"),
+      within(alert).getByText("The gateways couldn't be loaded. Try again."),
     ).toBeTruthy();
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    expect(retry.disabled).toBe(false);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Provision gateway" })
+        .getAttribute("href"),
+    ).toBe("/gateways/new");
+    expect(screen.queryByText("No gateways")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  // Verifies: WEB-GLIS-30.02
+  it("disables Retry and shows progress until the gateway list loads", async () => {
+    const user = userEvent.setup();
+    let resolveRetry: (value: unknown) => void = () => undefined;
+    listGatewaysMock
+      .mockRejectedValueOnce(new GatewayOperationError("unavailable"))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveRetry = resolve;
+        }),
+      );
+
+    renderPage(GatewaysPage);
+
+    const alert = await screen.findByRole("alert");
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    await user.click(retry);
+
+    await waitFor(() => {
+      expect(retry.disabled).toBe(true);
+    });
+    expect(within(retry).getByRole("progressbar")).toBeTruthy();
+    expect(listGatewaysMock).toHaveBeenCalledTimes(2);
+
+    resolveRetry({
+      items: [gatewayResponse("gateway-1", "Team gateway")],
+      page: 1,
+      size: 20,
+      total: 1,
+    });
+
+    expect(
+      await screen.findByRole("link", { name: "Team gateway" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Couldn't load gateways")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-30.03
+  it("keeps the recoverable error when a gateway list retry fails", async () => {
+    const user = userEvent.setup();
+    let rejectRetry: (reason: Error) => void = () => undefined;
+    listGatewaysMock
+      .mockRejectedValueOnce(new GatewayOperationError("unavailable"))
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          rejectRetry = reject;
+        }),
+      );
+
+    renderPage(GatewaysPage);
+
+    const alert = await screen.findByRole("alert");
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    await user.click(retry);
+    await waitFor(() => {
+      expect(retry.disabled).toBe(true);
+    });
+
+    rejectRetry(new GatewayOperationError("unavailable"));
+
+    await waitFor(() => {
+      expect(retry.disabled).toBe(false);
+    });
+    expect(listGatewaysMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Couldn't load gateways")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBe(retry);
+  });
+
+  // Verifies: WEB-GLIS-30.04
+  it("offers no retry when the gateway list is denied", async () => {
+    listGatewaysMock.mockRejectedValue(new GatewayOperationError("denied"));
+
+    renderPage(GatewaysPage);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("You can't view gateways")).toBeTruthy();
+    expect(
+      within(alert).getByText(
+        "You do not have permission to do this. Ask a platform admin for help.",
+      ),
+    ).toBeTruthy();
+    expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-30.01
+  it("treats a not-found gateway list failure as recoverable", async () => {
+    listGatewaysMock.mockRejectedValue(new GatewayOperationError("not-found"));
+
+    renderPage(GatewaysPage);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't load gateways")).toBeTruthy();
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-30.07
+  it("shows a labelled spinner in place of the table while the list loads", () => {
+    listGatewaysMock.mockReturnValue(new Promise(() => undefined));
+
+    renderPage(GatewaysPage);
+
+    expect(screen.getByLabelText("Loading gateways")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Provision gateway" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No gateways")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-30.05
+  it("offers retry and a way back when a gateway fails to load", async () => {
+    const user = userEvent.setup();
+    gatewayOperations.getGateway
+      .mockRejectedValueOnce(new GatewayOperationError("unknown"))
+      .mockResolvedValueOnce(gatewayResponse("gw-1", "Team gateway"));
+
+    renderPage(() => <GatewayPage gatewayId="gw-1" />);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't load the gateway")).toBeTruthy();
+    expect(
+      within(alert).getByText("The gateway couldn't be loaded. Try again."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/");
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
+
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Team gateway" }),
+    ).toBeTruthy();
+    expect(gatewayOperations.getGateway).toHaveBeenCalledTimes(2);
+  });
+
+  // Verifies: WEB-GLIS-30.05
+  it("keeps the gateway alert with Retry disabled while a retry is in flight", async () => {
+    const user = userEvent.setup();
+    let rejectRetry: (reason: Error) => void = () => undefined;
+    gatewayOperations.getGateway
+      .mockRejectedValueOnce(new GatewayOperationError("unknown"))
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          rejectRetry = reject;
+        }),
+      );
+
+    renderPage(() => <GatewayPage gatewayId="gw-1" />);
+
+    const alert = await screen.findByRole("alert");
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    await user.click(retry);
+
+    await waitFor(() => {
+      expect(retry.disabled).toBe(true);
+    });
+    expect(within(retry).getByRole("progressbar")).toBeTruthy();
+    expect(screen.queryByLabelText("Loading the gateway")).toBeNull();
+    expect(screen.getByRole("link", { name: "Go to gateways" })).toBeTruthy();
+
+    rejectRetry(new GatewayOperationError("unknown"));
+
+    await waitFor(() => {
+      expect(retry.disabled).toBe(false);
+    });
+    expect(screen.getByText("Couldn't load the gateway")).toBeTruthy();
+    expect(gatewayOperations.getGateway).toHaveBeenCalledTimes(2);
+  });
+
+  // Verifies: WEB-GLIS-30.06
+  it("distinguishes a denied gateway from a missing one", async () => {
+    gatewayOperations.getGateway.mockRejectedValue(
+      new GatewayOperationError("denied"),
+    );
+    const { unmount } = renderPage(() => <GatewayPage gatewayId="gw-1" />);
+
+    let alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("You can't view this gateway")).toBeTruthy();
+    expect(
+      within(alert).getByText(
+        "You do not have permission to do this. Ask a platform admin for help.",
+      ),
+    ).toBeTruthy();
+    expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/");
+    unmount();
+
+    gatewayOperations.getGateway.mockRejectedValue(
+      new GatewayOperationError("not-found"),
+    );
+    renderPage(() => <GatewayPage gatewayId="gw-2" />);
+
+    alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Gateway not found")).toBeTruthy();
+    expect(
+      within(alert).getByText(
+        "The gateway may have been deleted, or you may no longer have access to it.",
+      ),
+    ).toBeTruthy();
+    expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/");
+  });
+
+  // Verifies: WEB-GLIS-30.07
+  it("shows a labelled spinner while a gateway loads", () => {
+    gatewayOperations.getGateway.mockReturnValue(new Promise(() => undefined));
+
+    renderPage(() => <GatewayPage gatewayId="gw-1" />);
+
+    expect(screen.getByLabelText("Loading the gateway")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
   });
 
   it("delegates authoritative sort and filter state to its host", async () => {
@@ -1350,7 +1825,7 @@ describe("gateway shell pages", () => {
       />
     ));
 
-    const table = screen.getByRole("grid", { name: "OpenShell Gateways" });
+    const table = screen.getByRole("grid", { name: "OpenShell gateways" });
     await user.click(
       within(table).getByRole("button", { name: "Gateway name" }),
     );
@@ -1465,11 +1940,102 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-I18N-01, WEB-GLIS-02.10
+  it("shows the created date and time in the shared format and Unknown when missing or invalid", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          previewGateway,
+          {
+            ...previewGateway,
+            createdAt: undefined,
+            id: "gw-a",
+            name: "gw-a",
+          },
+          {
+            ...previewGateway,
+            createdAt: "not-a-date",
+            id: "gw-b",
+            name: "gw-b",
+          },
+        ]}
+      />
+    ));
+
+    const validCell = createdCell("openshell-gateway-test");
+    expect(validCell?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-08-10T14:30:00Z",
+    );
+    expect(normalizeSpaces(validCell?.textContent)).toBe(
+      "Aug 10, 2026, 2:30:00 PM UTC",
+    );
+    for (const name of ["gw-a", "gw-b"]) {
+      const cell = createdCell(name);
+      expect(cell?.textContent).toBe("Unknown");
+      expect(cell?.querySelector("time")).toBeNull();
+    }
+    expect(screen.queryByText("not-a-date")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-02.08
+  it("shows Created in the browser's local time to the second with the time zone", () => {
+    renderPage(
+      () => (
+        <GatewaysPage
+          gateways={[
+            {
+              ...previewGateway,
+              createdAt: "2026-12-17T04:35:25Z",
+              id: "gw-a",
+              name: "gw-a",
+            },
+          ]}
+        />
+      ),
+      undefined,
+      { locale: "en-US", timeZone: "America/New_York" },
+    );
+
+    const cell = createdCell("gw-a");
+    expect(normalizeSpaces(cell?.textContent)).toBe(
+      "Dec 16, 2026, 11:35:25 PM EST",
+    );
+    expect(cell?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-12-17T04:35:25Z",
+    );
+  });
+
+  // Verifies: WEB-GLIS-02.09
+  it.skipIf(!hasLocaleData("de-DE"))("formats Created for the locale", () => {
+    renderPage(
+      () => (
+        <GatewaysPage
+          gateways={[
+            {
+              ...previewGateway,
+              createdAt: "2026-12-17T04:35:25Z",
+              id: "gw-a",
+              name: "gw-a",
+            },
+          ]}
+        />
+      ),
+      undefined,
+      { locale: "de-DE", timeZone: "Europe/Berlin" },
+    );
+
+    expect(normalizeSpaces(createdCell("gw-a")?.textContent)).toBe(
+      "17. Dez. 2026, 5:35:25 MEZ",
+    );
+  });
+
   it("links the gateway list to provisioning", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
 
     expect(screen.getByRole("columnheader", { name: "Created" })).toBeTruthy();
-    expect(screen.getByText("Aug 10, 2026")).toBeTruthy();
+    expect(
+      normalizeSpaces(createdCell("openshell-gateway-test")?.textContent),
+    ).toBe("Aug 10, 2026, 2:30:00 PM UTC");
     expect(
       screen
         .getByRole("link", { name: "Provision gateway" })
@@ -1477,19 +2043,20 @@ describe("gateway shell pages", () => {
     ).toBe("/gateways/new");
   });
 
-  // Verifies: OSG-SBX-05.01, OSG-SBX-05.02
-  it("shows the active sandbox count with a not-available fallback when unset", () => {
+  // Verifies: OSG-SBX-05.01, OSG-SBX-05.02, WEB-GLIS-02.07
+  it("shows Unknown for an unset sandbox count and Not available for an omitted service count", () => {
     renderPage(() => (
       <GatewaysPage
         gateways={[
           {
             ...previewGateway,
             activeSandboxCount: 3,
+            exposedServiceCount: 0,
             id: "gw-busy",
             name: "gw-busy",
           },
           // activeSandboxCount deliberately omitted: an unset count must render
-          // the not-available fallback rather than a misleading zero.
+          // the Unknown value rather than a misleading zero.
           { ...previewGateway, id: "gw-idle", name: "gw-idle" },
         ]}
       />
@@ -1504,7 +2071,13 @@ describe("gateway shell pages", () => {
 
     const idleRow = screen.getByRole("row", { name: /gw-idle/u });
     const sandboxCell = idleRow.querySelector("[data-label='Sandboxes']");
-    expect(sandboxCell?.textContent).toBe("Not available");
+    expect(busyRow.querySelector("[data-label='Services']")?.textContent).toBe(
+      "0",
+    );
+    expect(idleRow.querySelector("[data-label='Services']")?.textContent).toBe(
+      "Not available",
+    );
+    expect(sandboxCell?.textContent).toBe("Unknown");
   });
 
   it("sorts the gateway list by creation date", async () => {
@@ -1556,7 +2129,10 @@ describe("gateway shell pages", () => {
       screen.getByRole("columnheader", { name: "Created by" }),
     ).toBeTruthy();
     expect(screen.getByText("kim-developer")).toBeTruthy();
-    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    const noCreatorRow = screen.getByRole("row", { name: /no-creator/u });
+    expect(
+      noCreatorRow.querySelector("[data-label='Created by']")?.textContent,
+    ).toBe("Unknown");
 
     adminPage.unmount();
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
@@ -1633,6 +2209,148 @@ describe("gateway shell pages", () => {
     );
   });
 
+  // Verifies: WEB-GLIS-02.15
+  it("sorts by Services from the keyboard", async () => {
+    const user = userEvent.setup();
+    const onCollectionStateChange = vi.fn();
+    const collectionState = {
+      page: 1,
+      search: "",
+      size: 20,
+      sortDirection: "asc" as const,
+      sortField: "name" as const,
+    };
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={collectionState}
+        gateways={servicesSortGateways}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("none");
+    screen.getByRole("button", { name: "Services" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(onCollectionStateChange).toHaveBeenCalledWith(
+      {
+        ...collectionState,
+        onlyMine: false,
+        page: 1,
+        sortDirection: "asc",
+        sortField: "exposedServices",
+      },
+      "sort",
+    );
+  });
+
+  // Verifies: WEB-GLIS-02.12, WEB-GLIS-02.15
+  it("shows the Services sort state and reverses it", async () => {
+    const user = userEvent.setup();
+    const onCollectionStateChange = vi.fn();
+    const collectionState = {
+      page: 1,
+      search: "",
+      size: 20,
+      sortDirection: "asc" as const,
+      sortField: "exposedServices" as const,
+    };
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={collectionState}
+        gateways={servicesSortGateways}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("ascending");
+    expect(columnSortState("Created")).toBe("none");
+    // The API returns the page in count order; the page keeps that order.
+    expect(columnText("Gateway name")).toEqual([
+      "gw-zero",
+      "gw-two",
+      "gw-ten",
+      "gw-none",
+    ]);
+    expect(columnText("Services")).toEqual(["0", "2", "10", "Not available"]);
+
+    await user.click(screen.getByRole("button", { name: "Services" }));
+
+    expect(onCollectionStateChange).toHaveBeenCalledWith(
+      {
+        ...collectionState,
+        onlyMine: false,
+        page: 1,
+        sortDirection: "desc",
+      },
+      "sort",
+    );
+    expect(listGatewaysMock).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-GLIS-02.16
+  it("keeps the Services column while it is the sort on a page with no counts", () => {
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={{
+          page: 2,
+          search: "",
+          size: 20,
+          sortDirection: "desc",
+          sortField: "exposedServices",
+        }}
+        gateways={[{ ...previewGateway, canManageServices: false }]}
+        onCollectionStateChange={vi.fn()}
+      />
+    ));
+
+    expect(columnSortState("Services")).toBe("descending");
+    expect(screen.getByText("Not available")).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-02.17
+  it("shows the recoverable error when the API rejects the Services sort", async () => {
+    listGatewaysMock.mockRejectedValue(new GatewayOperationError("unknown"));
+    const onCollectionStateChange = vi.fn();
+
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={{
+          page: 1,
+          search: "",
+          size: 20,
+          sortDirection: "desc",
+          sortField: "exposedServices",
+        }}
+        onCollectionStateChange={onCollectionStateChange}
+      />
+    ));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't load gateways")).toBeTruthy();
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    expect(retry.disabled).toBe(false);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Provision gateway" })
+        .getAttribute("href"),
+    ).toBe("/gateways/new");
+    expect(listGatewaysMock).toHaveBeenCalledOnce();
+    expect(listGatewaysMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sortDirection: "desc",
+        sortField: "exposedServices",
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(onCollectionStateChange).not.toHaveBeenCalled();
+  });
+
   it("renders Running with a semantic icon and no label chip", () => {
     renderPage(() => (
       <GatewaysPage gateways={[{ ...previewGateway, status: "Running" }]} />
@@ -1645,11 +2363,31 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-GLIS-02.07
+  it("omits the Services column without an enabled gateway", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[{ ...previewGateway, canManageServices: false }]}
+      />
+    ));
+    expect(screen.queryByRole("columnheader", { name: "Services" })).toBeNull();
+  });
+
+  it("shows the Services column while an eligible gateway awaits inventory", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[{ ...previewGateway, canManageServices: true }]}
+      />
+    ));
+    expect(screen.getByRole("columnheader", { name: "Services" })).toBeTruthy();
+  });
+
   it("renders the mockup table columns, headers, and widths", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
     const expectedColumns = [
       { name: "Gateway name", width: "25%" },
       { name: "Sandboxes", width: "15%" },
+
       { name: "Status", width: "15%" },
       { name: "Version", width: "10%" },
       { name: "Created", width: "20%" },
@@ -1793,21 +2531,26 @@ describe("gateway shell pages", () => {
       }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete openshell-gateway-test?",
+      name: "Warning alert:Permanently delete openshell-gateway-test?",
     });
     const title = dialog.querySelector(".pf-v6-c-modal-box__title");
     expect(title?.className).toContain("pf-m-warning");
     expect(
       title?.querySelector(".pf-v6-c-modal-box__title-icon svg"),
     ).toBeTruthy();
-    await user.click(
-      within(dialog).getByRole("button", { name: "Delete gateway" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteGatewayMock).toHaveBeenCalledWith("openshell-gateway-test");
     });
     expect(
       await screen.findByText("Gateway openshell-gateway-test deleted"),
+    ).toBeTruthy();
+    // WEB-GLIS-32.01: the toast reports an accepted delete whose teardown
+    // continues in the background.
+    expect(
+      screen.getByText(
+        "The gateway is being removed from the platform. Its workload, database, and routing are being torn down in the background.",
+      ),
     ).toBeTruthy();
   });
 
@@ -1823,22 +2566,18 @@ describe("gateway shell pages", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     const dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete openshell-gateway-test?",
+      name: "Warning alert:Permanently delete openshell-gateway-test?",
     });
-    await user.click(
-      within(dialog).getByRole("button", { name: "Delete gateway" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-    expect(
-      await within(dialog).findByText("Gateway could not be deleted"),
-    ).toBeTruthy();
+    expect(await within(dialog).findByText("Gateway not deleted")).toBeTruthy();
     expect(
       within(dialog).getByText("No changes were made. Try again."),
     ).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(
       screen.queryByRole("dialog", {
-        name: "Warning alert:Delete openshell-gateway-test?",
+        name: "Warning alert:Permanently delete openshell-gateway-test?",
       }),
     ).toBeNull();
   });
@@ -1856,7 +2595,7 @@ describe("gateway shell pages", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     const dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete openshell-gateway-test?",
+      name: "Warning alert:Permanently delete openshell-gateway-test?",
     });
     expect(
       within(dialog).getByText(
@@ -1865,9 +2604,7 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
 
     // The warning is advisory: the delete button is still actionable.
-    await user.click(
-      within(dialog).getByRole("button", { name: "Delete gateway" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteGatewayMock).toHaveBeenCalledWith("openshell-gateway-test");
     });
@@ -1886,9 +2623,59 @@ describe("gateway shell pages", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     const dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete openshell-gateway-test?",
+      name: "Warning alert:Permanently delete openshell-gateway-test?",
     });
     expect(within(dialog).queryByText(/active sandbox/u)).toBeNull();
+  });
+
+  // Verifies: WEB-UIEX-03
+  it("explains the disabled rename while the name is unchanged", async () => {
+    const user = userEvent.setup();
+    renderPage(() => <GatewaysPage gateways={previewGateways} />);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Actions for openshell-gateway-test",
+      }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Rename gateway" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Rename openshell-gateway-test",
+    });
+    const nameInput = within(dialog).getByRole("textbox", {
+      name: "Gateway name",
+    });
+    const submit = within(dialog).getByRole("button", {
+      name: "Rename gateway",
+    });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Enter a new name.")).toBeTruthy();
+    const describedBy = nameInput.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "Enter a new name.",
+    );
+
+    await user.clear(nameInput);
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+
+    // A name of only spaces is still missing.
+    await user.type(nameInput, " ");
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+
+    // Surrounding spaces do not change the name.
+    await user.clear(nameInput);
+    await user.type(nameInput, "openshell-gateway-test ");
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Enter a new name.")).toBeTruthy();
+    expect(within(dialog).queryByText("This field is required.")).toBeNull();
+
+    await user.type(nameInput, "2");
+    expect(within(dialog).queryByText("Enter a new name.")).toBeNull();
+    expect(nameInput.getAttribute("aria-describedby")).toBeNull();
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    expect(renameGatewayMock).not.toHaveBeenCalled();
   });
 
   it("validates and recovers from a failed gateway rename", async () => {
@@ -1909,21 +2696,19 @@ describe("gateway shell pages", () => {
       name: "Gateway name",
     });
     await user.clear(nameInput);
-    await user.click(
-      within(dialog).getByRole("button", { name: "Rename gateway" }),
-    );
     expect(
-      await within(dialog).findByText("This field is required."),
-    ).toBeTruthy();
+      within(dialog)
+        .getByRole("button", { name: "Rename gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
     expect(renameGatewayMock).not.toHaveBeenCalled();
 
     await user.type(nameInput, "Existing gateway");
     await user.click(
       within(dialog).getByRole("button", { name: "Rename gateway" }),
     );
-    expect(
-      await within(dialog).findByText("Gateway could not be renamed"),
-    ).toBeTruthy();
+    expect(await within(dialog).findByText("Gateway not renamed")).toBeTruthy();
     expect(
       within(dialog).getByText(
         "No changes were made. Choose a different name or try again.",
@@ -1932,9 +2717,7 @@ describe("gateway shell pages", () => {
 
     await user.clear(nameInput);
     await user.type(nameInput, "Another gateway");
-    expect(
-      within(dialog).queryByText("Gateway could not be renamed"),
-    ).toBeNull();
+    expect(within(dialog).queryByText("Gateway not renamed")).toBeNull();
   });
 
   it("reports and dismisses a failed endpoint copy", async () => {
@@ -1958,19 +2741,19 @@ describe("gateway shell pages", () => {
 
     expect(
       await screen.findByText(
-        "Endpoint for openshell-gateway-test could not be copied",
+        "Couldn't copy the endpoint for openshell-gateway-test",
       ),
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(
       screen.queryByText(
-        "Endpoint for openshell-gateway-test could not be copied",
+        "Couldn't copy the endpoint for openshell-gateway-test",
       ),
     ).toBeNull();
   });
 
   // Verifies: WEB-VER-01.02
-  it("shows the running version as its own column with a placeholder (WEB-VER-01)", () => {
+  it("shows the running version as its own column with Unknown (WEB-VER-01)", () => {
     renderPage(() => (
       <GatewaysPage
         gateways={[
@@ -1990,8 +2773,10 @@ describe("gateway shell pages", () => {
     expect(versionCell?.getAttribute("data-label")).toBe("Version");
     // No chip on list rows (WEB-VER-01).
     expect(versionCell?.querySelector(".pf-v6-c-label")).toBeNull();
-    const placeholderRow = screen.getByText("no-version").closest("tr");
-    expect(within(placeholderRow as HTMLElement).getByText("-")).toBeTruthy();
+    const noVersionRow = screen.getByRole("row", { name: /no-version/u });
+    expect(
+      noVersionRow.querySelector("[data-label='Version']")?.textContent,
+    ).toBe("Unknown");
   });
 
   it("sorts the gateway list by the version column (WEB-VER-01)", async () => {
@@ -2059,7 +2844,7 @@ describe("gateway shell pages", () => {
   });
 
   // Verifies: WEB-VER-02.02
-  it("omits the header chip and shows a Details placeholder without a version (WEB-VER-02)", async () => {
+  it("omits the header chip and shows Unknown in Details without a version (WEB-VER-02)", async () => {
     const user = userEvent.setup();
     renderPage(() => (
       <GatewayPage
@@ -2078,10 +2863,7 @@ describe("gateway shell pages", () => {
     expect(screen.queryByLabelText(/Running version/)).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "Details" }));
-    const detailsList = screen
-      .getByText("Version", { exact: true })
-      .closest("dl");
-    expect(within(detailsList as HTMLElement).getByText("-")).toBeTruthy();
+    expect(descriptionValue("Version")).toBe("Unknown");
   });
 
   const bulkGateway = (
@@ -2117,12 +2899,8 @@ describe("gateway shell pages", () => {
     });
     expect((viewOnly as HTMLInputElement).disabled).toBe(true);
 
-    // Delete starts disabled with nothing selected.
-    expect(
-      screen
-        .getByRole("button", { name: "Delete 0 selected gateways" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    // With nothing selected the toolbar shows no bulk action (WEB-UIEX-08.10).
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
 
     await user.click(
       screen.getByRole("checkbox", { name: "Select gateway gw-a" }),
@@ -2149,6 +2927,98 @@ describe("gateway shell pages", () => {
         name: "Select gateways on this page",
       }),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-UIEX-08.10
+  it("shows the selection control and no bulk action until a gateway is selected", async () => {
+    const user = userEvent.setup();
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          bulkGateway("gw-a", "gw-a", true),
+          bulkGateway("gw-b", "gw-b", true),
+        ]}
+      />
+    ));
+
+    // The header bulk-selection control is visible before any selection, but
+    // no bulk action is shown, enabled or disabled.
+    expect(
+      screen.getByRole("checkbox", { name: "Select gateways on this page" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear selection" }),
+    ).toBeNull();
+
+    const rowCheckbox = screen.getByRole("checkbox", {
+      name: "Select gateway gw-a",
+    });
+    await user.click(rowCheckbox);
+    expect(
+      screen
+        .getByRole("button", { name: "Delete 1 selected gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: "Clear selection" }),
+    ).toBeTruthy();
+
+    // Deselecting the only selected gateway removes the bulk actions again.
+    await user.click(rowCheckbox);
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear selection" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("checkbox", { name: "Select gateways on this page" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-UIEX-08.10
+  it("keeps bulk Delete visible and disabled while deletion requests run", async () => {
+    const user = userEvent.setup();
+    let finishDeletion: () => void = () => undefined;
+    deleteGatewayMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDeletion = resolve;
+        }),
+    );
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          bulkGateway("gw-a", "gw-a", true),
+          bulkGateway("gw-b", "gw-b", true),
+        ]}
+      />
+    ));
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select gateway gw-a" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Delete 1 selected gateway" }),
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() => {
+      expect(deleteGatewayMock).toHaveBeenCalledWith("gw-a");
+    });
+
+    // While the request runs, bulk Delete stays visible but cannot start a
+    // second deletion.
+    const bulkDeleteButton = screen.getByRole("button", {
+      hidden: true,
+      name: /^Delete \d+ selected gateways?$/u,
+    });
+    expect(bulkDeleteButton.hasAttribute("disabled")).toBe(true);
+
+    finishDeletion();
+    await screen.findByText("1 gateway deletion accepted");
   });
 
   // Verifies: WEB-UIEX-08.01, WEB-UIEX-08.03
@@ -2235,7 +3105,9 @@ describe("gateway shell pages", () => {
       screen.getByRole("button", { name: "Delete 2 selected gateways" }),
     );
 
-    const dialog = screen.getByRole("dialog", { name: /Delete 2 gateways\?/u });
+    const dialog = screen.getByRole("dialog", {
+      name: /Permanently delete 2 gateways\?/u,
+    });
     expect(within(dialog).getByText("gw-a")).toBeTruthy();
     expect(within(dialog).getByText("gw-b")).toBeTruthy();
     // The bulk confirmation shares the per-row delete's active-sandbox warning.
@@ -2248,7 +3120,9 @@ describe("gateway shell pages", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(deleteGatewayMock).not.toHaveBeenCalled();
     expect(
-      screen.queryByRole("dialog", { name: /Delete 2 gateways\?/u }),
+      screen.queryByRole("dialog", {
+        name: /Permanently delete 2 gateways\?/u,
+      }),
     ).toBeNull();
     // Cancelling leaves the selection unchanged.
     expect(screen.getByText("2 selected")).toBeTruthy();
@@ -2280,7 +3154,11 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete 2 selected gateways" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete 2 gateways" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
 
     await waitFor(() => {
       expect(deleteGatewayMock).toHaveBeenCalledWith("gw-a");
@@ -2351,7 +3229,11 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete 1 selected gateway" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete 1 gateway" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
 
     // The now-empty page 2 is clamped back to the last non-empty page rather
     // than left showing an empty later page (WEB-UIEX-08.06).
@@ -2398,7 +3280,11 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete 2 selected gateways" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete 2 gateways" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
 
     expect(
       await screen.findByText("1 of 2 gateway deletions failed"),
@@ -2460,7 +3346,11 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete 2 selected gateways" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete 2 gateways" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
 
     await user.click(
       await screen.findByRole("button", { name: "Retry failed deletions" }),
@@ -2514,6 +3404,36 @@ describe("gateway shell pages", () => {
     expect(within(personRow).queryByText("Service account")).toBeNull();
   });
 
+  // Verifies: WEB-GLIS-09.05
+  it("shows Created on the Overview card with the same date, time, and time zone as the list", () => {
+    const createdAt = "2026-12-17T04:35:25Z";
+    renderPage(
+      () => (
+        <GatewayPage
+          gateway={{
+            ...gatewayResponse("gateway-1", "Team gateway"),
+            createdAt,
+          }}
+          gatewayId="gateway-1"
+        />
+      ),
+      undefined,
+      { locale: "en-US", timeZone: "America/New_York" },
+    );
+
+    expect(normalizeSpaces(descriptionValue("Created"))).toBe(
+      "Dec 16, 2026, 11:35:25 PM EST",
+    );
+    const createdTerm = Array.from(document.querySelectorAll("dt")).find(
+      (element) => element.textContent === "Created",
+    );
+    expect(
+      createdTerm?.nextElementSibling
+        ?.querySelector("time")
+        ?.getAttribute("datetime"),
+    ).toBe(createdAt);
+  });
+
   // Verifies: WEB-GLIS-09.04
   it("marks a platform service account creator on the Overview card", () => {
     const page = renderPage(() => (
@@ -2539,7 +3459,7 @@ describe("gateway shell pages", () => {
         gatewayId="gateway-1"
       />
     ));
-    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    expect(descriptionValue("Created by")).toBe("Unknown");
     expect(screen.queryByText("Service account")).toBeNull();
   });
 
@@ -2566,11 +3486,7 @@ describe("gateway shell pages", () => {
     expect(screen.getByText(/work only with this gateway/u)).toBeTruthy();
     const link = screen.getByRole("link", { name: "platform service account" });
     expect(link.getAttribute("href")).toBe("/platform-service-accounts");
-    expect(
-      await screen.findByRole("button", {
-        name: "Create gateway service account",
-      }),
-    ).toBeTruthy();
+    expect(await findToolbarServiceAccountCreate()).toBeTruthy();
     expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
   });
 

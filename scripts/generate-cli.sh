@@ -21,14 +21,6 @@ HAND_MAINTAINED=(
   cmd/hsctl/main.go
   go.mod
   go.sum
-  # The generator derives list columns by taking id + the first four
-  # alphabetically-sorted schema fields + created_at. Once ManagedCluster gained
-  # the `capabilities` field it sorts ahead of `name` and pushes `name` out of
-  # that four-field window, dropping the cluster's primary human-readable column.
-  # We hand-maintain this one list command to keep both `name` and `capabilities`
-  # (see the --columns default below) until the generator supports a column
-  # override.
-  cmd/hsctl/list/managedClusters/cmd.go
   # The generator derives a create command's flags from the resource schema's
   # writable fields. dedicated_route is create-only: it lives on the
   # GatewayCreateRequest schema and is readOnly on the Gateway response schema,
@@ -39,9 +31,23 @@ HAND_MAINTAINED=(
   # PlatformServiceAccount create returns the client secret once, so it needs
   # --output-file and must send only the create request fields. Its list takes
   # this API's own filters (status, cost_center, sort, order) and not the
-  # generic search expression. The generated get, update and delete are used.
+  # generic search expression. The generated update and delete are used.
   cmd/hsctl/create/platformServiceAccount/cmd.go
   cmd/hsctl/list/platformServiceAccounts/cmd.go
+  # PlatformServiceAccount get prints the same standard output as the generated
+  # command, then writes the required-environment line of each federated
+  # credential that sets environment to standard error (PLAT-CITR-26,
+  # platform-service-accounts.spec.md "Imported accounts.").
+  cmd/hsctl/get/platformServiceAccount/cmd.go
+  # Gateway get prints the same standard output as the generated command, then
+  # writes the source lines of an imported gateway to standard error
+  # (CLI-EXT-07, hsctl-extension-commands.spec.md).
+  cmd/hsctl/get/gateway/cmd.go
+  # The generator's default list columns are name, id, then the first four
+  # other fields in alphabetical order, then created_at. can_manage_services
+  # (OSG-SVCX-17) would push cluster_id out of the gateway list, so the list
+  # keeps its columns by hand until the generator accepts a column override.
+  cmd/hsctl/list/gateways/cmd.go
 )
 
 # Resource commands that live beside the generated ones but are written by hand:
@@ -98,11 +104,20 @@ done
 
 mode="${1:-}"
 cli="$root/components/cli"
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+scratch="$(mktemp -d)"
+tmp="$scratch/out"
+mkdir "$tmp"
+trap 'rm -rf "$scratch"' EXIT
+
+# A service inventory is read-only and its policy changes are gateway scoped.
+# The generic generator assumes top-level lists support create and get by ID.
+# Keep the canonical OpenAPI intact and use the hand-written wireServices
+# command tree for this collection, including explicit public confirmation.
+cp -R "$root/components/api-server/openapi" "$scratch/spec"
+sed '/^  \/api\/hypershell\/v1\/services:$/,+1d' "$root/components/api-server/openapi/openapi.yaml" > "$scratch/spec/openapi.yaml"
 
 (cd "$TREX_DIR/scripts/cli-generator" && go run . \
-  --spec "$root/components/api-server/openapi/openapi.yaml" \
+  --spec "$scratch/spec/openapi.yaml" \
   --out "$tmp" \
   --binary hsctl \
   --project hypershell \

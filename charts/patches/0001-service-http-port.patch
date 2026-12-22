@@ -18,10 +18,10 @@ Applied by `make vendor-openshell-chart` with paths relative to
 charts/openshell/.
 
 diff --git a/templates/service.yaml b/templates/service.yaml
-index c0a9048..2185983 100644
+index d86ae0d..8358ef8 100644
 --- a/templates/service.yaml
 +++ b/templates/service.yaml
-@@ -18,6 +18,17 @@ spec:
+@@ -20,6 +20,17 @@ spec:
        {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
        nodePort: {{ .Values.service.nodePort }}
        {{- end }}
@@ -40,7 +40,7 @@ index c0a9048..2185983 100644
      - port: {{ .Values.service.metricsPort }}
        targetPort: metrics
 diff --git a/tests/metrics_test.yaml b/tests/metrics_test.yaml
-index 54f0c9ff..2697f7de 100644
+index 54f0c9f..2697f7d 100644
 --- a/tests/metrics_test.yaml
 +++ b/tests/metrics_test.yaml
 @@ -51,10 +51,11 @@ tests:
@@ -124,13 +124,13 @@ index 0000000..9321dd5
 +            name: http
 +          any: true
 diff --git a/values.yaml b/values.yaml
-index f6b1814..fded28b 100644
+index 12d8e7e..3d46071 100644
 --- a/values.yaml
 +++ b/values.yaml
-@@ -266,6 +266,13 @@ service:
-   type: ClusterIP
-   # -- Gateway gRPC/HTTP service port.
+@@ -330,6 +330,13 @@ service:
    port: 8080
+   # -- appProtocol on the gateway and per-replica Service gRPC ports. Gateway API implementations read it to pick the backend protocol. Envoy Gateway accepts `grpc`. Traefik needs `kubernetes.io/h2c` when the pod serves plaintext (server.disableTls=true) and `https` when the pod serves TLS. Set to "" to omit the field.
+   appProtocol: grpc
 +  # -- Gateway HTTP/1.1 service port for sandbox-service (ExposeService) and
 +  #    WebSocket traffic. It targets the same pod port as the gRPC port but
 +  #    declares appProtocol http, so the ingress proxy dials HTTP/1.1; a

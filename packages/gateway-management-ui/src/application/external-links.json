@@ -1,6 +1,7 @@
 {
   "enmaasApiEndpoint": "https://api.enmaas.devshift.net",
   "enmaasDocs": "https://source.redhat.com/departments/products_and_global_engineering/workload_management/enmaas",
+  "gitHub": "https://github.com/",
   "hyperShellReleases": "https://github.com/openshift-online/hypershell/releases",
   "hyperShellRepository": "https://github.com/openshift-online/hypershell/",
   "hyperShellApiUrlPlaceholder": "https://hypershell-api.local",

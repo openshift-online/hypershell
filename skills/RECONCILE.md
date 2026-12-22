@@ -50,6 +50,153 @@ skills/
 
 ## Reconciliation State
 
+### Issue #1540 -- opt-in server heartbeats on gRPC watch streams (implemented, PR #1542)
+
+Scoped reconciliation of `platform/watch-stream-heartbeats.spec.md` (CTRL-WHB-01
+to CTRL-WHB-08) and the CTRL-CORE-07 amendment in `platform/control-plane.spec.md`
+(CTRL-CORE-07.04). A quiet but healthy watch stream was torn down by the
+control plane's idle watchdog every idle interval; opted-in streams now carry
+heartbeat frames that reset the watchdog without reaching any handler.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| CTRL-WHB-01 | Present | `api-server/proto/hypershell/v1/common.proto` `EVENT_TYPE_HEARTBEAT = 4`; each handler builds its own response with only `type` set. `pkg/watchheartbeat/handlers_test.go` `TestSpecTableMatchesTypedWatchRPCs` checks that the spec table matches the proto's typed watch RPCs (16; `WatchPlatformPolicySettings` has no `type`) |
+| CTRL-WHB-02 | Present | `pkg/watchheartbeat.Requested` accepts only one `x-hypershell-watch-heartbeat: 1` value; `Wrap` creates no timer without it, so the stream is unchanged. `managedClusters/grpc_heartbeat_integration_test.go` (opted-in vs plain); `rbac/heartbeat_scope_integration_test.go` (cluster scope unchanged, 02.03) |
+| CTRL-WHB-03 | Present | `watchheartbeat.Stream`: a jittered timer (+/-10%, chosen again each period) restarted by every successful `Send`, including replay sends, because each handler sets `stream = hb`; a failed heartbeat send returns the error and ends the stream. Unit tests in `watchheartbeat_test.go` |
+| CTRL-WHB-04 | Present | The heartbeat is a `case <-hb.C()` in the same `select` as `<-sub.Events` in all 16 handlers; the case only sends and logs. `TestEveryTypedWatchHandlerSendsHeartbeatsFromItsLoop` (AST) and `TestBlockedLoopSendsNoHeartbeats` |
+| CTRL-WHB-05 | Present | `watchheartbeat.Configure` in `cmd/hypershell/main.go` `serve` PreRunE: default `2m`, `0` turns heartbeats off, and a negative or invalid value stops startup with an error that names the variable and the value |
+| CTRL-WHB-06 | Present | `control-plane/internal/watchframe.OptIn` appends the entry on all 7 `internal/watcher` watches, both `psaidentity` watches, and `WatchPlatformGatewayPolicies`. `watcher/heartbeat_test.go` `TestWatchStreamsCarryHeartbeatOptIn` (bearer token kept) and the psaidentity and policy tests |
+| CTRL-WHB-07 | Present | Consumers call `heartbeat()` (watchdog reset) and then `watchframe.Admit`, which logs a heartbeat at DEBUG and skips it before any handler, queue, metric (`UpdateGatewayPopulation`), nudge, or desired-state change. Tests: `TestWatchRoleBindingsHeartbeatsKeepQuietStreamOpen`, `TestWatchRoleBindingsSilentStreamStillReconnects` (07.02, 07.05), `TestWatchPoliciesSkipsHeartbeatAndUnknownFrames`, `TestWatchOnceSkipsHeartbeatAndUnknownFrames` |
+| CTRL-WHB-07.05 (resolved gap) | Present | Added to the spec from the spec-review verdict (source CTRL-CORE-07, CTRL-CORE-07.02, CTRL-WHB-02); the idle watchdog is unchanged |
+| CTRL-WHB-08 | Present | `toEventType` no longer maps an unknown value to a create; `Admit` logs WARN with the kind, the numeric type, and the `resource_id`. `TestWatchManagedClustersSkipsUnknownEventType`, `TestWatchGatewaysSkipsUnspecifiedEventType` |
+| CTRL-CORE-07.04 | Present | Covered by the CTRL-WHB-07 evidence |
+| Rollout | Compatible | Opt-in metadata keeps both upgrade orders safe: an old API server ignores the entry, and a new API server sends no heartbeat to an old consumer. `HYPERSHELL_WATCH_HEARTBEAT_INTERVAL` is optional with a default, so no manifest change is needed |
+
+### Issue #1537 -- configurable access token lifespan of imported PlatformServiceAccount clients (implemented, PR #1541)
+
+Scoped reconciliation of the PLAT-PSA-29 setting
+`HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS` and the
+client attribute `access.token.lifespan` in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.28 to PLAT-PSA-29.30),
+and of the PLAT-CITR-24 "no tolerance" rule in `platform/ci-trust-ext-api.spec.md`
+(PLAT-CITR-24.08). The fixed value `180` let a token whose `iat` and `exp`
+crossed a second boundary live 181 seconds, which the broker refused with
+`token_lifetime_exceeded`.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (Settings: access token lifespan) | Present | `components/control-plane/internal/config/config.go` `parseAccessTokenLifespan`: unset or empty is `175`, otherwise digits only, from `1` to `180`; any other value fails `Load` with an error that names the setting; `cmd/hypershell-controller/main.go` passes it to `psaidentity.Identity` and logs it |
+| PLAT-PSA-29 (Service-account client: `access.token.lifespan`) | Present | `psaidentity/steps.go` puts `Identity.AccessTokenLifespanSeconds` in the `ImportedClientSpec` of the provision and the pass; `serviceaccountkeycloak/imported_client.go` writes it (zero is `DefaultImportedAccessTokenLifespanSeconds` 175), compares it in `importedClientConverged`, and refuses a value outside 1 to 180 before any Keycloak request |
+| PLAT-PSA-29.28 to 29.30 (unit) | Present | `config/psa_identity_test.go` `TestLoadPlatformServiceAccountAccessTokenLifespan` (default unset and empty, limits `1` and `180`, each invalid value of 29.30 names the setting); `serviceaccountkeycloak/imported_lifespan_test.go` (configured value on a new client, a pass that converges `180` to `170` and then makes no write, out-of-range spec makes no request); `psaidentity/lifespan_test.go` (the value reaches the pass and the provision); `imported_client_test.go` expects the default `175` |
+| PLAT-CITR-24.08 | Present | `api-server/plugins/ciBroker/singleuse_test.go` `TestLifetimeCapHasNoTolerance`: on the `CITrust` and the account paths `exp - iat` 181 is refused with `502`, `token_lifetime_exceeded`, and a released row; 176 and 180 are returned. The broker check is unchanged |
+
+### HYPERSHELL-537 -- a converged gateway whose workload is absent re-provisions (implemented, PR #1492)
+
+Scoped reconciliation of the OSG-HLTH-03 amendment in
+`platform/openshell-gateway-health.spec.md` (OSG-HLTH-03.09, with OSG-HLTH-03.02
+and OSG-HLTH-03.05 narrowed to a gateway whose workload exists). Convergence
+lives in the API server's database, so a converged gateway whose cluster
+namespace or workload is gone took the lightweight path forever.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| OSG-HLTH-03 (absent workload reopens the gate) | Present | `components/control-plane/internal/reconciler/reconciler.go`: `Handle` clears `converged` when `gatewayWorkloadMissing` reports true; the helper returns true only when the `openshell-gateway` Deployment (`gateway.GatewayDeploymentName`) and StatefulSet (`helm.ReleaseName`) Gets both return NotFound |
+| OSG-HLTH-03 (read error is unknown, STD-RCON-08) | Present | `gatewayWorkloadMissing` returns false with no client or on any other error, and logs `Gateway workload presence unknown; not forcing re-provisioning` with the kind and error |
+| OSG-HLTH-03.09 | Present | `reconciler/reconciler_test.go`: `TestConvergedGatewayWithoutWorkloadIsReprovisioned` (Handle-level: a converged Running gateway with current defaults and an empty clientset reaches the apply path; fails without the gate wiring), `TestGatewayWorkloadMissing` (present Deployment, present StatefulSet, workload gone, namespace gone, no client), `TestGatewayWorkloadMissingReadErrorIsUnknown` (Forbidden on either Get returns false) |
+| OSG-HLTH-03.02, 03.05 | Present | the existing gated-path tests (`TestGatewayReconciler_Handle_GatedPhases_*`, `TestWatchGateways_KeycloakRetryPreservesGatedPayload`, `TestConvergedGatewayWithCurrentDefaultsHashIsNotUpgraded`) run with the workload present or no client and still take the lightweight path |
+
+No API, SDK, CLI or web-console change. The behavior was validated live by the
+HYPERSHELL-537 disaster-recovery drill.
+
+### HYPERSHELL-537 -- gateway bootstrap admin credential rebuilt from the surviving Keycloak client (implemented, PR #1493)
+
+Scoped reconciliation of the GTW-BOOT-01 credential-recovery rule and the
+GTW-BOOT-07 `BootstrapAdminRecovered` Event and test item in
+`platform/default-workspace-membership-bootstrap.spec.md` (GTW-BOOT-01.05 to
+GTW-BOOT-01.08). A disaster-recovery drill lost a gateway namespace while its
+Keycloak bootstrap client survived; the control plane then failed every pass.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| GTW-BOOT-01 (credential recovery) | Present | `components/control-plane/internal/defaultworkspace/manager.go`: under the per-gateway lock, `ensureAdmin` treats a missing Secret, an incomplete one (`errBootstrapAdminCredentialMissing` from `readAdmin`), or one naming another client as unusable; when `GetManagedClient` confirms this gateway's managed `hs-bootstrap-<id>` client, `rebuildAdminFromLiveClient` reads `ClientSecret` and `ServiceAccountSubject` (`serviceaccountkeycloak/client.go`) and only then writes the Secret with `replaceAdmin` (update in place, create when missing); no rotation, role change or provision. With no client it deletes the unusable Secret and provisions. The lock-free `existingAdmin` returns not-ok for an incomplete Secret so the call reaches the repair |
+| GTW-BOOT-01.05 to 01.07 | Present | `defaultworkspace/manager_test.go` `TestManagerAddMemberRebuildsAdminWhenSecretMissingButClientSurvives`, `...WhenSecretDoesNotMatchLiveClient`, `...WhenSecretIsIncomplete` (Secret holds the live client's values, one read of each, no provision, one `BootstrapAdminRecovered` Event); `TestManagerEnsureAdminReprovisionsWhenSecretIsIncompleteAndNoClientExists` |
+| GTW-BOOT-01.08 | Present | `TestManagerEnsureAdminKeepsSecretWhenKeycloakReadFails` (client-secret and subject read failures leave the Secret unchanged, no Event, no credential in the error) |
+| GTW-BOOT-07 (`BootstrapAdminRecovered`) | Present | `rebuildAdminFromLiveClient` records the Event in the gateway namespace; the message carries no credential |
+| Not specified (stale credential, matching client) | Follow-up | A Secret whose client ID and UUID match but whose client secret predates a Keycloak regeneration passes the match check and fails at token time; not covered by this change (review finding 5, follow-up) |
+
+### Issue #1455 -- account ServiceAccounts accept only the verified OpenShift registry pull secret (implemented, PR #1457)
+
+Scoped reconciliation of the PLAT-PSA-29 "Account ServiceAccount match",
+"Metadata-only Secret check", and "Registry pull secret" rules in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.23 to PLAT-PSA-29.27).
+On OpenShift the service-account controller adds a registry pull secret to each
+new ServiceAccount; the previous rule accepted no entry, so every imported
+account on hyp0 stayed `ServiceAccountPending`.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (Account ServiceAccount match) | Present | `components/control-plane/internal/psaidentity/serviceaccount.go`: `ServiceAccounts.Check` accepts case 1 (no entry) or case 2 (`pullSecret`: one `secrets` and one `imagePullSecrets` entry of the same name `<sa>-dockercfg-<suffix>`, named by the ServiceAccount annotation), names every failing check, and reads no Secret when a field check fails; `Ensure` applies only the labels and `automountServiceAccountToken` and returns a `MismatchError`, which `steps.go` maps to `ServiceAccountPending` |
+| PLAT-PSA-29 (Metadata-only Secret check) | Present | `checkPullSecret` makes one `metadata.Interface` list with `metadata.name=<name>,type=kubernetes.io/dockercfg` and checks the Secret annotation; `Forbidden` is a mismatch, another error wraps `ErrUnknown`; `cmd/hypershell-controller/main.go` builds the metadata client |
+| PLAT-PSA-29 (Own rights) | Present | `selfcheck.go` `requiredSelfRights` includes `list` `secrets`; the base ClusterRole already grants it, and hypershell-gitops adds it to the namespace Role |
+| PLAT-PSA-29.23 to 29.25, 29.27 (unit) | Present | `psaidentity/pullsecret_test.go`: an OpenShift-style fake controller (Ready, no write on the second pass, only the metadata list with both selectors, no annotation or entry in the apply; fails on the previous rule), the negative table, the other list error, and the Pending-to-Ready recovery; `selfcheck_test.go` missing `list secrets` |
+| PLAT-PSA-29.23, 29.25 (envtest) | Present | `psaidentity/envtest_pullsecret_test.go`: the field selectors find the dockercfg Secret and not a token Secret with the same name form; an OpenShift ServiceAccount becomes Ready with no write (not run locally: no envtest binaries in the sandbox) |
+| PLAT-PSA-29.26 | Present | `serviceaccountkeycloak/imported_integration_test.go` refuses a default-audience token of the account's own ServiceAccount (runs in `make kind-realm-it`; not run locally); `api-server/plugins/ciBroker/broker_test.go` `TestServiceAccountSuccess` requires the realm issuer as the only TokenRequest audience |
+
+### Issue #1447 -- imported PlatformServiceAccount clients keep no default client scope after the last client write (implemented, PR #1450)
+
+Scoped reconciliation of the PLAT-PSA-29 "Default client scopes" amendment and
+the PLAT-PSA-18 "Development realm client scopes" rule in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.22, PLAT-PSA-18.02).
+Keycloak links its built-in `service_account` scope as a default client scope on
+each write of a client with service accounts enabled; the enable write of a new
+imported client came after the scope convergence, so the read-back failed on
+every realm that has the scope (hyp0).
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (Default client scopes, provision and pass) | Present | `components/control-plane/internal/serviceaccountkeycloak/imported_client.go`: `ConvergeImportedClient` converges the scope links again after the enable write of a new client (a pass already converged them after its repair write); `verifyImportedClient` calls `requireNoDefaultScopeLinks`, which removes a remaining default scope once more and reads back again; `remainingDefaultScopesError` returns a `DefaultScopesRemainError` that names each remaining scope (`still has default client scope "service_account"`); `psaidentity/steps.go` puts that text in the `KeycloakClientPending` message, so the provision response (`importedStepError`) carries it too; `removeDefaultScopeLinks` unlinks only, the realm scope stays |
+| PLAT-PSA-29 (Default client scopes, `SetEnabled`) | Present | `platform_client.go` `SetPlatformServiceAccountEnabled`: for a client with the imported origin marker, removes the default links after the enabled-state write and requires none after at most one more removal; a failure keeps the client and the ServiceAccount; `serviceaccountprovisioner/server.go` `providerError` returns the scope-naming text |
+| PLAT-PSA-29.22 (unit) | Present | `serviceaccountkeycloak/imported_client_test.go` with a fake Keycloak that links `service_account` on each client write: `TestConvergeImportedClientRemovesDefaultScopeLinkedOnTheLastWrite` (provision, disable and enable, and a later pass with no write), `TestConvergeImportedClientPassRemovesDefaultScopeLinkedOnRepair`, `TestConvergeImportedClientRemovesARemainingDefaultScopeOnceMore`, `TestConvergeImportedClientFailsNamingADefaultScopeThatRemains` (error names the scope, `ErrImportedClientWrite`, no client left), `TestSetPlatformServiceAccountEnabledFailsNamingADefaultScopeThatRemains`, `TestSetPlatformServiceAccountEnabledRemovesTheLinkThenReadsBack`, `TestRemainingDefaultScopesErrorNamesEachScope`; the provision and repair tests assert that the default link is removed after the last client write and before the read-back. `psaidentity` `TestRemainingDefaultScopeReportsKeycloakClientPendingNamingTheScope`, `serviceaccountprovisioner` `TestImportedProvisionFailures` ("default scope remains") and `TestPlatformServerSetEnabledNamesARemainingDefaultScope` check the condition and response messages. The scope tests fail on the previous order, and each removed step fails a test |
+| PLAT-PSA-29.22 (real Keycloak) | Present | `serviceaccountkeycloak/imported_integration_test.go` requires the three built-in realm scopes, then checks each client is enabled with no default scope and with the management and telemetry optional scopes, after the provision and after a disable, an enable, and a pass with no change (not run locally: no Kind cluster in the sandbox) |
+| PLAT-PSA-18.02 | Present | `deploy/base/keycloak/keycloak.yaml` defines `service_account`, `basic`, and `organization` with the Keycloak 26 mappers and attributes, not in the realm default lists or any client; `deploy/base/keycloak/render-realm-config_test.sh` asserts the scopes, their mappers, and that nothing links them; `scripts/kind/psa-identity-it.sh` checks the live realm scope list and default lists and that the `hypershell-control-plane` and administrator client tokens keep `sub` (and the registrar role) |
+
+### Issue #1404 -- control plane converges imported clients without reading the kubernetes identity provider (implemented, PR #1405)
+
+Scoped reconciliation of the PLAT-PSA-29 identity-provider amendment in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.15, PLAT-PSA-29.21,
+PLAT-PSA-25.11, PLAT-PSA-18) and its deployment configuration. Main's CI
+token broker (#1344) took PLAT-PSA-25.09 and PLAT-PSA-25.10, so the refused
+client assertion scenario of this change is PLAT-PSA-25.11.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (no identity-provider read) | Present | `components/control-plane/internal/serviceaccountkeycloak/imported_client.go` (no `identity-provider` request; `identityProviderRefusal` maps a Keycloak 400 that names the provider to `ErrIdentityProviderMissing`), `imported_contract.go` (port without `KubernetesIdentityProviderExists`) |
+| PLAT-PSA-29.15 | Present | `internal/psaidentity/steps.go` (`IdentityProviderMissing` from the refused write, `IdentityProviderMissingMessage`), `internal/serviceaccountprovisioner/platform_server.go` (`FailedPrecondition` from the converge step); tests `psaidentity/reconciler_test.go` `TestIdentityProviderMissing`, `serviceaccountprovisioner/platform_imported_test.go`, `serviceaccountkeycloak/imported_client_test.go` `TestConvergeImportedClientEnableRefusedForTheKubernetesIdentityProvider` (the final enable write of a new client) |
+| PLAT-PSA-29.21 | Present | `serviceaccountkeycloak/imported_client_test.go` `TestImportedIdentityPortMakesNoIdentityProviderRequest` and the refusal tests; `deploy/base/keycloak/keycloak.yaml` (no `view-identity-providers`) |
+| PLAT-PSA-29.21 (real Keycloak) | Present | `scripts/kind/psa-identity-it.sh` fails when the administrator client holds an identity-provider role, before the realm is changed (not run locally: no Kind cluster in the sandbox) |
+| PLAT-PSA-25.11 | Present | `components/api-server/plugins/ciBroker/broker.go` (`assertionRefusal`: a 4xx Keycloak answer to the account Client Credentials grant), `handler.go` (publishes the `AssertionRefusal` fact after the decision fact), `probe.go` (`psa.federated_assertion_refused` log event and `hypershell_psa_federated_assertion_refused_total{error}` with a bounded label) |
+| PLAT-PSA-18 (broker `invalid_client` test) | Present | `ciBroker/broker_test.go` `TestRefusedClientAssertionIsATypedFact` (502, one refusal fact without token or assertion, request counted once in the PLAT-CITR-18 counter) and `TestNoRefusalFactWithoutAccountAssertionRefusal` (including a 400/401 with no OAuth error code) |
+
+### OSG-CORE-22 -- Sandbox workspace StorageClass (done, issue #1412, PR #1413)
+
+Scoped reconciliation of `specs/platform/openshell-gateway.spec.md` OSG-CORE-22
+(and its rows in the control-plane settings and Helm values tables). The optional
+`GATEWAY_WORKSPACE_STORAGE_CLASS` setting follows the `GATEWAY_SANDBOX_RUNTIME_CLASS`
+pattern: cluster-wide, omitted from chart values when unset, fail-fast validation.
+
+| ID | Requirement | Status | Evidence |
+|----|-------------|--------|----------|
+| OSG-CORE-22 (setting) | Optional DNS-1123 subdomain; invalid value fails startup naming the setting | Present | control-plane `internal/config/config.go` (`ParseWorkspaceStorageClass`, `WorkspaceStorageClass`); test `internal/config/config_test.go` `TestLoadWorkspaceStorageClass` (OSG-CORE-22.03) |
+| OSG-CORE-22 (values) | `server.workspaceStorageClass` set only when configured, every workspace mode; `server.dataStorageClass` never set | Present | `internal/helm/values.go`, `internal/gateway/helm_deploy.go` (`newValuesBuilder`), `internal/reconciler/reconciler.go` (`SetWorkspaceStorageClass`), `cmd/hypershell-controller/main.go`; tests `internal/helm/values_test.go` `TestBuild_WorkspaceStorageClass`, `TestBuild_WorkspaceStorageClassRendersInChart`, `internal/gateway/helm_deploy_test.go` `TestNewValuesBuilder_WorkspaceStorageClass` (OSG-CORE-22.01/.02, chart render skipped without helm) |
+| OSG-CORE-22.04 | New claims get the new class after the next Helm upgrade; existing claims keep theirs | Present (by construction) | Kubernetes PVC `storageClassName` is immutable; the driver reads `workspace_storage_class` only for new claims. Claim-level behavior has no automated e2e. |
+
+No web-console change. The hyp0 gitops rollout
+(`GATEWAY_WORKSPACE_STORAGE_CLASS=ibmc-vpc-block-metro-10iops-tier`) is a
+maintainer step in `hypershell-gitops`.
+
+**Last analyzed**: 2026-12-14 (scoped reconciliation of branch
+implementer/spec-1412-workspace-storage-class).
+
 ### HYPERSHELL-573 -- Console user docs, runbooks, and browser hsctl terminal (implemented, issue #1182, PR #1186)
 
 Scoped reconciliation of `web-console/user-documentation.spec.md` (WEB-UDOC-01..13),
@@ -998,6 +1145,7 @@ Local-dev lifecycle (`make openshift-up` / `down` / component swaps) is implemen
 | G16 | Separation from Agent Config | Present | - | - | - |
 | G17 | SSH Payload Delivery | Retired | OSG-CORE-17 retired; agent configuration is out of scope (OSG-CORE-16) | - | - |
 | G18 | Per-Tenant Gateway API Resource | Missing | Code creates GRPCRoute only; no per-tenant K8s Gateway | - | W8 |
+| G22 | Sandbox Workspace StorageClass (OSG-CORE-22) | Present | - | `internal/config/config.go`, `internal/helm/values.go` | - |
 
 ### openshell-gateway-database.spec.md
 
@@ -2259,6 +2407,11 @@ label-selected pod informer.
 
 | Date | Commit | Action | Coverage | Notes |
 |------|--------|--------|----------|-------|
+| 2026-12-18 | PR #1579 | #1571: remove the web console pattern conformance grid | No change (no requirement or scenario changed) | Scoped `--spec` reconciliation of `specs/index.spec.md`, `platform/platform-inventory.spec.md`, `platform/fleet-dashboard-delivery-pipeline.spec.md` and `web-console/provisioning-dashboard.spec.md`. The PR deletes the grid and its index row and drops only the sentences that pointed at it. Every approved exception (PLAT-INV-06, FR-002a, FLT-DLV-01.03, FLT-DLV-03, FLT-DLV-04, WEB-PADM, WEB-PSA, WEB-HOME-10) stays in its owning spec. No code, test, skill, script or CI configuration referred to the grid, so no code change is needed. No rollout impact. |
+| 2026-12-17 | `implementer/spec-1530-sortable-gateway-services-column` (PR #1532) | #1530: sortable gateway list Services column | OSG-SVCX-16.05-16.07, SEC-RBAC-40.06, WEB-GLIS-02.12-02.17, WEB-GLIS-06.05 Missing -> Present | Scoped `--spec` reconciliation of `platform/sandbox-service-exposure.spec.md`, `security/rbac-enforcement.spec.md` and `web-console/gateway-list-detail.spec.md`. API: `exposed_service_count` is a registered gateway `orderBy` field; the list DAO LEFT JOINs a `gateway_service_counts` derived table computed in SQL with the same conditions as the page counts (`serviceCountScope.countSQL`: managed mode, service exposure cluster, no pending exposure change, the caller's gateway:owner/admin bindings, connected inventory fresh by its last full report or fleet lease heartbeat (`inventorySeenFor`, the rule of `inventorySeen` from #1536), request time) and orders `count_missing asc` first, so omitted and hidden counts come last in both directions, then the gateway ID tiebreak. Ordered by `exposed_service_count`, the list statement also selects each gateway's count from that join (`serviceCountSessions` sets the select, `gatewayListDao.Fetch` reads it), so the order and the page counts come from one statement; other orders read the page counts with `serviceCounts`, which uses the same SQL and scope. OpenAPI orderBy text and the generated clients and SDKs regenerated. Console: `exposedServices` sort field, sortable Services header, column kept while it is the sort, adapter maps it to `exposed_service_count`; a new Storybook story `Sorted by Services`. Resolved gap from the spec review added as WEB-GLIS-02.17 (an API that rejects the sort shows the recoverable error). Tests take the expected gateway ID tiebreak order from the database, because the collation (for example `en_US`) can differ from byte order for mixed-case IDs. |
+| 2026-12-15 | `implementer/spec-1428-psa-import-error-status` (PR #1429) | #1428: report PlatformServiceAccount import errors on the Repository status | PLAT-PSA-27 "Import errors" (PLAT-PSA-27.17 to 27.23) Missing -> Present; CTRL-CORE-06 Present (refined) | Scoped `--spec` reconciliation of `platform/platform-service-accounts.spec.md`. The PSA phase collects typed import errors (operation, gRPC code, sanitized message) in place of logged-only errors; `importContent` writes the status from every pass that runs the phase, only when it changes. Phase lines (`list owned accounts`, `list CI providers`) come first; `ListCIProviders` is read once per pass. The message is the innermost gRPC status message, made one line, redacted, and cut to 300 code points (`repository_psa_import_message.go`). Each import error is logged once with `repository_id`, `name`, `operation`, `code`. Spec-review resolved gaps added as PLAT-PSA-27.22 (writer that cannot write: `list owned accounts` phase line, `Unknown`) and PLAT-PSA-27.23 (redacted values end at white space). |
+| 2026-12-11 | `implementer/spec-1351-unify-route-access-gates` (PR #1364) | #1351: unify route access gates, approve `permission-gate` | WEB-AUTH-05 Missing -> Present; WEB-OPS-04, WEB-COST-02, WEB-USE-03, REL-DASH-04, ADO-DASH-01, OBS-GMD-07, WEB-PADM-01, WEB-PSA-01, FR-002a/FR-002b, PLAT-INV-06 Present (refined) | Scoped `--spec` reconciliation. New shared gate `app/features/shell/permission-gate.tsx` (Checking, Access check failed, Signed out, No role, Allowed; fails closed) and `session-permission-gate.tsx` (session-role rules, Log in returns to the current path and query). The 15 gated routes use it: the dashboard gate no longer fails open on a session error, the platform service account gate gained the Access check failed state, and provisioning and inventory mount their metrics query only once allowed while keeping the redirect to `/dashboard`. Story `Production/Shell/Permission gate`; `permission-gate` is approved. Spec-review resolved gap: PLAT-INV-06 and PLAT-INV-06.02 now state the dashboard-operator rule. |
+| 2026-12-11 | `implementer/spec-1369-ext-search-deny-by-default` (PR #1370) | #1369: ext search and orderBy deny by default | STD-API-04 and SDLC-CONF-13.09 Missing -> Present | Scoped `--spec` reconciliation of `standards/platform/api-conventions.spec.md` and `standards/sdlc/kind-conformance.spec.md`. Each ext plugin declares its searchable fields with `extsearch.RegisterKind` next to its presenter; the shared `extsearch` list service refuses every other identifier in `search` and `orderBy` (field names case-insensitive, lower-case own-table qualifier only) with `unknown search field(s)` / `unknown orderBy field(s)` before the query. An ext model with no registration fails closed (`rbac.IsExtKind`). Hidden today: `deleted_at` on every ext Kind, `agent_runtimes.status_message`, stored `platform_gateway_policies.status`. `test/extconformance` proves each declared field against the presenter with no database; `test/authz/ext_search_fields_test.go` covers the HTTP scenarios. Client inventory unchanged: hsctl `name = '<name>'`, console `orderBy=name asc`, TUI default sort `name`. |
 | 2026-12-08 | `implementer/spec-1253-psa-gateway-access-created-by` (PR #1282) | #1253: platform service accounts in gateway access and "Created by"; Gateway service accounts naming | GTW-ACC-03.09 Missing -> Present; WEB-ACC-02..06, 09..13 and WEB-GLIS-02, 09, 12, 16, 20, 28 Partial/Missing -> Present | Scoped `--spec` reconciliation of `web-console/gateway-access-management.spec.md`, `web-console/gateway-list-detail.spec.md`, and `platform/gateway-access-management.spec.md`. API: `can_view_service_account` is computed in the list query (`CASE` over platform admin, account owner, or the account itself) and on grant and change-role responses; OpenAPI, the openapi-generator output (hand-mirrored: no Java in the agent sandbox, so the parity check is CI), Go/TS SDKs, and the TUI descriptor regenerated. Console: Grant access dialog with the Person / Platform service account choice, account finder and client ID lookup, server-side subject type filter, account rows and remove wording, "Created by" marker, Gateway service accounts rename, and the Remove access confirm now uses PatternFly `variant="danger"` (`isDanger` on a primary button rendered as plain primary; WEB-GLIS-20.04). Not in production before this change and still out of scope: access table sorting and the Need automation access card (WEB-GLIS-16), and the provisioning alert on the Gateway service accounts tab (WEB-GLIS-17). |
 | 2026-12-08 | `implementer/spec-1252-platform-service-accounts-console` (PR #1273) | #1252: web console Platform service accounts area | WEB-PSA-01 to WEB-PSA-24 Missing -> Present | Scoped `--spec` reconciliation of `web-console/platform-service-accounts.spec.md`. New host feature (`app/features/platform-service-accounts/`), application port and probe catalog (`app/application/platform-service-accounts/`), API adapter over the shared JSON transport (status-aware for `200`/`202`/`201`/`204` outcomes and the `409 service_account_sole_gateway_owner` body), routes `/platform-service-accounts` and `/platform-service-accounts/:accountId`, primary navigation entry gated on `gateway:creator` or `platform:admin` (open in no-auth development mode), and the optional BFF setting `COST_CENTER_LOOKUP_URL` exposed as `cost_center_lookup_url` (WEB-DPLY-02; unset by default). `packages/gateway-management-ui` now exports `ResourceTable`, `ResourceRefreshButton`, `AlertModalHeader`, `useDebouncedValue`, `SecretValueField`, and a `GatewayStatus` appearance override; `disabled` maps to the inactive treatment. Spec-review resolved gaps added as WEB-PSA-01.04, WEB-PSA-14.03, WEB-PSA-15.05, and WEB-PSA-20.04. |
 | 2026-12-08 | `implementer/spec-1252-platform-service-accounts-console` (PR #1273) | #1252: code review fixes | WEB-PSA-02, WEB-PSA-06, WEB-PSA-14, WEB-PSA-16, WEB-PSA-20, WEB-PSA-24 Present (refined) | A failed detail refetch keeps the loaded page and any open dialog (including the one-time secret) and shows an inline warning (WEB-PSA-16.03); `403` on the detail page shows the denied state; the breadcrumb leaves the loading text on non-`404` errors; the collection page chooses the first-use empty state only from a settled, unfiltered `total` of 0 (WEB-PSA-06.04), moves a page after the last page to the last page (WEB-PSA-06.05), and focuses search after clear-all; the Gateways tab warns when the sole-owner check fails (WEB-PSA-20.05); each quick Enable reports its own result; the cost center filter has `maxLength` 64. Production stories now cover every state named in the spec header (21 collection, 13 detail). |

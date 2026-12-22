@@ -22,6 +22,27 @@ tests:
       - equal:
           path: spec.gatewayClassName
           value: eg
+      - notExists:
+          path: spec.infrastructure
+
+  - it: references platform-managed infrastructure for a chart-created API Gateway
+    template: templates/gateway.yaml
+    set:
+      grpcRoute.enabled: true
+      grpcRoute.gateway.create: true
+      grpcRoute.gateway.infrastructure:
+        parametersRef:
+          group: gateway.envoyproxy.io
+          kind: EnvoyProxy
+          name: api-ingress
+    asserts:
+      - equal:
+          path: spec.infrastructure
+          value:
+            parametersRef:
+              group: gateway.envoyproxy.io
+              kind: EnvoyProxy
+              name: api-ingress
 
   - it: references the same default Gateway from the GRPCRoute
     template: templates/grpcroute.yaml

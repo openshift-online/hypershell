@@ -1,0 +1,41 @@
+global:
+  image:
+    tag: v0.1.12-rhaiv.2
+gateway:
+  image:
+    repository: opendatahub/odh-openshell-gateway
+supervisor:
+  image:
+    repository: opendatahub/odh-openshell-supervisor
+sandboxRuntime:
+  image:
+    repository: opendatahub/odh-openshell-sandbox
+server:
+  telemetryEnabled: false
+  drivers:
+    kubernetes:
+      workspaceMode: managed
+  sandboxJwt:
+    gatewayId: "1529152915291529"
+  tls:
+    clientCaSecretName: lab-client-ca
+certManager:
+  clientCaFromServerTlsSecret: false
+gatewayConfig:
+  openshell.gateway:
+    name: openshell-1529152915291529
+    service_hostname_format: hashed
+    enable_gateway_service_routing: false
+  openshell.gateway.mtls_auth:
+    enabled: true
+  openshell.supervisor.app_listener:
+    enabled: true
+    port: 9443
+    base_url: https://apps.example.invalid
+  openshell.drivers.kubernetes.sandbox_runtime.app_listener:
+    tls_secret_name: openshell-app-tls
+pkiInitJob:
+  serverDnsNames:
+  - localhost
+  serverIpAddresses:
+  - 127.0.0.1

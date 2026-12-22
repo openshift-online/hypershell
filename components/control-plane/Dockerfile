@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# HI pins are the per-arch manifests from hi/go:1.26.7 and hi/static:1787099997.
+# HI pins are the per-arch manifests from hi/go:1.27.5 and hi/static:1787099997.
 # BUILDARCH selects a native Go toolchain; TARGETARCH selects the runtime and GOARCH.
 # Bump amd64 and arm64 together when changing tags.
 ARG BUILDARCH
@@ -11,8 +11,8 @@ ARG TARGETARCH
 ARG GIT_VERSION=unknown
 ARG BUILD_TIME=unknown
 
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:2a2215ce496fdd33fdc19739eaadde902f7719c8be222f22f92fd7da02c889cb AS go-amd64
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:ba850dda34c47052bb8db5561c80c43fb08d0f9a729c90fddd755a2d5b46f74b AS go-arm64
+FROM registry.access.redhat.com/hi/go:1.27.5@sha256:e067a7891a37f02ca140589a788a4880a12a5e06491582702d8ab37dbfe0b3e9 AS go-amd64
+FROM registry.access.redhat.com/hi/go:1.27.5@sha256:49f223652a2f4c1f1b53463fe54f4b9311ed8c0c536bbf3d7617c0235a586251 AS go-arm64
 FROM go-${BUILDARCH} AS builder
 
 WORKDIR /workspace
@@ -83,6 +83,14 @@ RUN cover_flags=""; \
     -X 'github.com/openshift-online/hypershell/components/control-plane/pkg/version.BuildTime=${build_time}'" \
     -o /workspace/hypershell-policy-interceptor ./cmd/hypershell-policy-interceptor
 
+# Go's package action IDs cover the verifier's selected sources, embeds,
+# toolchain, compile settings and imports. Record the complete native graph
+# for each architecture, without linking unrelated controller packages.
+RUN cd components/control-plane && \
+    CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go list -mod=mod -trimpath -deps -export \
+      -f '{{if .BuildID}}{{.ImportPath}} {{.BuildID}}{{end}}' ./internal/appsverifier > /workspace/verifier.inputs && \
+    test -s /workspace/verifier.inputs
+
 # Package Helm chart from the vendored source tree in charts/openshell.
 # The chart source is committed to the repository (no network access needed),
 # which is required for Konflux hermetic builds. When bumping OPENSHELL_VERSION,
@@ -112,6 +120,9 @@ COPY --from=builder --chown=1001:0 /workspace/hypershell-controller /usr/local/b
 COPY --from=builder --chown=1001:0 /workspace/hypershell-policy-interceptor /usr/local/bin/
 COPY --from=builder --chown=1001:0 /workspace/charts/ /charts/
 COPY --from=builder --chown=1001:0 /workspace/helm-runtime /usr/local/bin/helm
+
+# Keep this the final COPY. The publisher also handles squashed Buildah layers.
+COPY --from=builder --chown=1001:0 /workspace/verifier.inputs /usr/share/hypershell/verifier.inputs
 
 ENTRYPOINT ["/usr/local/bin/hypershell-controller"]
 

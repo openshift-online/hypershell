@@ -4,7 +4,7 @@ Use the repository's standards as the authority for interface requirements. Sepa
 
 ## Load the Standard
 
-1. Read `CLAUDE.md`.
+1. Read `AGENTS.md` and `docs/agents/web-ui.md`.
 2. Read every `specs/standards/ui/*.spec.md` file completely.
 3. Inspect the relevant product specs, UI architecture, routes, components, design tokens, content, tests, and existing patterns.
 4. Use the requirement IDs from the specs in every finding and acceptance criterion.

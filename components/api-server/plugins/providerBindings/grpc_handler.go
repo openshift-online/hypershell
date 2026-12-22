@@ -10,6 +10,7 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	pkgrbac "github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/watchheartbeat"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
@@ -48,12 +49,20 @@ func (h *providerBindingGRPCHandler) CreateProviderBinding(ctx context.Context, 
 	if err := grpcutil.ValidateStringField("provider_spec_id", req.ProviderSpecId, true); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	item := &ProviderBinding{
 		Name:            req.Name,
 		WorkspaceId:     req.WorkspaceId,
 		ProviderSpecId:  req.ProviderSpecId,
 		RefreshStrategy: req.RefreshStrategy,
-		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
+		SourcePath:      sourcePath,
 	}
 	if req.SecretSourceId != nil {
 		item.SecretSourceId = *req.SecretSourceId
@@ -76,6 +85,16 @@ func (h *providerBindingGRPCHandler) UpdateProviderBinding(ctx context.Context, 
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
+	// PLAT-DATA-11 source path: an import write stores the request's path (validated
+	// before any write); a non-import write ignores it and keeps the stored value.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, found.SourcePath)
+	if pathErr != nil {
+		return nil, pathErr
+	}
+	found.SourcePath = sourcePath
 	if req.Name != nil {
 		found.Name = *req.Name
 	}
@@ -139,6 +158,14 @@ func (h *providerBindingGRPCHandler) WatchProviderBindings(_ *pb.WatchProviderBi
 	}
 
 	ctx := stream.Context()
+	// Send heartbeats on an opted-in stream (CTRL-WHB-02, CTRL-WHB-03). Every
+	// frame sent on stream restarts the heartbeat timer.
+	hb := watchheartbeat.Wrap(stream, func() *pb.WatchProviderBindingsResponse {
+		return &pb.WatchProviderBindingsResponse{Type: pb.EventType_EVENT_TYPE_HEARTBEAT}
+	})
+	defer hb.Stop()
+	stream = hb
+
 	sub, err := broker.Subscribe(ctx)
 	if err != nil {
 		return status.Errorf(codes.Unavailable, "failed to subscribe: %v", err)
@@ -153,6 +180,12 @@ func (h *providerBindingGRPCHandler) WatchProviderBindings(_ *pb.WatchProviderBi
 
 	for {
 		select {
+		case <-hb.C():
+			// A heartbeat does no database, broker, or scope work (CTRL-WHB-04).
+			if err := hb.SendHeartbeat(); err != nil {
+				slog.DebugContext(ctx, "WatchProviderBindings heartbeat send failed", "subscriber_id", sub.ID, "error", err)
+				return err
+			}
 		case <-ctx.Done():
 			slog.DebugContext(ctx, "WatchProviderBindings subscriber disconnected", "subscriber_id", sub.ID)
 			return nil

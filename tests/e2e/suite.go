@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -178,6 +180,7 @@ func (r *failureRecorder) get() (recordedFailure, bool) {
 }
 
 type cliCache struct {
+	ownerTokens       sync.Map // CLI handle => *ownerTokenExpiry, shared by parallel steps
 	mu                sync.Mutex
 	caFilePath        string
 	cliKubeconfigPath string
@@ -275,7 +278,7 @@ func (s *E2ESuite) SetupSuite() {
 	}
 	g.Go(func() error {
 		var err error
-		tok, err = s.driver.AcquireOIDCToken(ctx, s.adminCreds())
+		tok, err = s.acquireAdminToken(ctx)
 		if err != nil {
 			return fmt.Errorf("acquire admin OIDC token: %w", err)
 		}
@@ -299,7 +302,8 @@ func (s *E2ESuite) SetupSuite() {
 
 	api, err := s.driver.APIClient(s.ctx, tok)
 	s.Require().NoError(err, "build admin API client")
-	s.admin = api
+	s.admin, err = s.renewingAdminClient(api, tok)
+	s.Require().NoError(err, "configure admin token renewal")
 
 	// Reap stale e2e gateways leaked by an abnormally terminated prior run before
 	// this run starts. Best-effort and non-fatal; see sweepStaleGateways.
@@ -367,9 +371,11 @@ func (s *E2ESuite) TearDownSuite() {
 
 	cleanupAPI := s.admin
 	if s.driver != nil {
-		if tok, err := s.driver.AcquireOIDCToken(ctx, s.adminCreds()); err == nil {
+		if tok, err := s.acquireAdminToken(ctx); err == nil {
 			if api, err := s.driver.APIClient(ctx, tok); err == nil {
-				cleanupAPI = api
+				if renewing, err := s.renewingAdminClient(api, tok); err == nil {
+					cleanupAPI = renewing
+				}
 			}
 		}
 	}
@@ -639,7 +645,7 @@ func plannedReportSteps() []harness.PlannedStep {
 func (s *E2ESuite) cloneForStep(t *testing.T, stepID string) *E2ESuite {
 	t.Helper()
 	logger := s.logger.WithStep(stepID, t.Logf)
-	tok, err := s.driver.AcquireOIDCToken(t.Context(), s.adminCreds())
+	tok, err := s.acquireAdminToken(t.Context())
 	if err != nil {
 		logger.Additionalf("acquire step admin OIDC token: %v", err)
 		t.Fatalf("acquire step admin OIDC token: %v", err)
@@ -648,6 +654,10 @@ func (s *E2ESuite) cloneForStep(t *testing.T, stepID string) *E2ESuite {
 	if err != nil {
 		logger.Additionalf("build step admin API client: %v", err)
 		t.Fatalf("build step admin API client: %v", err)
+	}
+	api, err = s.renewingAdminClient(api, tok)
+	if err != nil {
+		t.Fatalf("configure step admin token renewal: %v", err)
 	}
 	runner := harness.NewCommandRunner(t.Logf)
 	// Each parallel step's runner carries its own step id, so concurrent command
@@ -689,14 +699,25 @@ func (s *E2ESuite) cloneForStep(t *testing.T, stepID string) *E2ESuite {
 	return clone
 }
 
+// Retry one interrupted token POST, never a rejected login or a failed API
+// operation. HTTP response errors are not transport errors from Client.Do.
+func (s *E2ESuite) acquireAdminToken(ctx context.Context) (driver.Token, error) {
+	tok, err := s.driver.AcquireOIDCToken(ctx, s.adminCreds())
+	var transport *url.Error
+	if ctx.Err() == nil && errors.As(err, &transport) && strings.EqualFold(transport.Op, http.MethodPost) &&
+		(errors.Is(transport.Err, io.EOF) || errors.Is(transport.Err, io.ErrUnexpectedEOF)) {
+		return s.driver.AcquireOIDCToken(ctx, s.adminCreds())
+	}
+	return tok, err
+}
+
 // refreshAdminToken re-acquires the admin token and rebuilds the admin API client.
-// Best-effort: on failure it leaves the existing client in place and the step
-// surfaces any resulting auth error.
+// On failure it returns the error and leaves the existing client in place.
 func (s *E2ESuite) refreshAdminToken() error {
 	if s.driver == nil {
 		return fmt.Errorf("infra driver is nil")
 	}
-	tok, err := s.driver.AcquireOIDCToken(s.ctx, s.adminCreds())
+	tok, err := s.acquireAdminToken(s.ctx)
 	if err != nil {
 		return fmt.Errorf("acquire admin token: %w", err)
 	}
@@ -704,8 +725,15 @@ func (s *E2ESuite) refreshAdminToken() error {
 	if err != nil {
 		return fmt.Errorf("build admin API client: %w", err)
 	}
-	s.admin = api
-	return nil
+	s.admin, err = s.renewingAdminClient(api, tok)
+	return err
+}
+
+func (s *E2ESuite) renewingAdminClient(api *apiclient.Client, tok driver.Token) (*apiclient.Client, error) {
+	return api.WithRenewal(tok.AccessToken, func(ctx context.Context) (string, error) {
+		token, err := s.acquireAdminToken(ctx)
+		return token.AccessToken, err
+	})
 }
 
 // modeAllows reports whether a step with the given tag runs in the active mode.

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: discovery proxy configuration validation
+templates:
+  - templates/proxy-deployment.yaml
+tests:
+  - it: requires a deployer-supplied CPU request for CPU autoscaling
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.autoscaling.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy autoscaling requires positive replica/CPU targets, maxReplicas >= minReplicas, and a CPU request
+  - it: rejects an explicit zero Gateway listener port
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.gateway.port: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy.gateway.port must be a port between 1 and 65535
+  - it: refuses a proxy without an enabled application listener
+    set:
+      proxy.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy.enabled requires supervisor app_listener.enabled=true
+  - it: rejects an explicit zero connection budget
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.routing.maxConnectionsPerHost: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy.routing.maxConnectionsPerHost must be a positive integer
+  - it: rejects empty workspace selection
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.discovery.workspaces: []
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy.discovery requires allWorkspaces=true with workspaces=[], or 1–64 distinct workspaces
+  - it: treats a missing new configuration table as disabled for upgrades
+    set:
+      proxy: null
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: refuses string flags that could accidentally enable exposure
+    set:
+      proxy.enabled: "false"
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy.enabled must be a boolean
+  - it: refuses a gateway identity as the proxy client
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.discovery.clientTlsSecretName: openshell-client-tls
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy must use a dedicated discovery identity, not the gateway server or shared client TLS Secret
+  - it: requires an explicitly supplied discovery client Secret
+    values: [../ci/values-proxy.yaml]
+    set:
+      proxy.discovery.clientTlsSecretName: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: proxy.discovery.clientTlsSecretName is required when proxy.enabled=true

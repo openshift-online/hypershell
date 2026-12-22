@@ -94,7 +94,8 @@ case "${PHASE}" in
   triage)
     for l in agent/workable agent/needs-input agent/duplicate \
              agent/reviewable-spec agent/review-spec-approved agent/review-spec-rejected \
-             agent/reviewable-code agent/review-code-approved agent/review-code-rejected; do
+             agent/code-conflicts agent/reviewable-code agent/review-code-approved agent/review-code-rejected \
+             agent/release-pending agent/release-verified agent/release-verification-failed; do
       _has "${l}" && _skip "already triaged or in flight (${l} present)"
     done
     ;;
@@ -145,6 +146,10 @@ if lifecycle_phase_needs_pr "${PHASE}"; then
   head_sha="$(gh_pr_head_sha "${REPO}" "${pr_number}" 2>/dev/null || true)"
   if [[ -z "${head_sha}" ]]; then
     _skip "could not resolve the pull request head commit"
+  fi
+  if [[ "${PHASE}" == code-review ]]; then
+    upgrade_state="$(python3 -I "${_dir}/lib/upgrade-check.py" "${REPO}" "${pr_number}" "${head_sha}" 2>/dev/null || echo pending)"
+    [[ "${upgrade_state}" != pending ]] || _skip "waiting for the OpenShift E2E and OpenShell upgrade test on ${head_sha}"
   fi
   _relay LIFECYCLE_PR_NUMBER "${pr_number}"
   _relay LIFECYCLE_PR_HEAD_SHA "${head_sha}"

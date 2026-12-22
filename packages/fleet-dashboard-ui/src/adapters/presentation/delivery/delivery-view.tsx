@@ -41,6 +41,7 @@ import {
   RedoIcon,
   SyncAltIcon,
 } from "@patternfly/react-icons";
+import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { useEffect, useRef, useState } from "react";
 import type { MessageDescriptor } from "react-intl";
 import { useIntl, type IntlShape } from "react-intl";
@@ -57,6 +58,7 @@ import {
   changeNowNext,
   changeSeverity,
   progress,
+  releaseStepTiming,
   shipsOutsideBundle,
   whereToLook,
   type Arrival,
@@ -66,6 +68,7 @@ import {
   type DeliveryData,
   type DeliveryEnvState,
   type DeliveryPromotion,
+  type DeliveryReleaseStep,
   type DeliverySeverity,
   type DeliveryStage,
   type DeliveryStageDef,
@@ -550,10 +553,172 @@ function WhereToLookPopover({
   readonly stageName: string;
 }) {
   const intl = useIntl();
+  return (
+    <OnDemandPopover
+      body={<WhereToLookBody look={look} />}
+      title={intl.formatMessage(m.whereToLookTitle, { stage: stageName })}
+      triggerText={intl.formatMessage(m.whereToLook)}
+    />
+  );
+}
+
+// FLT-DLV-27: the Release details popup opens like Where to look.
+function ReleaseDetailsPopover({
+  steps,
+  nowMs,
+}: {
+  readonly steps: readonly DeliveryReleaseStep[];
+  readonly nowMs: number;
+}) {
+  const intl = useIntl();
+  return (
+    <OnDemandPopover
+      body={<ReleaseDetailsBody nowMs={nowMs} steps={steps} />}
+      minWidth="40rem"
+      title={intl.formatMessage(m.releaseDetailsTitle)}
+      triggerText={intl.formatMessage(m.releaseDetails)}
+    />
+  );
+}
+
+function releaseStepLabel(intl: IntlShape, step: DeliveryReleaseStep): string {
+  const component = step.component ?? "";
+  switch (step.kind) {
+    case "build":
+      return intl.formatMessage(m.releaseStepBuild, { component });
+    case "image-policy":
+      return intl.formatMessage(m.releaseStepImagePolicy, { component });
+    case "group-policy":
+      return intl.formatMessage(m.releaseStepGroupPolicy);
+    case "managed-release":
+      return intl.formatMessage(m.releaseStepManagedRelease);
+  }
+}
+
+function ReleaseDetailsBody({
+  steps,
+  nowMs,
+}: {
+  readonly steps: readonly DeliveryReleaseStep[];
+  readonly nowMs: number;
+}) {
+  const intl = useIntl();
+  return (
+    <Table
+      aria-label={intl.formatMessage(m.releaseDetailsTitle)}
+      variant="compact"
+    >
+      <Thead>
+        <Tr>
+          <Th>{intl.formatMessage(m.releaseDetailsStep)}</Th>
+          <Th>{intl.formatMessage(m.releaseDetailsState)}</Th>
+          <Th>{intl.formatMessage(m.releaseDetailsTime)}</Th>
+          <Th>{intl.formatMessage(m.releaseDetailsTook)}</Th>
+          <Th>{intl.formatMessage(m.releaseDetailsUsually)}</Th>
+        </Tr>
+      </Thead>
+      <Tbody>
+        {steps.map((step) => {
+          const timing = releaseStepTiming(step, nowMs);
+          const start = formatClock(intl, step.startedAt, nowMs);
+          const finish = formatClock(intl, step.finishedAt, nowMs);
+          return (
+            <Tr key={`${step.kind}:${step.component ?? ""}`}>
+              <Td dataLabel={intl.formatMessage(m.releaseDetailsStep)}>
+                <Stack>
+                  <StackItem>
+                    {releaseStepLabel(intl, step)}
+                    {step.url !== null ? (
+                      <span className={styles.gap}>
+                        <ExternalLink href={step.url}>
+                          {intl.formatMessage(m.releaseStepView)}
+                        </ExternalLink>
+                      </span>
+                    ) : null}
+                  </StackItem>
+                  {step.bundle !== null ? (
+                    <StackItem>
+                      <BundleName digest={step.bundle.digest} />
+                    </StackItem>
+                  ) : null}
+                  {step.kind === "image-policy" && !step.blocking ? (
+                    <StackItem className="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle">
+                      {intl.formatMessage(m.releaseStepNotBlocking)}
+                    </StackItem>
+                  ) : null}
+                  {step.inferred ? (
+                    <StackItem className="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle">
+                      {intl.formatMessage(m.releaseStepInferred)}
+                    </StackItem>
+                  ) : null}
+                </Stack>
+              </Td>
+              <Td dataLabel={intl.formatMessage(m.releaseDetailsState)}>
+                <span className="pf-v6-u-text-nowrap">
+                  <StageStateIcon state={step.state} />
+                  <span className={styles.gap}>
+                    {intl.formatMessage(STATE_LABEL[step.state])}
+                  </span>
+                </span>
+              </Td>
+              <Td dataLabel={intl.formatMessage(m.releaseDetailsTime)}>
+                <span className="pf-v6-u-text-nowrap">
+                  {finish !== ""
+                    ? intl.formatMessage(m.releaseStepTimeRange, {
+                        start,
+                        finish,
+                      })
+                    : start}
+                </span>
+              </Td>
+              <Td dataLabel={intl.formatMessage(m.releaseDetailsTook)}>
+                <Stack>
+                  <StackItem>
+                    {timing.durationMs !== null
+                      ? formatDuration(intl, timing.durationMs)
+                      : timing.elapsedMs !== null
+                        ? intl.formatMessage(m.releaseStepElapsed, {
+                            duration: formatDuration(intl, timing.elapsedMs),
+                          })
+                        : ""}
+                  </StackItem>
+                  {timing.overdue ? (
+                    <StackItem>
+                      <OverdueLabel />
+                    </StackItem>
+                  ) : null}
+                </Stack>
+              </Td>
+              <Td dataLabel={intl.formatMessage(m.releaseDetailsUsually)}>
+                {step.estimateMs !== null
+                  ? formatDuration(intl, step.estimateMs)
+                  : ""}
+              </Td>
+            </Tr>
+          );
+        })}
+      </Tbody>
+    </Table>
+  );
+}
+
+// FLT-DLV-20: opens on hover, keyboard focus, and tap; Escape, a click
+// outside, or the close button closes it. Hover and focus open it softly: the
+// click that follows them keeps it open instead of closing it again.
+function OnDemandPopover({
+  title,
+  triggerText,
+  body,
+  minWidth,
+}: {
+  readonly title: string;
+  readonly triggerText: string;
+  readonly body: React.ReactNode;
+  readonly minWidth?: string;
+}) {
   const [open, setOpen] = useState(false);
   const soft = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const title = intl.formatMessage(m.whereToLookTitle, { stage: stageName });
   const openSoftly = () => {
     if (!open) {
       soft.current = true;
@@ -563,9 +728,11 @@ function WhereToLookPopover({
   return (
     <Popover
       aria-label={title}
-      bodyContent={<WhereToLookBody look={look} />}
+      bodyContent={body}
       headerContent={title}
       isVisible={open}
+      maxWidth={minWidth !== undefined ? "min(90vw, 56rem)" : undefined}
+      minWidth={minWidth}
       position="bottom"
       shouldClose={(event) => {
         const target = event.target;
@@ -601,7 +768,7 @@ function WhereToLookPopover({
         ref={trigger}
         variant="link"
       >
-        {intl.formatMessage(m.whereToLook)}
+        {triggerText}
       </Button>
     </Popover>
   );
@@ -1270,6 +1437,11 @@ function StepBody({
       {look !== null ? (
         <StackItem>
           <WhereToLookPopover look={look} stageName={label} />
+        </StackItem>
+      ) : null}
+      {stage.key === "release" && change.releaseSteps.length > 0 ? (
+        <StackItem>
+          <ReleaseDetailsPopover nowMs={nowMs} steps={change.releaseSteps} />
         </StackItem>
       ) : null}
       {stage.failedAttempts > 0 ? (

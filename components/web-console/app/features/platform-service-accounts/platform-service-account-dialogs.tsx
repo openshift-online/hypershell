@@ -38,6 +38,7 @@ import { Link } from "react-router";
 
 import {
   isPlatformServiceAccountCostCenter,
+  isRepositoryManagedPlatformServiceAccount,
   type PlatformServiceAccount,
   type PlatformServiceAccountCreateInput,
   type PlatformServiceAccountDeleteOutcome,
@@ -49,7 +50,13 @@ import {
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { buildPlatformServiceAccountLoginCommand } from "./platform-service-account-details-tab";
 import { platformServiceAccountDialogMessages as messages } from "./platform-service-account-dialog-messages";
-import { platformServiceAccountError } from "./platform-service-account-errors";
+import {
+  hasPlatformServiceAccountErrorCode,
+  isPlatformServiceAccountRepositoryRefusal,
+  platformServiceAccountError,
+  platformServiceAccountFederationOnlyCode,
+} from "./platform-service-account-errors";
+import { PlatformServiceAccountSourceFile } from "./platform-service-account-source-file";
 import { usePlatformServiceAccountToasts } from "./platform-service-account-toasts";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import {
@@ -88,6 +95,11 @@ type FieldErrors = Partial<Record<FieldName, string>>;
 
 interface DialogAlert {
   body?: string;
+  /**
+   * The repository-managed account whose source file links follow the body
+   * (WEB-PSA-25).
+   */
+  sourceAccount?: PlatformServiceAccount;
   title: string;
   variant: "danger" | "warning";
 }
@@ -197,6 +209,39 @@ function deniedOrGoneAlert(
 }
 
 /**
+ * The alert for a refusal of a change to a repository-managed account
+ * (WEB-PSA-25): `409 service_account_managed_by_repository` or
+ * `409 service_account_federation_only`. Refreshes the account, whose menus
+ * then show the actions as disabled. The managed refusal links the declaring
+ * file of the account after its text.
+ */
+function repositoryRefusalAlert(
+  intl: IntlShape,
+  error: unknown,
+  invalidate: (accountId?: string) => Promise<void>,
+  account: PlatformServiceAccount,
+): DialogAlert | undefined {
+  if (!isPlatformServiceAccountRepositoryRefusal(error)) {
+    return undefined;
+  }
+  void invalidate(account.id);
+  const federationOnly = hasPlatformServiceAccountErrorCode(
+    error,
+    platformServiceAccountFederationOnlyCode,
+  );
+  return {
+    body: intl.formatMessage(
+      federationOnly
+        ? sharedMessages.repositoryFederationOnlyRefusal
+        : sharedMessages.repositoryManagedRefusal,
+    ),
+    sourceAccount: federationOnly ? undefined : account,
+    title: intl.formatMessage(sharedMessages.repositoryRefusalTitle),
+    variant: "danger",
+  };
+}
+
+/**
  * The warning for a request that got no response: the outcome is unknown, so
  * the dialog must not claim that nothing changed. Refreshes the list and the
  * account so the user can check it.
@@ -223,6 +268,9 @@ function DialogAlertView({ alert }: { alert: DialogAlert | undefined }) {
   return alert ? (
     <Alert isInline title={alert.title} variant={alert.variant}>
       {alert.body}
+      {alert.sourceAccount ? (
+        <PlatformServiceAccountSourceFile account={alert.sourceAccount} />
+      ) : null}
     </Alert>
   ) : null;
 }
@@ -672,6 +720,16 @@ function EditDialog({
         if (form.mapFieldFailure(error)) {
           return;
         }
+        const refusal = repositoryRefusalAlert(
+          intl,
+          error,
+          invalidate,
+          account,
+        );
+        if (refusal) {
+          form.setAlert(refusal);
+          return;
+        }
         const unknown = unknownOutcomeAlert(
           intl,
           error,
@@ -848,11 +906,18 @@ function SecretDialog({
             <Title headingLevel="h3" size="md">
               {intl.formatMessage(messages.clientId)}
             </Title>
+            {/* Identifier copy: the copy control and the value name the
+                account (WEB-PSA-11.05). */}
             <ClipboardCopy
               clickTip={intl.formatMessage(messages.copied)}
-              hoverTip={intl.formatMessage(messages.copyClientId)}
+              copyAriaLabel={intl.formatMessage(messages.copyClientId, {
+                name,
+              })}
+              hoverTip={intl.formatMessage(messages.copyClientId, { name })}
               isReadOnly
-              textAriaLabel={intl.formatMessage(messages.clientId)}
+              textAriaLabel={intl.formatMessage(messages.clientIdFor, {
+                name,
+              })}
             >
               {result.credential.clientId}
             </ClipboardCopy>
@@ -964,6 +1029,11 @@ function RegenerateDialog({
       );
       if (unknown) {
         setAlert(unknown);
+        return;
+      }
+      const refusal = repositoryRefusalAlert(intl, error, invalidate, account);
+      if (refusal) {
+        setAlert(refusal);
         return;
       }
       if (failure?.code === notMutableCode) {
@@ -1152,7 +1222,11 @@ function DisableDialog({
         <Stack hasGutter>
           <StackItem>
             <Content component="p">
-              {intl.formatMessage(messages.disableBody)}
+              {intl.formatMessage(
+                isRepositoryManagedPlatformServiceAccount(account)
+                  ? messages.disableRepositoryBody
+                  : messages.disableBody,
+              )}
             </Content>
           </StackItem>
           {alert ? (
@@ -1202,7 +1276,11 @@ export function useEnablePlatformServiceAccount() {
                 variant: "info",
               }
             : {
-                body: intl.formatMessage(messages.enabledToastBody),
+                body: intl.formatMessage(
+                  isRepositoryManagedPlatformServiceAccount(account)
+                    ? messages.enabledRepositoryToastBody
+                    : messages.enabledToastBody,
+                ),
                 title: intl.formatMessage(messages.enabledToastTitle, {
                   name: account.name,
                 }),
@@ -1378,6 +1456,16 @@ function DeleteDialog({
           title: intl.formatMessage(messages.unknownOutcomeTitle),
           variant: "warning",
         });
+        return;
+      }
+      const repositoryRefusal = repositoryRefusalAlert(
+        intl,
+        error,
+        invalidate,
+        account,
+      );
+      if (repositoryRefusal) {
+        setAlert(repositoryRefusal);
         return;
       }
       if (failure?.kind === "not-found") {

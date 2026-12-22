@@ -29,6 +29,7 @@ import { useCallback, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   defaultOpenShellGatewayServiceAccountListRequest,
+  type GatewayAccessListRequest,
   type GatewayRecord,
   type OpenShellGatewayServiceAccountListRequest,
 } from "../application/gateway-types";
@@ -56,12 +57,18 @@ import {
   gatewayStatusPollMilliseconds,
   toGatewayConnection,
 } from "../gateways/gateway-data";
-import { GatewayLoadState } from "../gateways/gateway-load-state";
+import {
+  gatewayLoadFailureStatus,
+  GatewayLoadState,
+  type GatewayLoadStatus,
+} from "../gateways/gateway-load-state";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { AccessPage } from "../access/access-page";
-import { type ResourceTableStateChangeReason } from "../shared/resource-table";
+import { type GatewayCollectionStateChangeReason } from "../shared/resource-table";
 import { ServiceAccountsPage } from "../service-accounts/service-accounts-page";
 import { GatewayCreatedBy } from "../shared/service-account-marker";
+import { detailTabPanelClassName } from "../shared/detail-tab-panel";
+import { useRetry } from "../shared/use-retry";
 import { type ServiceAccountLeaveGuard } from "../service-accounts/service-account-create-dialog";
 import {
   isServiceAccountExpiringSoon,
@@ -77,6 +84,8 @@ import {
   gatewayEffectivePoliciesQueryKey,
   gatewayEffectivePoliciesStaleMilliseconds,
 } from "../policies/policy-data";
+import { ciTrustMessages } from "../ci-trusts/ci-trust-messages";
+import { GatewayCiTrustsTab } from "../ci-trusts/gateway-ci-trusts-tab";
 import { GatewayCreatedDate, GatewaySuccessAlerts } from "./gateway-page-parts";
 import styles from "./gateway-pages.module.css";
 
@@ -100,7 +109,7 @@ function GatewayDetailClusterName({ gateway }: { gateway: GatewayConnection }) {
   if (placementQuery.isError) {
     return (
       <>
-        {intl.formatMessage(messages.notAvailable)}{" "}
+        {intl.formatMessage(messages.unknownValue)}{" "}
         <Button
           isInline
           onClick={() => void placementQuery.refetch()}
@@ -115,7 +124,13 @@ function GatewayDetailClusterName({ gateway }: { gateway: GatewayConnection }) {
 }
 
 export type GatewayDetailTab =
-  "connection" | "details" | "policies" | "user-access" | "service-accounts";
+  | "ci-trusts"
+  | "connection"
+  | "details"
+  | "policies"
+  | "service-accounts"
+  | "services"
+  | "user-access";
 
 export type GatewayDetailAttention =
   | "gateway-health"
@@ -139,12 +154,15 @@ export function toGatewayDetailAttention(
     : undefined;
 }
 
-const gatewayDetailTabs: readonly GatewayDetailTab[] = [
+/** Every gateway detail tab, for URL-state schemas (WEB-GLIS-34). */
+export const gatewayDetailTabs: readonly GatewayDetailTab[] = [
   "details",
   "connection",
+  "services",
   "user-access",
   "service-accounts",
   "policies",
+  "ci-trusts",
 ];
 
 /** Normalizes an arbitrary tab value, defaulting unknown values to Details. */
@@ -157,6 +175,13 @@ export function toGatewayDetailTab(
 }
 
 export interface GatewayPageProps {
+  services?: React.ReactNode;
+  servicesDenied?: React.ReactNode;
+  /**
+   * User access table state, kept by the host in the `access-` prefixed URL
+   * parameters (WEB-GLIS-34). The tab keeps its own state when it is not set.
+   */
+  accessCollectionState?: GatewayAccessListRequest;
   activeTab?: GatewayDetailTab;
   attention?: GatewayDetailAttention;
   gateway?: GatewayRecord;
@@ -164,24 +189,57 @@ export interface GatewayPageProps {
   /** Policy whose details drawer is open when the Policies tab first renders. */
   initialPolicyName?: string;
   isProvisioningSession?: boolean;
+  onAccessCollectionStateChange?: (
+    collectionState: GatewayAccessListRequest,
+    reason: GatewayCollectionStateChangeReason,
+  ) => void;
   onAttentionDismiss?: (attention: GatewayDetailAttention) => void;
   onDeleted?: (gatewayName: string) => Promise<void> | void;
   onLeaveGuardChange?: (guard: ServiceAccountLeaveGuard | null) => void;
   onServiceAccountCollectionStateChange?: (
     collectionState: OpenShellGatewayServiceAccountListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
   onTabChange?: (tab: GatewayDetailTab) => void;
   serviceAccountCollectionState?: OpenShellGatewayServiceAccountListRequest;
 }
 
+function servicesTab(
+  id: string,
+  active: GatewayDetailTab,
+  content: React.ReactNode,
+) {
+  return (
+    <Tab
+      eventKey="services"
+      title={
+        <TabTitleText>
+          <FormattedMessage
+            id="gateway.tab.services"
+            description="Services exposed through the selected gateway"
+            defaultMessage="Services"
+          />
+        </TabTitleText>
+      }
+    >
+      <div className={detailTabPanelClassName} key={id}>
+        {active === "services" ? content : null}
+      </div>
+    </Tab>
+  );
+}
+
 export function GatewayPage({
+  services: panel,
+  servicesDenied,
+  accessCollectionState,
   activeTab,
   attention,
   gateway,
   gatewayId,
   initialPolicyName,
   isProvisioningSession = false,
+  onAccessCollectionStateChange,
   onAttentionDismiss,
   onDeleted,
   onLeaveGuardChange,
@@ -193,7 +251,7 @@ export function GatewayPage({
   const { gateways, navigation } = useGatewayUi();
   const trackConsoleWait = useConsoleWaitTracker();
   const [localTab, setLocalTab] = useState<GatewayDetailTab>("details");
-  const currentTab = activeTab ?? localTab;
+  const requested = activeTab ?? localTab;
   // The service-accounts tab may register a guard while it holds an
   // unrecoverable one-time secret. Consulting it here prevents a tab switch from
   // silently unmounting the dialog and discarding that secret. The same guard is
@@ -258,6 +316,12 @@ export function GatewayPage({
     },
     refetchIntervalInBackground: false,
   });
+  const services = (gateway ?? gatewayQuery.data)?.canManageServices
+    ? panel
+    : undefined;
+  const currentTab =
+    requested === "services" && !services ? "details" : requested;
+  const gatewayRetry = useRetry(() => gatewayQuery.refetch());
   // The Connection tab's sandbox command uses the fleet default resources
   // from the effective policies read (WEB-GLIS-11, WEB-GLIS-26.02).
   const connectionPoliciesQuery = useQuery({
@@ -277,14 +341,37 @@ export function GatewayPage({
   });
   const visibleGateway = gateway ?? gatewayQuery.data;
 
-  if (!visibleGateway && gatewayQuery.isPending) {
-    return <GatewayLoadState />;
-  }
-  if (!visibleGateway && gatewayQuery.isError) {
-    return <GatewayLoadState isError />;
-  }
+  // Without the gateway record the page shows only the load state and a link
+  // back to the gateway list: no heading, tabs, or actions (WEB-GLIS-30). A
+  // Retry refetch resets the query to pending, so the recoverable state stays
+  // until the refetch settles; only the first request shows the spinner.
   if (!visibleGateway) {
-    return <GatewayLoadState isError />;
+    let detailLoadStatus: GatewayLoadStatus = "not-found";
+    if (gatewayQuery.isError) {
+      detailLoadStatus = gatewayLoadFailureStatus("detail", gatewayQuery.error);
+    } else if (gatewayRetry.isRetrying) {
+      detailLoadStatus = "recoverable";
+    } else if (gatewayQuery.isPending) {
+      detailLoadStatus = "loading";
+    }
+    return (
+      <PageSection hasBodyWrapper={false} isFilled variant="secondary">
+        <GatewayLoadState
+          isRetrying={gatewayRetry.isRetrying}
+          onRetry={gatewayRetry.retry}
+          page="detail"
+          status={detailLoadStatus}
+        />
+      </PageSection>
+    );
+  }
+
+  if (
+    requested === "services" &&
+    !visibleGateway.canManageServices &&
+    servicesDenied
+  ) {
+    return <>{servicesDenied}</>;
   }
 
   const connection = toGatewayConnection(visibleGateway);
@@ -327,6 +414,7 @@ export function GatewayPage({
       >
         <GatewayDetailHeader
           consoleWaitStartedAt={consoleWaitStartedAt}
+          description={<FormattedMessage {...messages.gatewayDetailPurpose} />}
           gateway={connection}
           onDeleted={() => {
             if (onDeleted) {
@@ -375,7 +463,7 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <Stack hasGutter>
+            <Stack className={detailTabPanelClassName} hasGutter>
               <StackItem>
                 {showGatewayHealthAttention ? (
                   <Alert
@@ -515,7 +603,7 @@ export function GatewayPage({
                             <DescriptionListDescription>
                               {typeof connection.activeSandboxCount === "number"
                                 ? connection.activeSandboxCount
-                                : intl.formatMessage(messages.notAvailable)}
+                                : intl.formatMessage(messages.unknownValue)}
                             </DescriptionListDescription>
                           </DescriptionListGroup>
                           <DescriptionListGroup>
@@ -526,7 +614,7 @@ export function GatewayPage({
                               {connection.clusterType?.trim() ? (
                                 connection.clusterType
                               ) : (
-                                <FormattedMessage {...messages.notAvailable} />
+                                <FormattedMessage {...messages.unknownValue} />
                               )}
                             </DescriptionListDescription>
                           </DescriptionListGroup>
@@ -542,9 +630,7 @@ export function GatewayPage({
                               {connection.gatewayVersion?.trim() ? (
                                 connection.gatewayVersion
                               ) : (
-                                <FormattedMessage
-                                  {...messages.versionPlaceholder}
-                                />
+                                <FormattedMessage {...messages.unknownValue} />
                               )}
                             </DescriptionListDescription>
                           </DescriptionListGroup>
@@ -591,14 +677,10 @@ export function GatewayPage({
                                 </DescriptionListTerm>
                                 <DescriptionListDescription>
                                   {connection.endpoint ? (
-                                    <div className={styles.endpointCopy}>
-                                      <GatewayEndpointCopy
-                                        gateway={connection}
-                                      />
-                                    </div>
+                                    <GatewayEndpointCopy gateway={connection} />
                                   ) : (
                                     <FormattedMessage
-                                      {...messages.notAvailable}
+                                      {...messages.unknownValue}
                                     />
                                   )}
                                 </DescriptionListDescription>
@@ -696,7 +778,7 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <Stack hasGutter>
+            <Stack className={detailTabPanelClassName} hasGutter>
               <StackItem>
                 <Flex
                   justifyContent={{ default: "justifyContentSpaceBetween" }}
@@ -769,6 +851,7 @@ export function GatewayPage({
               </StackItem>
             </Stack>
           </Tab>
+          {!!services && servicesTab(gatewayId, currentTab, services)}
           <Tab
             eventKey="user-access"
             title={
@@ -777,11 +860,15 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <AccessPage
-              gatewayId={gatewayId}
-              isActive={currentTab === "user-access"}
-              key={gatewayId}
-            />
+            <div className={detailTabPanelClassName}>
+              <AccessPage
+                collectionState={accessCollectionState}
+                gatewayId={gatewayId}
+                isActive={currentTab === "user-access"}
+                key={gatewayId}
+                onCollectionStateChange={onAccessCollectionStateChange}
+              />
+            </div>
           </Tab>
           <Tab
             eventKey="service-accounts"
@@ -791,15 +878,17 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <ServiceAccountsPage
-              collectionState={serviceAccountCollectionState}
-              expiringServiceAccounts={expiringServiceAccounts}
-              gatewayId={gatewayId}
-              isActive={currentTab === "service-accounts"}
-              key={gatewayId}
-              onCollectionStateChange={onServiceAccountCollectionStateChange}
-              registerLeaveGuard={registerLeaveGuard}
-            />
+            <div className={detailTabPanelClassName}>
+              <ServiceAccountsPage
+                collectionState={serviceAccountCollectionState}
+                expiringServiceAccounts={expiringServiceAccounts}
+                gatewayId={gatewayId}
+                isActive={currentTab === "service-accounts"}
+                key={gatewayId}
+                onCollectionStateChange={onServiceAccountCollectionStateChange}
+                registerLeaveGuard={registerLeaveGuard}
+              />
+            </div>
           </Tab>
           <Tab
             eventKey="policies"
@@ -809,13 +898,31 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <GatewayPoliciesTab
-              gatewayId={gatewayId}
-              gatewayName={connection.name}
-              initialPolicyName={initialPolicyName}
-              isActive={currentTab === "policies"}
-              key={gatewayId}
-            />
+            <div className={detailTabPanelClassName}>
+              <GatewayPoliciesTab
+                gatewayId={gatewayId}
+                gatewayName={connection.name}
+                initialPolicyName={initialPolicyName}
+                isActive={currentTab === "policies"}
+                key={gatewayId}
+              />
+            </div>
+          </Tab>
+          <Tab
+            eventKey="ci-trusts"
+            title={
+              <TabTitleText>
+                <FormattedMessage {...ciTrustMessages.tab} />
+              </TabTitleText>
+            }
+          >
+            <div className={detailTabPanelClassName}>
+              <GatewayCiTrustsTab
+                gatewayId={gatewayId}
+                isActive={currentTab === "ci-trusts"}
+                key={gatewayId}
+              />
+            </div>
           </Tab>
         </Tabs>
       </PageSection>

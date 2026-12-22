@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 {{- include "openshell.validateValues" . }}
-{{- if and (include "openshell.supervisorEnabled" .) (eq (include "openshell.supervisorPodDisruptionBudgetEnabled" .) "true") }}
+{{- if and (include "openshell.supervisorEnabled" .) (not (include "openshell.supervisorNodeTopology" .)) (eq (include "openshell.supervisorPodDisruptionBudgetEnabled" .) "true") }}
 # Voluntary disruptions, such as node drains, evict one member at a time, so
 # the remaining members can take over its instances.
 apiVersion: policy/v1

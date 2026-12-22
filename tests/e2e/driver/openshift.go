@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 
+	sdkclient "github.com/openshift-online/hypershell/components/sdk-go/client"
 	"github.com/openshift-online/hypershell/tests/e2e/apiclient"
 	"github.com/openshift-online/hypershell/tests/e2e/harness"
 )
@@ -72,6 +72,10 @@ func newOpenShiftDriver(clients *harness.Clients) (*openshiftDriver, error) {
 		return nil, fmt.Errorf("OPENSHIFT_NAMESPACE is unset and the KUBECONFIG context has no namespace; set OPENSHIFT_NAMESPACE to the HyperShell project")
 	}
 
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("OpenShift default transport is not *http.Transport")
+	}
 	d := &openshiftDriver{
 		clients:         clients,
 		dyn:             dyn,
@@ -81,7 +85,7 @@ func newOpenShiftDriver(clients *harness.Clients) (*openshiftDriver, error) {
 		kcAdminUser:     envOr("E2E_KC_ADMIN_USER", "admin"),
 		kcAdminPassword: envOr("E2E_KC_ADMIN_PASSWORD", "admin"),
 		// ROSA Routes present valid certificates; the system roots trust them.
-		httpClient: &http.Client{Timeout: 30 * time.Second},
+		httpClient: &http.Client{Transport: newRouteTransport(base), Timeout: 30 * time.Second},
 	}
 
 	// Derive the OIDC issuer from the Keycloak Route, unless pinned.
@@ -254,7 +258,7 @@ func (d *openshiftDriver) APIClient(ctx context.Context, tok Token) (*apiclient.
 		}
 		host = h
 	}
-	return apiclient.New(host, tok.AccessToken, d.httpClient)
+	return apiclient.New(host, tok.AccessToken, d.httpClient, sdkclient.WithHTTPClient(d.httpClient))
 }
 
 func (d *openshiftDriver) DeSeedTestUsers(ctx context.Context) error { return nil }
@@ -489,12 +493,16 @@ func (d *openshiftDriver) AssignRealmRole(ctx context.Context, user, role string
 // --- Namespace GC timing ---
 
 func (d *openshiftDriver) ConfigureNamespaceGCTiming(ctx context.Context, interval, grace time.Duration) error {
-	if err := setControllerGCEnv(ctx, d.clients, d.platformNS, map[string]string{
+	changed, err := setControllerGCEnv(ctx, d.clients, d.platformNS, map[string]string{
 		gcEnvInterval:       interval.String(),
 		gcEnvGrace:          grace.String(),
 		directoryRefreshEnv: durationEnv("E2E_GATEWAY_DIRECTORY_REFRESH_INTERVAL", 15*time.Second).String(),
-	}, nil); err != nil {
+	}, nil)
+	if err != nil {
 		return err
+	}
+	if !changed {
+		return nil
 	}
 	d.gcPatched = true
 	return waitControllerRollout(ctx, d.clients, d.platformNS)
@@ -504,10 +512,14 @@ func (d *openshiftDriver) RestoreNamespaceGCTiming(ctx context.Context) error {
 	if !d.gcPatched {
 		return nil
 	}
-	if err := setControllerGCEnv(ctx, d.clients, d.platformNS, nil, []string{gcEnvInterval, gcEnvGrace, directoryRefreshEnv}); err != nil {
+	changed, err := setControllerGCEnv(ctx, d.clients, d.platformNS, nil, []string{gcEnvInterval, gcEnvGrace, directoryRefreshEnv})
+	if err != nil {
 		return err
 	}
 	d.gcPatched = false
+	if !changed {
+		return nil
+	}
 	return waitControllerRollout(ctx, d.clients, d.platformNS)
 }
 
@@ -632,11 +644,11 @@ func kcGetRole(ctx context.Context, client *http.Client, rawURL, adminTok string
 
 // --- shared controller GC-timing patch (used by both drivers) ---
 
-func setControllerGCEnv(ctx context.Context, clients *harness.Clients, ns string, set map[string]string, unset []string) error {
+func setControllerGCEnv(ctx context.Context, clients *harness.Clients, ns string, set map[string]string, unset []string) (bool, error) {
 	deploys := clients.Kube.AppsV1().Deployments(ns)
 	dep, err := deploys.Get(ctx, kindControllerDeploy, metav1.GetOptions{})
 	if err != nil {
-		return fmt.Errorf("get deployment %s/%s: %w", ns, kindControllerDeploy, err)
+		return false, fmt.Errorf("get deployment %s/%s: %w", ns, kindControllerDeploy, err)
 	}
 	idx := -1
 	for i, c := range dep.Spec.Template.Spec.Containers {
@@ -646,31 +658,17 @@ func setControllerGCEnv(ctx context.Context, clients *harness.Clients, ns string
 		}
 	}
 	if idx < 0 {
-		return fmt.Errorf("deployment %s has no container %q", kindControllerDeploy, kindControllerContainer)
+		return false, fmt.Errorf("deployment %s has no container %q", kindControllerDeploy, kindControllerContainer)
 	}
-	env := dep.Spec.Template.Spec.Containers[idx].Env
-	unsetSet := make(map[string]bool, len(unset))
-	for _, k := range unset {
-		unsetSet[k] = true
+	env, changed := controllerEnvChange(dep.Spec.Template.Spec.Containers[idx].Env, set, unset)
+	if !changed {
+		return false, nil
 	}
-	filtered := env[:0]
-	for _, e := range env {
-		if unsetSet[e.Name] {
-			continue
-		}
-		if _, replacing := set[e.Name]; replacing {
-			continue
-		}
-		filtered = append(filtered, e)
-	}
-	for k, v := range set {
-		filtered = append(filtered, corev1.EnvVar{Name: k, Value: v})
-	}
-	dep.Spec.Template.Spec.Containers[idx].Env = filtered
+	dep.Spec.Template.Spec.Containers[idx].Env = env
 	if _, err := deploys.Update(ctx, dep, metav1.UpdateOptions{}); err != nil {
-		return fmt.Errorf("update deployment %s: %w", kindControllerDeploy, err)
+		return false, fmt.Errorf("update deployment %s: %w", kindControllerDeploy, err)
 	}
-	return nil
+	return true, nil
 }
 
 func waitControllerRollout(ctx context.Context, clients *harness.Clients, ns string) error {

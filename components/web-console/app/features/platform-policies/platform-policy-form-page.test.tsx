@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { IntlProvider } from "react-intl";
@@ -98,6 +98,13 @@ function Harness({
 
 const saveButton = () => screen.getByRole("button", { name: "Create policy" });
 
+/** Submits the policy form, as Enter in a field would. */
+function submitForm() {
+  const form = saveButton().closest("form");
+  if (!form) throw new Error("The save button is outside a form.");
+  fireEvent.submit(form);
+}
+
 describe("PlatformPolicyFormPage", () => {
   // Verifies: WEB-PADM-05
   it("shows diagnostics at the offending line and blocks saving", async () => {
@@ -150,6 +157,21 @@ describe("PlatformPolicyFormPage", () => {
     ).toBeTruthy();
     await userEvent.click(saveButton());
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-I18N-01
+  it("shows Unknown, not a hyphen, for a fleet default the server omits", () => {
+    render(
+      <Harness
+        cedar={validCedar}
+        evaluation={{ ...validEvaluation, defaults: { cpuRequest: "500m" } }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "The fleet defaults pass: CPU request 500m, memory request Unknown, GPUs 0.",
+      ),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-PADM-06
@@ -369,7 +391,7 @@ describe("PlatformPolicyFormPage", () => {
     render(<Harness cedar={validCedar} evaluation={validEvaluation} />);
     expect(
       screen.getByText(
-        "Everyone who uses an affected gateway can read this message. Do not include secrets, credentials, or internal hostnames.",
+        "Everyone who uses an affected gateway can read this message. Don't include secrets, credentials, or internal hostnames.",
       ),
     ).toBeTruthy();
   });
@@ -384,9 +406,7 @@ describe("PlatformPolicyFormPage", () => {
       />,
     );
     expect(
-      screen.getByText(
-        "You do not have permission to change platform policies",
-      ),
+      screen.getByText("You don't have permission to change platform policies"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /try again/iu })).toBeNull();
     rerender(
@@ -416,7 +436,7 @@ describe("PlatformPolicyFormPage", () => {
         overrides={{ saveFailure: { kind: "unavailable" } }}
       />,
     );
-    expect(screen.getByText("Could not save the policy")).toBeTruthy();
+    expect(screen.getByText("Couldn't save the policy")).toBeTruthy();
   });
 
   it("requires details and manages gateway targets", async () => {
@@ -447,7 +467,9 @@ describe("PlatformPolicyFormPage", () => {
     render(<Empty />);
     await userEvent.click(saveButton());
     expect(screen.getByText("Enter a name.")).toBeTruthy();
-    expect(screen.getByText("Enter a message for users.")).toBeTruthy();
+    expect(
+      screen.getByText("Enter a message for gateway members."),
+    ).toBeTruthy();
     await userEvent.click(screen.getByLabelText("Selected gateways"));
     expect(screen.getByText("Add at least one gateway.")).toBeTruthy();
     const input = screen.getByRole("textbox", {
@@ -462,6 +484,142 @@ describe("PlatformPolicyFormPage", () => {
         "Valid against the HyperShell Cedar schema. All statements use forbid.",
       ),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-16.01
+  it("moves focus to the first missing field and keeps the entered values", async () => {
+    const onSave = vi.fn();
+    render(
+      <Harness
+        cedar={validCedar}
+        evaluation={validEvaluation}
+        initial={{ userMessage: "" }}
+        onSave={onSave}
+      />,
+    );
+
+    await userEvent.click(saveButton());
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Enter a message for gateway members."),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("textbox", { name: "Message for gateway members" }),
+    );
+    const name = screen.getByRole("textbox", { name: "Name" });
+    expect(name).toHaveProperty("value", "sandbox-resource-baseline");
+  });
+
+  const missingDetails: {
+    field: string;
+    initial: Partial<ReturnType<typeof editorFormValues>>;
+  }[] = [
+    {
+      field: "Name",
+      initial: {
+        name: "",
+        targetGateways: [],
+        targetScope: "selected",
+        userMessage: "",
+      },
+    },
+    {
+      field: "Message for gateway members",
+      initial: { targetGateways: [], targetScope: "selected", userMessage: "" },
+    },
+    {
+      field: "Find gateways to include",
+      initial: { targetGateways: [], targetScope: "selected" },
+    },
+  ];
+
+  // Verifies: WEB-PADM-16.01
+  it.each(missingDetails)(
+    "focuses $field when it is the first missing field in form order",
+    async ({ field, initial }) => {
+      render(
+        <Harness
+          cedar={validCedar}
+          evaluation={validEvaluation}
+          initial={initial}
+        />,
+      );
+
+      await userEvent.click(saveButton());
+
+      expect(document.activeElement).toBe(
+        screen.getByRole("textbox", { name: field }),
+      );
+    },
+  );
+
+  // Verifies: WEB-PADM-16.02
+  it("does not move focus when only the Cedar draft blocks the save", async () => {
+    const onSave = vi.fn();
+    render(
+      <Harness
+        cedar={invalidCedar}
+        evaluation={invalidEvaluation}
+        onSave={onSave}
+      />,
+    );
+    const description = screen.getByRole("textbox", { name: "Description" });
+    await userEvent.click(description);
+
+    submitForm();
+
+    expect(document.activeElement).toBe(description);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(saveButton().getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen.getByText("Fix the problems in the rules before you save."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Enter a name.")).toBeNull();
+  });
+
+  // Verifies: WEB-PADM-16.03
+  it("shows the missing details only after the Cedar draft is fixed", async () => {
+    const onSave = vi.fn();
+    const { rerender } = render(
+      <Harness
+        cedar={invalidCedar}
+        evaluation={invalidEvaluation}
+        initial={{ name: "" }}
+        onSave={onSave}
+      />,
+    );
+    const message = screen.getByRole("textbox", {
+      name: "Message for gateway members",
+    });
+    await userEvent.click(message);
+
+    submitForm();
+
+    expect(saveButton().getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen.getByText("Fix the problems in the rules before you save."),
+    ).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.queryByText("Enter a name.")).toBeNull();
+    expect(document.activeElement).toBe(message);
+
+    // The author fixes the draft; the live validation now reports it valid.
+    rerender(
+      <Harness
+        cedar={invalidCedar}
+        evaluation={validEvaluation}
+        initial={{ name: "" }}
+        onSave={onSave}
+      />,
+    );
+    await userEvent.click(saveButton());
+
+    expect(screen.getByText("Enter a name.")).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("textbox", { name: "Name" }),
+    );
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("shows checking, unavailable, and edit-mode states", () => {
@@ -495,7 +653,7 @@ describe("PlatformPolicyFormPage", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
     expect(
       screen.getByText(
-        "The name identifies the policy in rejections and cannot change.",
+        "The name identifies the policy in rejections and can't change.",
       ),
     ).toBeTruthy();
   });

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# E2E overlay: supervise new sandbox generations with one shared supervisor per
+# node. Each generation is pinned to the supervisor on its workload's node.
+gatewayConfig:
+  openshell.drivers.kubernetes:
+    supervisor_topology: node
+
+supervisor:
+  recoveryTimeoutSeconds: 60

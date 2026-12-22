@@ -2,7 +2,7 @@
 
 **ID prefix:** PLAT-CITT
 **Status:** Transitional
-**Amends:** `ci-trust-ext-api.spec.md` (PLAT-CITR-19 broker configuration, PLAT-CITR-20 deny-by-default CI identity, PLAT-CITR-21 broker-only exchange check)
+**Amends:** `ci-trust-ext-api.spec.md` (PLAT-CITR-06 workflow hint, PLAT-CITR-19 broker configuration, PLAT-CITR-20 deny-by-default CI identity, PLAT-CITR-21 broker-only exchange check)
 
 > **Transitional.** This file keeps the platform realm configuration that existed
 > before the HyperShell CI token broker (PLAT-CITR-17): a public federation client,
@@ -41,7 +41,7 @@
 > 1. Delete this file and its `PLAT-CITT` row in `specs/ids.md`.
 > 2. Add its IDs to the Retired IDs table in `specs/id-rename-map.md`.
 > 3. Delete the `**Transitional:**` line in `ci-trust-ext-api.spec.md` and the
->    PLAT-CITT references in PLAT-CITR-19 and PLAT-CITR-20.
+>    PLAT-CITT references in PLAT-CITR-06, PLAT-CITR-19, and PLAT-CITR-20.
 > 4. Delete the `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` setting and its code path in the
 >    API server.
 > 5. Run `make check`. It fails on every `Verifies:` marker that still names a
@@ -92,6 +92,12 @@ The broker-only exchange check (PLAT-CITR-21) SHALL still run in this time. It r
 `False` with reason `PublicRequester` while the federation client is public, which
 shows that the move is not complete.
 
+While the federation client is public, Keycloak still accepts a direct exchange, and
+that exchange does not check the event (PLAT-DATA-25, "Event rule"). Therefore, until
+this file is removed, the `workflow_hint` of a `github` trust (PLAT-CITR-06) SHALL name
+the events that the CI token broker accepts, and SHALL NOT say that a run of any other
+event gets no token.
+
 #### Scenario: PLAT-CITT-01.01 -- The check shows the open move
 
 - GIVEN a platform realm whose federation client is still public
@@ -99,28 +105,52 @@ shows that the move is not complete.
 - THEN its `BrokerOnlyExchange` condition SHALL be `False` with reason `PublicRequester`
 - AND the `CIProvider` SHALL stay Ready
 
+#### Scenario: PLAT-CITT-01.02 -- The hint does not promise an event check during the move
+
+- GIVEN a Ready `CITrust` of a `github` provider with `events: [issues, workflow_run]`
+- WHEN the control plane writes its `workflow_hint`
+- THEN the hint SHALL name `issues, workflow_run` as the events that the CI token broker accepts
+- AND it SHALL NOT say that a run of any other event gets no token
+
 ### Legacy compatibility: PLAT-CITT-02 -- Broker as a public client
 
 The API server SHALL accept the optional boolean setting
-`HYPERSHELL_CI_BROKER_PUBLIC_CLIENT`, default `false`.
+`HYPERSHELL_CI_BROKER_PUBLIC_CLIENT`, default `false`. When the value is not `true` or
+`false`, the API server SHALL fail to start and name the setting.
 
 When it is `true`, the broker SHALL be enabled even when
-`HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` is unset. It SHALL send its Keycloak
-requests for the CITrust path with the federation client ID and no client
-authentication. Federated tokens for imported accounts SHALL still require the client
-assertion (PLAT-PSA-25). Every other broker rule of PLAT-CITR-17 SHALL apply unchanged:
-the broker still verifies the CI token, still refuses with `403` before it calls
-Keycloak when no trust matches, and still issues federated tokens only for imported
-accounts.
+`HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` is unset, and the API server SHALL log once
+at start that it uses the public client. For each Keycloak request on the `CITrust`
+path, the broker SHALL detect whether the federation client is still public:
 
-When the federation client is confidential, the broker SHALL authenticate with the
-client assertion for every request; `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` only allows the
-unauthenticated CITrust request while the client is still public. The API
-server SHALL log once at start when it uses the public client.
+1. It SHALL send the request with the federation client ID and no client
+   authentication.
+2. When Keycloak answers with the OAuth error `invalid_client` (HTTP `400` or `401`),
+   which it returns once the federation client is confidential, and
+   `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` is set, the broker SHALL send the same
+   exchange one more time with the client assertion of PLAT-CITR-19, and use that
+   answer. The second request SHALL carry the same form without `client_id`, as
+   PLAT-CITR-17 step 6 requires for a request with a client assertion.
+3. In every other case it SHALL use the first answer. An `invalid_client` answer with no
+   assertion file is a Keycloak failure (PLAT-CITR-17, step 7).
+
+The broker SHALL send at most two Keycloak requests for one broker request, SHALL retry
+for no other error, and SHALL NOT keep the result between broker requests. The two
+requests are one exchange attempt for the single-use record of PLAT-CITR-24: the broker
+SHALL NOT release the record between them.
+
+When it is `false`, the broker SHALL authenticate every `CITrust` request with the
+client assertion. The PlatformServiceAccount path SHALL NOT depend on this setting: it
+always authenticates as the account's own client with a token of the account
+ServiceAccount (PLAT-PSA-25). Every other broker rule of PLAT-CITR-17 SHALL apply
+unchanged: the broker still verifies the CI token, still refuses with `403` before it
+calls Keycloak when no trust matches, still accepts each CI token once and withholds a
+token that lives longer than 180 seconds (PLAT-CITR-24), and still issues federated
+tokens only for imported accounts.
 
 #### Scenario: PLAT-CITT-02.01 -- Broker works before the client is confidential
 
-- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true`
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true` and `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` set
 - AND a platform realm whose federation client is still public
 - WHEN the hosted Fullsend workflow posts a matching token for `fullsend-hosted` to the broker
 - THEN the broker SHALL return a federated management token
@@ -129,8 +159,18 @@ server SHALL log once at start when it uses the public client.
 #### Scenario: PLAT-CITT-02.02 -- The client assertion is used once the client is confidential
 
 - GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true` and `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` set
-- WHEN the federation client is confidential
-- THEN the broker SHALL authenticate to Keycloak with the client assertion
+- AND the federation client is confidential
+- WHEN a CI run whose token matches a Ready `CITrust` posts it to the broker
+- THEN Keycloak SHALL answer the first request, which has no client authentication, with `invalid_client`
+- AND the broker SHALL send the request one more time with the client assertion and without `client_id`, and return the token from that answer
+
+#### Scenario: PLAT-CITT-02.03 -- No assertion to retry with
+
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true` and `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` unset
+- AND the federation client is confidential
+- WHEN a CI run whose token matches a Ready `CITrust` posts it to the broker
+- THEN the broker SHALL send one Keycloak request only
+- AND it SHALL return `502 Bad Gateway` with `ci_exchange_failed`
 
 ### Legacy compatibility: PLAT-CITT-03 -- Staged move of the direct-exchange users
 
@@ -149,7 +189,11 @@ SHALL happen in separate changes, in this order:
    policy check of PLAT-CITR-22 SHALL NOT exist yet.
 2. **Deploy and configure.** hyp0 runs that release with
    `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE`, `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true`,
-   and `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` set. The `.hypershell` root declares
+   `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE`, and
+   `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` set, and with the Role of
+   PLAT-CITR-19 ("Kubernetes access") in the account namespace. The federation client
+   has the attribute `access.token.lifespan` `180`, so that the broker does not
+   withhold its tokens (PLAT-CITR-24). The `.hypershell` root declares
    `fullsend-hosted`, and the import creates it.
 3. **Move the users.** One change moves every user above to the broker, with no fallback,
    and adds the policy check of PLAT-CITR-22. From then on PLAT-CITR-22 applies in full.

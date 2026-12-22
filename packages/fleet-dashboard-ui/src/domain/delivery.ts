@@ -106,6 +106,29 @@ export interface DeliveryImageCheck {
   readonly failures: readonly string[];
 }
 
+/** Kinds of row in the Release details popup (FLT-DLV-27). */
+export type DeliveryReleaseStepKind =
+  "build" | "image-policy" | "group-policy" | "managed-release";
+
+/** One row of the Release details popup (FLT-DLV-27). */
+export interface DeliveryReleaseStep {
+  readonly kind: DeliveryReleaseStepKind;
+  /** Short component name of a build or image-policy row. */
+  readonly component: string | null;
+  readonly state: DeliveryStageState;
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly url: string | null;
+  /** The Konflux release waits for this step. */
+  readonly blocking: boolean;
+  /** The dashboard cannot read this step and infers it. */
+  readonly inferred: boolean;
+  /** The managed release's first bundle. */
+  readonly bundle: DeliveryBundle | null;
+  readonly estimateMs: number | null;
+  readonly slowestMs: number | null;
+}
+
 export interface DeliveryBundle {
   readonly tag: string;
   readonly version: string;
@@ -216,6 +239,8 @@ export interface DeliveryChange {
   } | null;
   readonly environments: readonly DeliveryEnvState[];
   readonly imageCheck: DeliveryImageCheck | null;
+  /** Rows of the Release details popup; empty when there are none. */
+  readonly releaseSteps: readonly DeliveryReleaseStep[];
 }
 
 export type DeliverySourceKey =
@@ -470,6 +495,38 @@ export function isOverdue(stage: DeliveryStage, nowMs: number): boolean {
     elapsed !== null &&
     elapsed > stage.slowestMs + OVERDUE_MARGIN_MS
   );
+}
+
+/** Timing of one Release details row (FLT-DLV-27). */
+export interface ReleaseStepTiming {
+  /** Finished rows: from start to finish. */
+  readonly durationMs: number | null;
+  /** Running or waiting rows: from start to now. */
+  readonly elapsedMs: number | null;
+  readonly overdue: boolean;
+}
+
+export function releaseStepTiming(
+  step: DeliveryReleaseStep,
+  nowMs: number,
+): ReleaseStepTiming {
+  const start = parseMs(step.startedAt);
+  const finish = parseMs(step.finishedAt);
+  const inFlight = step.state === "running" || step.state === "waiting";
+  const durationMs =
+    !inFlight && start !== null && finish !== null && finish >= start
+      ? finish - start
+      : null;
+  const elapsed =
+    inFlight && start !== null ? Math.max(0, nowMs - start) : null;
+  return {
+    durationMs,
+    elapsedMs: elapsed,
+    overdue:
+      elapsed !== null &&
+      step.slowestMs !== null &&
+      elapsed > step.slowestMs + OVERDUE_MARGIN_MS,
+  };
 }
 
 /** Whether any stage of the change is Overdue. */

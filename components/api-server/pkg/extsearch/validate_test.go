@@ -7,6 +7,7 @@ import (
 	"github.com/yaacov/tree-search-language/pkg/walkers/ident"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
 )
 
 // model mirrors the shape of an ext Kind: an embedded Meta (id/created_at/...) plus
@@ -122,4 +123,67 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+// secretModel is a Kind with a column that a list may not search or sort by.
+type secretModel struct {
+	api.Meta
+	Name      string `json:"name"`
+	Challenge string `json:"challenge"`
+}
+
+func (secretModel) TableName() string { return "secret_models" }
+
+// A disallowed column is refused in every letter case, bare or qualified, in
+// search and in orderBy. PostgreSQL folds an unquoted identifier to lower
+// case, so an upper-case name reaches the same column.
+// Verifies: PLAT-DATA-41.06
+func TestDisallowedColumnRefusedInAnyCase(t *testing.T) {
+	prev, had := services.SearchDisallowedFields["secretModel"]
+	services.SearchDisallowedFields["secretModel"] = map[string]string{"challenge": "challenge"}
+	t.Cleanup(func() {
+		if had {
+			services.SearchDisallowedFields["secretModel"] = prev
+		} else {
+			delete(services.SearchDisallowedFields, "secretModel")
+		}
+	})
+
+	for _, search := range []string{
+		"challenge like 'hsrc_a%'",
+		"CHALLENGE like 'hsrc_a%'",
+		"Challenge like 'hsrc_a%'",
+		"secret_models.challenge = 'x'",
+		"secret_models.Challenge = 'x'",
+		"SECRET_MODELS.CHALLENGE = 'x'",
+		"name = 'x' or ChAlLeNgE like 'a%'",
+		`"challenge" like 'a%'`,
+		`secret_models."CHALLENGE" = 'x'`,
+		"secret_models.`challenge` = 'x'",
+		"[challenge] like 'a%'",
+		"[secret_models].[Challenge] = 'x'",
+	} {
+		if serr := ValidateSearchColumns(search, &secretModel{}); serr == nil {
+			t.Errorf("search %q was accepted, want a 400", search)
+		}
+	}
+	if serr := ValidateSearchColumns("name = 'x'", &secretModel{}); serr != nil {
+		t.Errorf("search on an allowed column was refused: %v", serr)
+	}
+
+	for _, orderBy := range [][]string{
+		{"challenge"}, {"CHALLENGE desc"}, {"Challenge asc"}, {"secret_models.challenge"},
+		{"SECRET_MODELS.Challenge"}, {"name", "challenge"}, {"name,CHALLENGE desc"},
+	} {
+		if serr := ValidateOrderBy(orderBy, &secretModel{}); serr == nil {
+			t.Errorf("orderBy %q was accepted, want a 400", orderBy)
+		}
+	}
+	if serr := ValidateOrderBy([]string{"name desc", "created_at"}, &secretModel{}); serr != nil {
+		t.Errorf("orderBy on allowed columns was refused: %v", serr)
+	}
+	// A Kind with no disallowed column accepts every known column.
+	if serr := ValidateOrderBy([]string{"challenge"}, &model{}); serr != nil {
+		t.Errorf("orderBy on a Kind with no disallowed column was refused: %v", serr)
+	}
 }

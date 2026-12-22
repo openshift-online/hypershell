@@ -9,11 +9,14 @@ package apiclient
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	sdkclient "github.com/openshift-online/hypershell/components/sdk-go/client"
 )
@@ -32,11 +35,10 @@ type Client struct {
 }
 
 // New builds a wrapper around the generated SDK client for baseURL authenticated
-// with token. httpClient is used for the raw helper only and SHOULD trust the
-// cluster CA; the embedded SDK client reaches the API through http.DefaultTransport
-// (see harness.InstallDefaultCA). A non-nil httpClient is required.
-func New(baseURL, token string, httpClient *http.Client) (*Client, error) {
-	sdk, err := sdkclient.NewClient(baseURL, token)
+// with token. httpClient is required for raw requests. The SDK uses the default
+// transport (see harness.InstallDefaultCA) unless overridden in opts.
+func New(baseURL, token string, httpClient *http.Client, opts ...sdkclient.ClientOption) (*Client, error) {
+	sdk, err := sdkclient.NewClient(baseURL, token, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("construct SDK client: %w", err)
 	}
@@ -49,6 +51,71 @@ func New(baseURL, token string, httpClient *http.Client) (*Client, error) {
 		token:   token,
 		http:    httpClient,
 	}, nil
+}
+
+// WithRenewal returns a client whose typed and raw requests obtain a current token.
+// The source is shared by concurrent requests and never retries a potentially mutating request.
+func (c *Client) WithRenewal(initial string, acquire func(context.Context) (string, error)) (*Client, error) {
+	source := &renewingTransport{base: c.http.Transport, acquire: acquire, token: initial}
+	source.expiry = tokenExpiry(initial)
+	if source.base == nil {
+		source.base = http.DefaultTransport
+	}
+	raw := *c.http
+	raw.Transport = source
+	sdkHTTP := &http.Client{Transport: source, Timeout: 30 * time.Second}
+	sdk, err := sdkclient.NewClient(c.baseURL, initial, sdkclient.WithHTTPClient(sdkHTTP))
+	if err != nil {
+		return nil, err
+	}
+	return &Client{Client: sdk, baseURL: c.baseURL, token: initial, http: &raw}, nil
+}
+
+type renewingTransport struct {
+	mu      sync.Mutex
+	base    http.RoundTripper
+	acquire func(context.Context) (string, error)
+	token   string
+	expiry  time.Time
+}
+
+func tokenExpiry(token string) time.Time {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return time.Time{}
+	}
+	data, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return time.Time{}
+	}
+	var claims struct {
+		Exp int64 `json:"exp"`
+	}
+	if json.Unmarshal(data, &claims) != nil || claims.Exp <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(claims.Exp, 0)
+}
+
+func (r *renewingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	if r.token == "" || !time.Now().Add(30*time.Second).Before(r.expiry) {
+		token, err := r.acquire(req.Context())
+		if err != nil {
+			r.mu.Unlock()
+			return nil, fmt.Errorf("renew management token: %w", err)
+		}
+		if token == "" {
+			r.mu.Unlock()
+			return nil, fmt.Errorf("renew management token: empty token")
+		}
+		r.token, r.expiry = token, tokenExpiry(token)
+	}
+	token := r.token
+	r.mu.Unlock()
+	clone := req.Clone(req.Context())
+	clone.Header.Set("Authorization", "Bearer "+token)
+	return r.base.RoundTrip(clone)
 }
 
 // BaseURL reports the API base URL (scheme://host), without the API path prefix.

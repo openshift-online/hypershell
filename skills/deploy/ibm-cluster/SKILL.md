@@ -260,16 +260,18 @@ unnecessary:
 # postgres/RHEL images carry signatures the internal registry rejects -> --remove-signatures
 skopeo copy --remove-signatures --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
   docker://docker.io/library/postgres:18 docker://$REG/openshift/postgres:18
-# Source images are pinned by digest (resolved from the Quay tag API for
-# v0.1.11-rhaiv.1). Re-resolve the digests on every bump with
-# `skopeo inspect --format '{{.Digest}}' docker://<ref>` or the Quay tag API; a
-# bare tag is a mutable reference and only a last-resort fallback.
+# Source images are pinned by digest, read from the Quay tag API on the
+# v0.1.13-rhaiv.1 bump (gateway, supervisor and sandbox of tag v0.1.13-rhaiv.1).
+# skopeo rejects a reference with both a tag and a digest, so the source names
+# only the digest and the destination keeps the tag. When a bump run cannot
+# reach Quay, use tag-only sources (a mutable last-resort fallback) and say so
+# here; never pair a new tag with an old digest.
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-gateway:v0.1.11-rhaiv.1@sha256:6b4a852fe93cb25ad68092c8c3b70366a006994ba581a5c788f7938cd2a4e7a3    docker://$REG/openshift/openshell-gateway:v0.1.11-rhaiv.1
+  docker://quay.io/opendatahub/odh-openshell-gateway@sha256:17ec90ef33560be872d3a54a10ac80371cf79e8090eda26e0a3bceac2d164e71    docker://$REG/openshift/openshell-gateway:v0.1.13-rhaiv.1
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-supervisor:v0.1.11-rhaiv.1@sha256:185df67d19f244e768ee402722db99324567b52705e5e7ab525b1ef59d913d99 docker://$REG/openshift/openshell-supervisor:v0.1.11-rhaiv.1
+  docker://quay.io/opendatahub/odh-openshell-supervisor@sha256:f1b635c8caa8c736e9426332aa350c238706157783a32e24837a19dce09300ba docker://$REG/openshift/openshell-supervisor:v0.1.13-rhaiv.1
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-sandbox:v0.1.11-rhaiv.1@sha256:0cf8c12d04ea262296ec4aa527b62f6b7a871bd41b13c1483fb888f0ebac9113 docker://$REG/openshift/openshell-sandbox-runtime:v0.1.11-rhaiv.1
+  docker://quay.io/opendatahub/odh-openshell-sandbox@sha256:42c10dd54814268bd5c01b94a0d3aa145007770fb7d93f3ecc1e2be2ba84379f docker://$REG/openshift/openshell-sandbox-runtime:v0.1.13-rhaiv.1
 oc -n openshift get is    # expect openshell-gateway, openshell-supervisor, openshell-sandbox-runtime, postgres
 ```
 

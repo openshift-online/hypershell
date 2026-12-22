@@ -648,3 +648,123 @@ func migrationAddTargetAndDeployedBundle() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddSourceCommit adds the nullable source_commit_sha column (PLAT-DATA-11,
+// "Source commit"): the 40-hex commit from which the declarative .hypershell import
+// last created or changed the gateway. It is NULL for a gateway created directly
+// through the REST API or hsctl apply, and for a legacy import that carried no
+// commit. It is server-owned and never advances generation. Raw idempotent ALTER
+// TABLE is used instead of AutoMigrate (see migrationAddRepositoryOwnership).
+func migrationAddSourceCommit() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121112000005",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways ADD COLUMN IF NOT EXISTS source_commit_sha text").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways DROP COLUMN IF EXISTS source_commit_sha").Error
+		},
+	}
+}
+
+// migrationGatewayServices adds the service exposure columns and the
+// inventory table. It records no exposure choice for existing gateways and
+// changes no other field, generation or observed_generation (OSG-SVCX-02.02).
+// Every statement is idempotent so an interrupted run can be repeated.
+func migrationGatewayServices() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121415000001", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec(`ALTER TABLE gateways ADD COLUMN IF NOT EXISTS service_discovery_enabled BOOLEAN;
+ ALTER TABLE gateways ADD COLUMN IF NOT EXISTS service_exposure_generation BIGINT NOT NULL DEFAULT 0;
+ ALTER TABLE gateways ADD COLUMN IF NOT EXISTS observed_service_exposure_generation BIGINT NOT NULL DEFAULT 0;
+ ALTER TABLE gateways ADD COLUMN IF NOT EXISTS service_exposure_state TEXT;
+ ALTER TABLE gateways ADD COLUMN IF NOT EXISTS service_exposure_reason TEXT;
+ CREATE TABLE IF NOT EXISTS gateway_services (gateway_id text PRIMARY KEY REFERENCES gateways(id) ON DELETE CASCADE,
+ connected boolean NOT NULL DEFAULT false, seen timestamptz NOT NULL, items text NOT NULL DEFAULT '[]')`).Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec(`DROP TABLE IF EXISTS gateway_services;
+ ALTER TABLE gateways DROP COLUMN IF EXISTS service_exposure_reason, DROP COLUMN IF EXISTS service_exposure_state,
+ DROP COLUMN IF EXISTS observed_service_exposure_generation, DROP COLUMN IF EXISTS service_exposure_generation,
+ DROP COLUMN IF EXISTS service_discovery_enabled`).Error
+	}}
+}
+
+func migrationSupervisorRestart() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121415000002", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec("ALTER TABLE gateway_services ADD COLUMN IF NOT EXISTS supervisors text NOT NULL DEFAULT '[]', ADD COLUMN IF NOT EXISTS restart text NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS snapshot_id text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS staged text NOT NULL DEFAULT '[]'").Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec("ALTER TABLE gateway_services DROP COLUMN IF EXISTS staged, DROP COLUMN IF EXISTS snapshot_id, DROP COLUMN IF EXISTS restart, DROP COLUMN IF EXISTS supervisors").Error
+	}}
+}
+
+// migrationServiceRouting adds the transitional routing record and the
+// cutover columns (OSG-SVXT-01, OSG-SVXT-02). Every existing row keeps them
+// absent, and no other field, generation or observed_generation changes. The
+// trigger enforces the one-way record transitions for every writer, a later
+// migration included: absent to legacy or disabled, legacy to disabled.
+func migrationServiceRouting() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121518000001", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec(`ALTER TABLE gateways
+ ADD COLUMN IF NOT EXISTS gateway_service_routing TEXT CHECK (gateway_service_routing IN ('legacy','disabled')),
+ ADD COLUMN IF NOT EXISTS service_routing_cutover_phase TEXT CHECK (service_routing_cutover_phase IN ('requested','blocked','switching','completed')),
+ ADD COLUMN IF NOT EXISTS service_routing_cutover_reason TEXT,
+ ADD COLUMN IF NOT EXISTS service_routing_cutover_requested_by TEXT,
+ ADD COLUMN IF NOT EXISTS service_routing_cutover_requested_at TIMESTAMPTZ;
+CREATE OR REPLACE FUNCTION gateways_service_routing_one_way() RETURNS trigger AS $$
+BEGIN
+  IF OLD.gateway_service_routing IS NOT NULL AND NEW.gateway_service_routing IS DISTINCT FROM OLD.gateway_service_routing
+     AND NOT (OLD.gateway_service_routing = 'legacy' AND NEW.gateway_service_routing = 'disabled') THEN
+    RAISE EXCEPTION 'gateway_service_routing cannot change from % to %', OLD.gateway_service_routing, COALESCE(NEW.gateway_service_routing, 'absent')
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS gateways_service_routing_one_way ON gateways;
+CREATE TRIGGER gateways_service_routing_one_way BEFORE UPDATE OF gateway_service_routing ON gateways
+ FOR EACH ROW EXECUTE FUNCTION gateways_service_routing_one_way()`).Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec(`DROP TRIGGER IF EXISTS gateways_service_routing_one_way ON gateways;
+DROP FUNCTION IF EXISTS gateways_service_routing_one_way();
+ALTER TABLE gateways DROP COLUMN IF EXISTS service_routing_cutover_requested_at,
+ DROP COLUMN IF EXISTS service_routing_cutover_requested_by, DROP COLUMN IF EXISTS service_routing_cutover_reason,
+ DROP COLUMN IF EXISTS service_routing_cutover_phase, DROP COLUMN IF EXISTS gateway_service_routing`).Error
+	}}
+}
+
+// migrationAddSourcePath adds the nullable source_path column (PLAT-DATA-11,
+// "Source path"): the repository-relative path of the file that declared the
+// gateway at source_commit_sha. Only an import write sets it; it is NULL for a
+// gateway created directly through the REST API or hsctl apply, and for an imported
+// gateway that no import has written since the column was added.
+// A change of it alone never advances generation. Raw idempotent
+// ALTER TABLE is used instead of AutoMigrate, as for source_commit_sha.
+func migrationAddSourcePath() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121512000004",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways ADD COLUMN IF NOT EXISTS source_path text").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways DROP COLUMN IF EXISTS source_path").Error
+		},
+	}
+}
+
+// The table is soft state. A lost pulse requires a fresh inventory report.
+func migrationServiceLeases() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121722000001", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec(`ALTER TABLE gateway_services ADD COLUMN IF NOT EXISTS lease_nonce text NOT NULL DEFAULT '',
+ ADD COLUMN IF NOT EXISTS lease_until timestamptz;
+ CREATE TABLE IF NOT EXISTS gateway_service_leases(cluster_id text PRIMARY KEY,pulses jsonb NOT NULL);
+ CREATE OR REPLACE FUNCTION invalidate_gateway_service_lease() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN NEW.lease_nonce := ''; RETURN NEW; END; $$;
+ DROP TRIGGER IF EXISTS invalidate_lease ON gateway_services;
+ CREATE TRIGGER invalidate_lease BEFORE UPDATE ON gateway_services FOR EACH ROW
+ WHEN (OLD.lease_nonce <> '' AND OLD.lease_nonce = NEW.lease_nonce)
+ EXECUTE FUNCTION invalidate_gateway_service_lease()`).Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec(`DROP TRIGGER IF EXISTS invalidate_lease ON gateway_services;
+ DROP FUNCTION IF EXISTS invalidate_gateway_service_lease();
+ DROP TABLE IF EXISTS gateway_service_leases;
+ ALTER TABLE gateway_services DROP COLUMN IF EXISTS lease_nonce, DROP COLUMN IF EXISTS lease_until`).Error
+	}}
+}

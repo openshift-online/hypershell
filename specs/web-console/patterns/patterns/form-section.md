@@ -2,7 +2,7 @@
 id: form-section
 title: Form Section
 status: approved
-story: Mockups/Gateways/Provision gateway
+story: Production/Gateways/Create gateway
 tags: [form, inputs, validation]
 components:
   - PatternFly Form
@@ -30,9 +30,13 @@ Use PatternFly form structure and helper text before custom layout. Group
 inputs by the decision they support. Keep required constraints visible before
 submission where possible.
 
+When the console can tell before submit that an action can't succeed, disable
+the button and state the reason in visible text next to it. Validate on submit
+only for problems the console can't detect in advance.
+
 ## Canonical example
 
-`Mockups/Gateways/Provision gateway`
+`Production/Gateways/Create gateway`
 
 ## Required states
 
@@ -47,7 +51,8 @@ submission where possible.
 ## Accessibility
 
 - Associate labels, inputs, helper text, and errors.
-- Announce a validation summary and move focus to the first invalid field.
+- When validation runs on submit, announce a validation summary and move
+  focus to the first invalid field.
 - Do not rely on placeholder text as label or constraint.
 - Keep required state perceivable.
 

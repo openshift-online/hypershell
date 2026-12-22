@@ -15,16 +15,18 @@ import {
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import {
   defaultGatewayAccessListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   GatewayOperationError,
   type GatewayAccessGrantRecord,
   type GatewayAccessListRequest,
   type GatewayAccessRole,
+  type GatewayAccessSortField,
   type GatewayAccessSubjectType,
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
@@ -34,21 +36,36 @@ import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { ServiceAccountName } from "../shared/service-account-marker";
 import {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
-import { WorkspaceList } from "../shared/workspace-list";
 import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
+  accessDefaultWorkspaceRefreshMilliseconds,
   accessListQueryKey,
   accessSearchDebounceMilliseconds,
 } from "./access-data";
 import { AccessRemoveAction, AccessRoleControl } from "./access-row-actions";
 import { grantDisplayName, roleLabel, rowDisabledReason } from "./access-role";
+import {
+  DefaultWorkspaceToasts,
+  useDefaultWorkspaceOutcomes,
+} from "./default-workspace-outcomes";
+import {
+  DefaultWorkspaceCell,
+  isDefaultWorkspacePending,
+} from "./default-workspace-status";
 import { GrantAccessDialog } from "./grant-access-dialog";
 import { GrantWorkspaceAccessAction } from "./workspace-access-command";
+
+// The access list sorts by grant time (the default, which has no column), name,
+// user ID, and role (GTW-ACC-03). The sortable column IDs are the sort fields.
+function isAccessSortField(value: string): value is GatewayAccessSortField {
+  return ["granted_at", "name", "role", "username"].includes(value);
+}
 
 function RoleFilter({
   onChange,
@@ -242,7 +259,7 @@ export interface AccessPageProps {
   isActive?: boolean;
   onCollectionStateChange?: (
     state: GatewayAccessListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
 }
 
@@ -274,6 +291,13 @@ export function AccessPage({
     queryFn: ({ signal }) =>
       gateways.listGatewayAccess(gatewayId, request, signal),
     queryKey: accessListQueryKey(gatewayId, request),
+    // Follow default-workspace memberships that HyperShell is still adding;
+    // stop when every row on the page is ready, failed, or untracked
+    // (WEB-ACC-05). The query is disabled while the tab is not active.
+    refetchInterval: (query) =>
+      query.state.data?.items.some(isDefaultWorkspacePending)
+        ? accessDefaultWorkspaceRefreshMilliseconds
+        : false,
     retry: (failureCount, error) =>
       failureCount < 1 &&
       (!(error instanceof GatewayOperationError) ||
@@ -282,7 +306,34 @@ export function AccessPage({
   });
   const page = access.data;
   const capabilities = page?.capabilities;
+  // Report each observed default-workspace outcome once (WEB-ACC-05).
+  const membershipOutcomes = useDefaultWorkspaceOutcomes({
+    isActive,
+    query: access,
+    toRow: (grant: GatewayAccessGrantRecord) => ({
+      key: grant.userId,
+      name: grantDisplayName(grant),
+      state: grant.role === "user" ? grant.defaultWorkspace : undefined,
+    }),
+  });
   const canManage = capabilities?.canManageAccess ?? false;
+  // Grant access is the toolbar action and, with no grants yet, the next step
+  // in the empty state (WEB-GLIS-31). Users who cannot manage access see
+  // neither.
+  const grantAccessButton = canManage ? (
+    <Button
+      onClick={() => {
+        setIsAddOpen(true);
+      }}
+      variant="primary"
+    >
+      {intl.formatMessage(messages.accessGrantAccessOpen)}
+    </Button>
+  ) : undefined;
+  // A workspace filter from a shared URL keeps its control visible, so the
+  // reason for the filtered rows stays on screen.
+  const showWorkspaceFilter =
+    (page?.workspaces.length ?? 0) > 1 || currentState.workspace !== undefined;
   const ownerCount = useMemo(
     () => (page?.items ?? []).filter((item) => item.role === "owner").length,
     [page],
@@ -298,6 +349,43 @@ export function AccessPage({
       setLocalState(next);
     }
   };
+  // A page past the last page of results, for example after the last row of
+  // the last page was removed or from a shared URL, moves to the last page
+  // (WEB-ACC-03.05). An empty page with matching rows is a page past the end;
+  // it shows loading, not the empty state. The move waits for settled results
+  // of the current request, so it never uses the previous page that
+  // keepPreviousData keeps while a request is in flight.
+  const lastAccessPage = Math.max(
+    1,
+    Math.ceil((page?.total ?? 0) / currentState.size),
+  );
+  const isPastLastPage = page?.items.length === 0 && page.total > 0;
+  const pageExceedsResults =
+    isPastLastPage &&
+    !access.isFetching &&
+    !access.isPlaceholderData &&
+    currentState.page > lastAccessPage;
+  // Uncontrolled: adjust own state during render, the React-recommended
+  // alternative to a setState-in-effect. The new request makes the condition
+  // false on the next render, so it runs once and does not loop.
+  if (pageExceedsResults && !onCollectionStateChange) {
+    setLocalState((previous) => ({ ...previous, page: lastAccessPage }));
+  }
+  // Controlled: notify the host after render. The host owns the state and
+  // replaces the current history entry for a page correction.
+  useEffect(() => {
+    if (pageExceedsResults && onCollectionStateChange) {
+      onCollectionStateChange(
+        { ...currentState, page: lastAccessPage },
+        "page-correction",
+      );
+    }
+  }, [
+    currentState,
+    lastAccessPage,
+    onCollectionStateChange,
+    pageExceedsResults,
+  ]);
   const tableState: ResourceTableState = {
     page: currentState.page,
     pageSize: currentState.size,
@@ -312,9 +400,13 @@ export function AccessPage({
     changeState(
       {
         ...currentState,
+        order: next.sortDirection,
         page: next.page,
         search: next.query,
         size: next.pageSize,
+        sort: isAccessSortField(next.sortColumnId)
+          ? next.sortColumnId
+          : currentState.sort,
       },
       reason,
     );
@@ -325,7 +417,6 @@ export function AccessPage({
       id: "name",
       label: intl.formatMessage(messages.accessUserName),
       render: (grant) => <AccessSubjectName grant={grant} />,
-      sortable: false,
       width: 35,
     },
     {
@@ -341,9 +432,8 @@ export function AccessPage({
         if (clientId) {
           return clientId;
         }
-        return intl.formatMessage(messages.notAvailable);
+        return intl.formatMessage(messages.unknownValue);
       },
-      sortable: false,
       width: 25,
     },
     {
@@ -383,23 +473,25 @@ export function AccessPage({
         ) : (
           roleLabel(intl.formatMessage, grant.role)
         ),
-      sortable: false,
       width: 25,
     },
     {
       id: "workspaces",
       label: intl.formatMessage(messages.accessWorkspacesColumn),
       render: (grant) =>
-        grant.role !== "user" ? (
-          intl.formatMessage(messages.adminWorkspaceAccess)
-        ) : page?.workspaceVisibility.status === "unavailable" ? (
-          intl.formatMessage(messages.workspacesUnavailable)
-        ) : (
-          <WorkspaceList
-            emptyLabel={intl.formatMessage(messages.noWorkspaces)}
+        grant.role === "user" ? (
+          <DefaultWorkspaceCell
+            isVisibilityUnavailable={
+              page?.workspaceVisibility.status === "unavailable"
+            }
+            name={grantDisplayName(grant)}
+            state={grant.defaultWorkspace}
             workspaces={grant.workspaces}
           />
+        ) : (
+          intl.formatMessage(messages.adminWorkspaceAccess)
         ),
+      // The access list cannot sort by workspaces (GTW-ACC-03).
       sortable: false,
       width: 50,
     },
@@ -501,6 +593,7 @@ export function AccessPage({
           <ResourceTable
             ariaLabel={intl.formatMessage(messages.accessHeading)}
             columns={columns}
+            emptyAction={grantAccessButton}
             filterControls={
               <>
                 <RoleFilter
@@ -515,7 +608,7 @@ export function AccessPage({
                   }}
                   value={currentState.type}
                 />
-                {page.workspaces.length > 1 ? (
+                {showWorkspaceFilter ? (
                   <WorkspaceFilter
                     onChange={(workspace) => {
                       changeState(
@@ -561,18 +654,7 @@ export function AccessPage({
             }}
             onStateChange={changeTableState}
             pageSizeOptions={gatewayAccessPageSizes}
-            primaryAction={
-              canManage ? (
-                <Button
-                  onClick={() => {
-                    setIsAddOpen(true);
-                  }}
-                  variant="primary"
-                >
-                  {intl.formatMessage(messages.accessGrantAccessOpen)}
-                </Button>
-              ) : undefined
-            }
+            primaryAction={grantAccessButton}
             renderRowAction={
               canManage && capabilities
                 ? (grant) => (
@@ -590,7 +672,15 @@ export function AccessPage({
                 : undefined
             }
             rows={page.items}
+            searchMaxLength={gatewayCollectionSearchMaxLength}
             state={tableState}
+            statusContent={
+              isPastLastPage && (access.isFetching || pageExceedsResults) ? (
+                <Spinner
+                  aria-label={intl.formatMessage(messages.accessLoading)}
+                />
+              ) : undefined
+            }
           />
         </StackItem>
       ) : null}
@@ -599,11 +689,17 @@ export function AccessPage({
           capabilities={capabilities}
           gatewayId={gatewayId}
           isOpen
-          onClose={() => {
+          onClose={(handoff) => {
+            membershipOutcomes.release(handoff);
             setIsAddOpen(false);
           }}
+          onMembershipFollow={membershipOutcomes.hold}
         />
       ) : null}
+      <DefaultWorkspaceToasts
+        onDismiss={membershipOutcomes.dismiss}
+        outcomes={membershipOutcomes.outcomes}
+      />
     </Stack>
   );
 }

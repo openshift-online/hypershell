@@ -181,6 +181,35 @@ export function platformPolicies(
   return [baselinePolicy(globalMode), gpuPolicy()];
 }
 
+/**
+ * `total` policies whose last `enforced` policies are enforced, for the sort
+ * and paging of the policies list (WEB-PADM-02.03). Every audit-only policy
+ * has a different would-reject count; the enforced policies carry larger
+ * counts that the list must not sort by.
+ */
+export function manyPlatformPolicies(
+  total: number,
+  enforced: number,
+): readonly PlatformPolicy[] {
+  const audited = total - enforced;
+  return Array.from({ length: total }, (_, index): PlatformPolicy => {
+    const isEnforced = index >= audited;
+    const number = String(index + 1).padStart(2, "0");
+    return {
+      ...baselinePolicy(),
+      effectiveMode: isEnforced ? "enforce" : "audit",
+      enforcementMode: isEnforced ? "enforce" : "audit",
+      findingsLast24h: {
+        wouldAddDefaults: 0,
+        wouldReject: isEnforced ? 500 + index : (index * 7) % audited,
+      },
+      id: `policy-${number}`,
+      name: `policy-${number}`,
+      rollout: { applied: index % 6, pending: 0, total: 6, unsupported: 0 },
+    };
+  });
+}
+
 export function platformPolicySettings(
   mode: PolicyMode = "audit",
 ): PlatformPolicySettings {

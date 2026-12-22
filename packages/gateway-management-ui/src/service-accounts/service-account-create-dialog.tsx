@@ -1,7 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Alert,
-  AlertActionLink,
   Button,
   Checkbox,
   Content,
@@ -24,7 +23,7 @@ import {
   TextArea,
   TextInput,
 } from "@patternfly/react-core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useIntl } from "react-intl";
@@ -34,11 +33,19 @@ import {
   GatewayOperationError,
   type OpenShellGatewayServiceAccountCapabilities,
   type OpenShellGatewayServiceAccountCreateResult,
+  type OpenShellGatewayServiceAccountRecord,
   type OpenShellGatewayServiceAccountRole,
 } from "../application/gateway-types";
+import type { DefaultWorkspaceHandoff } from "../access/default-workspace-observation";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
-import { serviceAccountListQueryRoot } from "./service-account-data";
+import { formatDateTime } from "../shared/date-format";
+import {
+  isServiceAccountDefaultWorkspacePending,
+  serviceAccountDefaultWorkspaceRefreshMilliseconds,
+  serviceAccountListQueryRoot,
+  serviceAccountQueryKey,
+} from "./service-account-data";
 import { ServiceAccountSetupView } from "./service-account-setup";
 
 /**
@@ -106,17 +113,66 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   ) : null;
 }
 
+/**
+ * Follows the default-workspace membership of a created openshell-user account
+ * while it is `pending`, so the setup result follows the state (WEB-GLIS-19).
+ * It reads the account every few seconds and stops when the state is `ready`
+ * or `failed`, on a read error, or when the dialog closes. The one-time secret
+ * never enters this query; it stays in the creation handoff.
+ */
+function useCreatedAccount(
+  gatewayId: string,
+  created: OpenShellGatewayServiceAccountRecord | undefined,
+): OpenShellGatewayServiceAccountRecord | undefined {
+  const { gateways } = useGatewayUi();
+  const follow = useQuery({
+    enabled:
+      created !== undefined && isServiceAccountDefaultWorkspacePending(created),
+    queryFn: ({ signal }) =>
+      gateways.getOpenShellGatewayServiceAccount(
+        gatewayId,
+        created?.id ?? "",
+        signal,
+      ),
+    queryKey: serviceAccountQueryKey(gatewayId, created?.id ?? ""),
+    refetchInterval: (query) =>
+      query.state.status === "error" ||
+      (query.state.data !== undefined &&
+        !isServiceAccountDefaultWorkspacePending(
+          query.state.data.serviceAccount,
+        ))
+        ? false
+        : serviceAccountDefaultWorkspaceRefreshMilliseconds,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  // Until the account is read again, the creation response gives the state.
+  const current = follow.data?.serviceAccount;
+  return created && current?.id === created.id ? current : created;
+}
+
 export function ServiceAccountCreateDialog({
   capabilities,
   gatewayId,
   isOpen,
   onClose,
+  onMembershipFollow,
   registerLeaveGuard,
 }: {
   capabilities: OpenShellGatewayServiceAccountCapabilities;
   gatewayId: string;
   isOpen: boolean;
-  onClose: () => void;
+  /**
+   * Called when the dialog closes. After a creation, `handoff` carries the
+   * default-workspace membership state that the setup result last showed, so
+   * the tab does not report the same outcome again (WEB-GLIS-18).
+   */
+  onClose: (handoff?: DefaultWorkspaceHandoff) => void;
+  /**
+   * Called with the created account's ID before the list refreshes, so the
+   * tab holds back its membership toast while this dialog reports it.
+   */
+  onMembershipFollow?: (accountId: string) => void;
   registerLeaveGuard?: (guard: ServiceAccountLeaveGuard | null) => void;
 }) {
   const intl = useIntl();
@@ -165,7 +221,7 @@ export function ServiceAccountCreateDialog({
       }),
     [capabilities, options, required],
   );
-  const { control, handleSubmit, setValue } = useForm<
+  const { control, handleSubmit } = useForm<
     ServiceAccountFormValues,
     undefined,
     ServiceAccountFormOutput
@@ -186,6 +242,11 @@ export function ServiceAccountCreateDialog({
   const selectedExpiration = Number(
     useWatch({ control, name: "expirationSeconds" }),
   );
+  const selectedExpirationText = useWatch({
+    control,
+    name: "expirationSeconds",
+  });
+  const selectedName = useWatch({ control, name: "name" });
   const selectedRole = useWatch({ control, name: "role" });
   const selectedExpirationDays = options.find(
     ({ seconds }) => seconds === selectedExpiration,
@@ -223,6 +284,7 @@ export function ServiceAccountCreateDialog({
       // The mutation resolves with void. The one-time secret therefore never
       // becomes TanStack mutation data; it exists only in this mounted view.
       setHandoff(result);
+      onMembershipFollow?.(result.serviceAccount.id);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -231,6 +293,11 @@ export function ServiceAccountCreateDialog({
     },
     retry: false,
   });
+
+  const createdAccount = useCreatedAccount(
+    gatewayId,
+    isOpen ? handoff?.serviceAccount : undefined,
+  );
 
   // A create request in flight, or a one-time secret that has not been
   // acknowledged, represents work that cannot be recovered once it is
@@ -286,6 +353,9 @@ export function ServiceAccountCreateDialog({
   }, [registerLeaveGuard, leaveGuard]);
 
   const clearAndClose = () => {
+    const shownAccount = handoff
+      ? (createdAccount ?? handoff.serviceAccount)
+      : undefined;
     setHandoff(undefined);
     setIsAcknowledged(false);
     setIsConfirmingLoss(false);
@@ -293,7 +363,17 @@ export function ServiceAccountCreateDialog({
     setIsRoleOpen(false);
     creation.reset();
     setSkippedDefaultWorkspace(false);
-    onClose();
+    onClose(
+      shownAccount
+        ? {
+            key: shownAccount.id,
+            state:
+              shownAccount.role === "openshell-user"
+                ? shownAccount.defaultWorkspace
+                : undefined,
+          }
+        : undefined,
+    );
   };
   const requestClose = () => {
     if (handoff && !isAcknowledged) {
@@ -305,21 +385,13 @@ export function ServiceAccountCreateDialog({
   const submit = handleSubmit((values) => {
     creation.mutate(values);
   });
-  const retryWithoutDefaultWorkspace = handleSubmit((values) => {
-    setValue("addToDefaultWorkspace", false);
-    creation.mutate({ ...values, addToDefaultWorkspace: false });
-  });
   const creationError =
     creation.error instanceof GatewayOperationError
       ? creation.error
       : undefined;
-  const workspaceFailure =
-    creationError?.code === "default-workspace-bootstrap-failed";
-  const workspaceCleanupFailure =
-    creationError?.code === "default-workspace-bootstrap-cleanup-failed";
+  const creationDenied = creationError?.kind === "denied";
   const uncertainFailure =
     creation.isError &&
-    !workspaceFailure &&
     (!creationError || ["unavailable", "unknown"].includes(creationError.kind));
   const nameExistsFailure =
     creationError?.code === "service-account-name-exists";
@@ -343,6 +415,7 @@ export function ServiceAccountCreateDialog({
             ? { serviceAccountName: handoff.serviceAccount.name }
             : undefined,
         )}
+        titleIconVariant={isConfirmingLoss ? "warning" : undefined}
       />
       <ModalBody>
         {isConfirmingLoss ? (
@@ -351,7 +424,7 @@ export function ServiceAccountCreateDialog({
           </Content>
         ) : handoff ? (
           <ServiceAccountSetupView
-            account={handoff.serviceAccount}
+            account={createdAccount ?? handoff.serviceAccount}
             clientSecret={handoff.credential.clientSecret}
             connection={handoff.credential}
             isAcknowledged={isAcknowledged}
@@ -367,41 +440,25 @@ export function ServiceAccountCreateDialog({
               {creation.isError ? (
                 <StackItem>
                   <Alert
-                    actionLinks={
-                      workspaceFailure &&
-                      creation.variables.addToDefaultWorkspace &&
-                      selectedRole === "openshell-user" ? (
-                        <AlertActionLink
-                          onClick={() => void retryWithoutDefaultWorkspace()}
-                          type="button"
-                        >
-                          {intl.formatMessage(
-                            messages.retryWithoutDefaultWorkspace,
-                          )}
-                        </AlertActionLink>
-                      ) : undefined
-                    }
                     isInline
                     title={intl.formatMessage(
-                      workspaceFailure || workspaceCleanupFailure
-                        ? messages.defaultWorkspaceBootstrapError
-                        : uncertainFailure
-                          ? messages.serviceAccountCreateUncertain
-                          : nameExistsFailure
-                            ? messages.serviceAccountNameExists
-                            : messages.serviceAccountCreateError,
+                      uncertainFailure
+                        ? messages.serviceAccountCreateUncertain
+                        : nameExistsFailure
+                          ? messages.serviceAccountNameExists
+                          : messages.serviceAccountCreateError,
                     )}
                     variant={uncertainFailure ? "warning" : "danger"}
                   >
-                    {workspaceFailure || workspaceCleanupFailure
-                      ? creationError.detail
-                      : intl.formatMessage(
-                          uncertainFailure
-                            ? messages.serviceAccountCreateUncertainBody
-                            : nameExistsFailure
-                              ? messages.serviceAccountNameExistsBody
-                              : messages.serviceAccountCreateErrorBody,
-                        )}
+                    {intl.formatMessage(
+                      uncertainFailure
+                        ? messages.serviceAccountCreateUncertainBody
+                        : nameExistsFailure
+                          ? messages.serviceAccountNameExistsBody
+                          : creationDenied
+                            ? messages.serviceAccountCreateDenied
+                            : messages.serviceAccountCreateErrorBody,
+                    )}
                   </Alert>
                 </StackItem>
               ) : null}
@@ -417,7 +474,7 @@ export function ServiceAccountCreateDialog({
                     >
                       <TextInput
                         aria-describedby={
-                          fieldState.error
+                          field.value.trim() === "" || fieldState.error
                             ? "service-account-name-error"
                             : undefined
                         }
@@ -433,7 +490,10 @@ export function ServiceAccountCreateDialog({
                       />
                       <FieldError
                         id="service-account-name-error"
-                        message={fieldState.error?.message}
+                        message={
+                          fieldState.error?.message ??
+                          (field.value.trim() === "" ? required : undefined)
+                        }
                       />
                     </FormGroup>
                   )}
@@ -643,12 +703,7 @@ export function ServiceAccountCreateDialog({
                           <HelperTextItem id="service-account-expiration-preview">
                             {intl.formatMessage(
                               messages.serviceAccountExpiresPreview,
-                              {
-                                expiration: intl.formatDate(expiration, {
-                                  dateStyle: "medium",
-                                  timeStyle: "long",
-                                }),
-                              },
+                              { expiration: formatDateTime(intl, expiration) },
                             )}
                           </HelperTextItem>
                           <HelperTextItem id="service-account-token-lifetime-note">
@@ -707,7 +762,17 @@ export function ServiceAccountCreateDialog({
         ) : (
           <>
             <Button
-              isDisabled={creation.isPending}
+              isDisabled={
+                selectedName.trim() === "" ||
+                !capabilities.allowedRoles.includes(
+                  selectedRole as OpenShellGatewayServiceAccountRole,
+                ) ||
+                !options.some(
+                  ({ seconds }) => String(seconds) === selectedExpirationText,
+                ) ||
+                creationDenied ||
+                creation.isPending
+              }
               isLoading={creation.isPending}
               onClick={() => {
                 void submit();

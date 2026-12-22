@@ -243,7 +243,10 @@ spec:
 # gateway reconcile. Distinct from hypershell-provisioner
 # (manage-clients / manage-users / manage-authorization, the last needed to
 # manage the hypershell-e2e-token-exchange authorization policy on
-# realm-management; see keycloak/client.go EnsureE2ETokenExchange).
+# realm-management; see keycloak/client.go EnsureE2ETokenExchange). It has no
+# identity-provider role: the control plane converges the client of an
+# imported PlatformServiceAccount without reading the realm's "kubernetes"
+# identity provider (PLAT-PSA-29).
 # GitHub IdP mappers grant realm-management view-users, query-users, and
 # impersonation so a brokered user can open /admin/hypershell/console/ and
 # impersonate the seeded developer / platform-admin principals. impersonation
@@ -260,10 +263,20 @@ spec:
 # managed-cluster-registrar realm role in realm_access.roles and a `sub` claim.
 # The development realm therefore defines that role, assigns it to the client's
 # service-account user, and gives the client explicit sub and realm_access.roles
-# mappers (this realm defines its client scopes explicitly, so Keycloak's
-# built-in "basic" scope that normally emits `sub` is absent; the frontend
-# clients carry the same mappers). The service-account user has a fixed id
-# because Keycloak here runs on an in-memory store: the id is the token's
+# mappers (this realm defines its client scopes explicitly and links "basic",
+# the built-in scope that normally emits `sub`, to no client; the frontend
+# clients carry the same mappers).
+#
+# clientScopes also defines Keycloak's built-in "service_account", "basic",
+# and "organization" scopes with Keycloak's own definitions
+# (platform-service-accounts.spec.md, PLAT-PSA-18). A realm that Keycloak
+# upgrades migrated has them, and Keycloak links "service_account" as a default
+# scope of a client on each write with service accounts enabled, so the Kind
+# tests run against the client scopes of the deployed realms. They are not in
+# the realm default scope lists and no client here lists them.
+#
+# The service-account user has a fixed id because Keycloak here runs on an
+# in-memory store: the id is the token's
 # `sub`, which the registration record is keyed on, so a Keycloak restart must
 # not mint a new subject (that would turn the control plane's next
 # registration into a 409 name conflict).
@@ -751,6 +764,125 @@ data:
               "config": {
                 "id.token.claim": "true",
                 "access.token.claim": "true",
+                "introspection.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "name": "service_account",
+          "description": "Specific scope for a client enabled for service accounts",
+          "protocol": "openid-connect",
+          "attributes": {
+            "include.in.token.scope": "false",
+            "display.on.consent.screen": "false"
+          },
+          "protocolMappers": [
+            {
+              "name": "Client ID",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usersessionmodel-note-mapper",
+              "consentRequired": false,
+              "config": {
+                "user.session.note": "client_id",
+                "claim.name": "client_id",
+                "jsonType.label": "String",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+                "introspection.token.claim": "true"
+              }
+            },
+            {
+              "name": "Client Host",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usersessionmodel-note-mapper",
+              "consentRequired": false,
+              "config": {
+                "user.session.note": "clientHost",
+                "claim.name": "clientHost",
+                "jsonType.label": "String",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+                "introspection.token.claim": "true"
+              }
+            },
+            {
+              "name": "Client IP Address",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usersessionmodel-note-mapper",
+              "consentRequired": false,
+              "config": {
+                "user.session.note": "clientAddress",
+                "claim.name": "clientAddress",
+                "jsonType.label": "String",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+                "introspection.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "name": "basic",
+          "description": "OpenID Connect scope for add all basic claims to the token",
+          "protocol": "openid-connect",
+          "attributes": {
+            "include.in.token.scope": "false",
+            "display.on.consent.screen": "false"
+          },
+          "protocolMappers": [
+            {
+              "name": "sub",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-sub-mapper",
+              "consentRequired": false,
+              "config": {
+                "access.token.claim": "true",
+                "introspection.token.claim": "true"
+              }
+            },
+            {
+              "name": "auth_time",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usersessionmodel-note-mapper",
+              "consentRequired": false,
+              "config": {
+                "user.session.note": "AUTH_TIME",
+                "claim.name": "auth_time",
+                "jsonType.label": "long",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+                "introspection.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "name": "organization",
+          "description": "Additional claims about the organization a subject belongs to",
+          "protocol": "openid-connect",
+          "attributes": {
+            "include.in.token.scope": "true",
+            "display.on.consent.screen": "true",
+            "consent.screen.text": "${organizationScopeConsentText}"
+          },
+          "protocolMappers": [
+            {
+              "name": "organization",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-organization-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "claim.name": "organization",
+                "jsonType.label": "String",
+                "multivalued": "true",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
                 "introspection.token.claim": "true"
               }
             }

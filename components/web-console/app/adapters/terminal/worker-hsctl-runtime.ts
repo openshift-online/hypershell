@@ -179,7 +179,7 @@ export function createWorkerHsctlRuntime(
       progressListener = onProgress;
       return ensureLoaded();
     },
-    run(argv) {
+    run(argv, stdin) {
       if (pending !== null) {
         return Promise.reject(new HsctlRuntimeError("crashed"));
       }
@@ -190,7 +190,12 @@ export function createWorkerHsctlRuntime(
         ensureLoaded().then(
           () => {
             if (pending?.id === id) {
-              active?.handle.postMessage({ argv: [...argv], id, type: "run" });
+              active?.handle.postMessage({
+                argv: [...argv],
+                id,
+                ...(stdin === undefined ? {} : { stdin }),
+                type: "run",
+              });
             }
           },
           (error: unknown) => {

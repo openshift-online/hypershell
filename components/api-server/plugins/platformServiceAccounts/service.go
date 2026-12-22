@@ -612,11 +612,14 @@ func (s *service) SetEnabled(ctx context.Context, userID, id string, enabled boo
 	}
 	// Persist the request before calling Keycloak, so reconciliation can
 	// finish it if this call fails (PLAT-PSA-12).
-	if enabled {
+	// A change of disabled_at is a new generation (PLAT-PSA-29).
+	if enabled && account.DisabledAt != nil {
 		account.DisabledAt = nil
-	} else if account.DisabledAt == nil {
+		account.Generation++
+	} else if !enabled && account.DisabledAt == nil {
 		now := s.now().UTC()
 		account.DisabledAt = &now
+		account.Generation++
 	}
 	account.Status = StatusDegraded
 	if err := s.dao.Update(ctx, account); err != nil {
@@ -693,6 +696,10 @@ func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServi
 		if len(blocking) > 0 || hidden > 0 {
 			return nil, false, soleGatewayOwnerProblem(blocking, hidden)
 		}
+	}
+	if account.Status != StatusDeleting {
+		// The move to deleting is a new generation (PLAT-PSA-29).
+		account.Generation++
 	}
 	account.Status = StatusDeleting
 	if err := s.dao.Update(ctx, account); err != nil {

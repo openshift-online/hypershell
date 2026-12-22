@@ -15,6 +15,7 @@ export const routes = {
   docsRefusalResourceLimits: "docs/refusals/resource-limits",
   docsRunbookGithubJira: "docs/runbooks/github-jira",
   docsRunbookGitlabJira: "docs/runbooks/gitlab-jira",
+  docsServicesAuthentication: "docs/services/authentication",
   gatewayDetail: "gateways/:gatewayId",
   gatewayList: "gateways",
   gatewayNew: "gateways/new",
@@ -23,6 +24,8 @@ export const routes = {
   metrics: "metrics",
   platformServiceAccountDetail: "platform-service-accounts/:accountId",
   platformServiceAccounts: "platform-service-accounts",
+  repositories: "repositories",
+  repositoryDetail: "repositories/:repositoryId",
 } as const;
 
 export type RouteName = keyof typeof routes;
@@ -49,6 +52,7 @@ export const routePaths = {
   docsRefusalResourceLimits: routePath("docsRefusalResourceLimits"),
   docsRunbookGithubJira: routePath("docsRunbookGithubJira"),
   docsRunbookGitlabJira: routePath("docsRunbookGitlabJira"),
+  docsServicesAuthentication: routePath("docsServicesAuthentication"),
   gatewayDetail: routePath("gatewayDetail"),
   gatewayList: routePath("gatewayList"),
   gatewayNew: routePath("gatewayNew"),
@@ -57,6 +61,8 @@ export const routePaths = {
   metrics: routePath("metrics"),
   platformServiceAccountDetail: routePath("platformServiceAccountDetail"),
   platformServiceAccounts: routePath("platformServiceAccounts"),
+  repositories: routePath("repositories"),
+  repositoryDetail: routePath("repositoryDetail"),
 } as const;
 
 /**
@@ -69,6 +75,7 @@ export const docsRouteNames = [
   "docsRefusalResourceLimits",
   "docsRunbookGithubJira",
   "docsRunbookGitlabJira",
+  "docsServicesAuthentication",
 ] as const satisfies readonly RouteName[];
 
 export function gatewayDetailPath(gatewayId: string): string {
@@ -96,5 +103,13 @@ export function platformServiceAccountDetailPath(accountId: string): string {
   return routePaths.platformServiceAccountDetail.replace(
     ":accountId",
     encodeURIComponent(accountId),
+  );
+}
+
+/** The detail page of a repository registration (WEB-REPO-02). */
+export function repositoryDetailPath(repositoryId: string): string {
+  return routePaths.repositoryDetail.replace(
+    ":repositoryId",
+    encodeURIComponent(repositoryId),
   );
 }

@@ -122,6 +122,13 @@ the PR's automatic merge approval and returns the issue to implementation.
 Implementation can add a compatible default or block the issue for a human
 rollout decision.
 
+For an OpenShell version bump, review the automatic OpenShift upgrade report
+and `results.tsv` for the reviewed head, including failures, skipped checks,
+and configuration and database diffs. The trusted pre-script waits for that
+job before starting review. A successful job alone does not replace report
+judgment; if the report cannot be read, state the gap rather than assuming it
+passed.
+
 Pending or unreported CI is not a failed check. A completed failed required
 check requires `rejected`, even when the code itself looks correct. Include the
 failing check and a link in the review so implementation can inspect the cause;

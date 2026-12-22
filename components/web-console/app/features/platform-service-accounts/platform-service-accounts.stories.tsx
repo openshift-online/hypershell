@@ -39,6 +39,7 @@ function account(
     costCenter: "cc-1042",
     createdAt: "2026-10-01T09:00:00Z",
     createdByUserId: "ada",
+    federatedCredentials: [],
     id,
     name,
     owners: [owner("ada", "Ada Lovelace"), owner("grace")],
@@ -68,6 +69,20 @@ const accounts: readonly PlatformServiceAccount[] = [
   }),
 ];
 
+/** A repository-managed account (WEB-PSA-25). */
+const fullsendHosted = account("6", "fullsend-hosted", {
+  costCenter: undefined,
+  federatedCredentials: [
+    {
+      name: "fullsend-main",
+      provider: "github-actions",
+      subject: [{ key: "repository", value: "openshift-online/hypershell" }],
+    },
+  ],
+  repositoryId: "repo-1",
+  repositoryUrl: "https://github.com/openshift-online/hypershell",
+});
+
 const noGateways: PlatformServiceAccountGatewayPage = {
   hiddenCount: 0,
   items: [],
@@ -81,6 +96,8 @@ type ListBehavior = "empty" | "error" | "loaded" | "loading";
 interface StoryOptions {
   /** The API refuses create with a `400` the form did not catch. */
   createFailure?: "invalid-cost-center";
+  /** Accounts listed after the default ones. */
+  extraAccounts?: readonly PlatformServiceAccount[];
   gateways?: PlatformServiceAccountGatewayPage;
   list: ListBehavior;
   soleOwnerGateways?: PlatformServiceAccountGatewayPage;
@@ -98,6 +115,7 @@ const gatewayUserSession: BrowserSession = {
 
 function fakeOperations({
   createFailure,
+  extraAccounts = [],
   gateways = noGateways,
   list,
   soleOwnerGateways = noGateways,
@@ -134,6 +152,7 @@ function fakeOperations({
         outcome: "applied",
       }),
     getPlatformServiceAccount: unsupported,
+    getPlatformServiceAccountRepositoryLinkContext: unsupported,
     listPlatformServiceAccountGateways: (_id, request) =>
       Promise.resolve(request.soleOwner ? soleOwnerGateways : gateways),
     listPlatformServiceAccountOwners: unsupported,
@@ -148,7 +167,7 @@ function fakeOperations({
           }),
         );
       }
-      const items = list === "empty" ? [] : accounts;
+      const items = list === "empty" ? [] : [...accounts, ...extraAccounts];
       return Promise.resolve({
         items,
         page: request.page,
@@ -278,7 +297,9 @@ export const SecretAfterCreate: Story = {
     );
     await userEvent.click(body.getByRole("button", { name: "Create" }));
     await expect(
-      await body.findByRole("heading", { name: "release-bot was created" }),
+      await body.findByRole("heading", {
+        name: "Platform service account release-bot created",
+      }),
     ).toBeVisible();
   },
 };
@@ -422,5 +443,16 @@ export const Deleted: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole("button", { name: "Delete" }));
+  },
+};
+
+export const RepositoryManagedRowActions: Story = {
+  args: { extraAccounts: [fullsendHosted], list: "loaded" },
+  name: "Repository-managed row actions",
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for fullsend-hosted" }),
+    );
   },
 };

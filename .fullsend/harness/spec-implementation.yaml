@@ -4,12 +4,12 @@ agent: agents/spec-implementation.md
 description: "Draft the spec change and open the work item's pull request"
 role: coder
 slug: fullsend-spec-implementation
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:578b69ae7313fcdec62fdd11946bd98e8637359d63c757f8e98e6ec6179cc1db
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:e6d56a29df82ff861682a38812f49f4c4352beb5d37bde6a6b2684476a28e748
 policy: policies/base.yaml
 providers:
-  - vertex-ai
   - github
   - package-registries
+  - providers/hypershell-quay-tags.yaml
   - providers/hypershell-vertex.yaml
 host_files:
   # Authorized issue images staged by scripts/lib/issue-images.sh (pre-script).
@@ -100,3 +100,4 @@ trigger: |
 openshell:
   profiles:
     - profiles/google-cloud.yaml
+    - profiles/hypershell-quay-tags.yaml

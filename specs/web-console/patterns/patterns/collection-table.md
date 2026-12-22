@@ -24,6 +24,8 @@ need to compare fields and take row-level actions.
 - Use `dashboard-section` for summary or trend views.
 - Use `detail-page` when the primary task is inspecting one resource.
 - Use a simple list when columns, sorting, and comparison are unnecessary.
+- Use a plain PatternFly Table for small, fixed, read-only tables (such as
+  policy limits and rules) that don't need sorting, filtering or pagination.
 
 ## HyperShell decision
 

@@ -16,6 +16,10 @@ import {
   utcCalendarDatesInclusive,
   utcCalendarRange,
 } from "./prometheus-range-query.js";
+import {
+  apiServerInstanceMax,
+  apiServerPerGatewayTotal,
+} from "./promql-aggregation.js";
 
 /**
  * Cost dashboard calculations (WEB-COST-04, WEB-COST-05, WEB-COST-09).
@@ -71,9 +75,14 @@ export interface CostEnvelope {
 export interface CostQueryOptions {
   /** Restrict to these `cluster` label values (COST_CLUSTERS). */
   clusters?: readonly string[];
-  /** Usage Prometheus (PROMETHEUS_URL) for unused gateways and sandboxes. */
+  /** Usage Prometheus (PROMETHEUS_URL) for API-server sandbox and user gauges. */
   usageSource: MetricsSource;
   usageNamespace?: string;
+  /**
+   * Metrics source for gateway request series (OBS-GMD-09), used to find
+   * unused gateways. Defaults to `usageSource`.
+   */
+  gatewaySource?: MetricsSource;
 }
 
 export interface CostContext {
@@ -867,7 +876,7 @@ export async function queryActiveGatewayNamespaces(
 ): Promise<Set<string> | undefined> {
   try {
     const samples = await queryCostVector(
-      context.options.usageSource,
+      context.options.gatewaySource ?? context.options.usageSource,
       activeNamespacesQuery(rangeDays, namespaces),
       context.timeoutMs,
     );
@@ -888,7 +897,10 @@ export async function queryMeanActiveSandboxes(
   return optionalNumber(() =>
     queryCostVector(
       context.options.usageSource,
-      `avg_over_time(sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total))[${String(hours)}h:1h])`,
+      `avg_over_time(${apiServerPerGatewayTotal(
+        "hypershell_gateways_active_sandboxes_total",
+        { instanceNamespace: context.options.usageNamespace },
+      )}[${String(hours)}h:1h])`,
       context.timeoutMs,
     ),
   );
@@ -902,13 +914,10 @@ export async function queryActiveUsers(
     rangeDays === 30
       ? "hypershell_users_unique_logins_last_30_days_total"
       : "hypershell_users_unique_logins_last_7_days_total";
-  const scope = context.options.usageNamespace
-    ? `{namespace=${JSON.stringify(context.options.usageNamespace)}}`
-    : "";
   return optionalNumber(() =>
     queryCostVector(
       context.options.usageSource,
-      `max(${metric}${scope})`,
+      apiServerInstanceMax(metric, context.options.usageNamespace),
       context.timeoutMs,
     ),
   );

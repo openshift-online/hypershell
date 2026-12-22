@@ -9,7 +9,15 @@ import {
   rollingHourlyRange,
   utcCalendarRange,
 } from "./prometheus-range-query.js";
-import { namespaceSelector, type MetricsSource } from "./metrics-source.js";
+import {
+  controlPlaneMetricsSource,
+  type ControlPlaneMetricsSettings,
+  type MetricsSource,
+} from "./metrics-source.js";
+import {
+  apiServerPerGatewayTotal,
+  controlPlanePerClusterTotal,
+} from "./promql-aggregation.js";
 
 export const gatewayActiveSandboxesPromql =
   "hypershell_gateways_active_sandboxes_total";
@@ -23,29 +31,26 @@ export const gatewayActiveSandboxesHourlyLookbackSeconds =
 export const gatewayActiveSandboxesDailyStepSeconds = dailyRangeStepSeconds;
 
 /**
- * Fleet sum of control-plane attention gauges across scraped instances.
- * Uses `k8s_namespace_name` (OTLP resource attribute), not scrape `namespace`
- * (collector). `max by (hypershell_cluster_id)` dedupes control-plane replicas
- * for the same managed cluster before summing across clusters.
+ * Fleet sum of a control-plane attention gauge (OBS-SBXA-06, OBS-CPL-13):
+ * `max by (hypershell_cluster_id)` dedupes control-plane replicas of one
+ * managed cluster before the sum across clusters. Instance scoping is added by
+ * the metrics source (`k8s_namespace_name` on PROMETHEUS_URL, or the fleet
+ * instance matcher; OBS-GMD-09).
  */
-export function attentionFleetQuery(
-  metric: string,
-  namespace?: string,
-): string {
-  const selector = namespaceSelector(namespace, "k8s_namespace_name");
-  return `sum(max by (hypershell_cluster_id) (${metric}${selector}))`;
+export function attentionFleetQuery(metric: string): string {
+  return controlPlanePerClusterTotal(metric);
 }
 
 /**
- * Fleet active-sandbox count from the api-server gauge (scrape `namespace` label).
- * `max by (managed_cluster)` dedupes api-server replica series per spoke (managed
- * cluster) before summing across spokes: a plain `sum` would double-count replicas,
- * while a bare `max` collapses the spokes into a single (largest) value once the
- * managed_cluster label is present.
+ * Instance active-sandbox total from the API-server per-gateway gauge
+ * (GTW-ATTR-04): dedupe the replica copies per gateway, then add the gateways.
+ * A `max` over managed clusters alone keeps only the largest gateway of each
+ * managed cluster.
  */
 export function activeSandboxesFleetQuery(namespace?: string): string {
-  const selector = namespaceSelector(namespace);
-  return `sum(max by (managed_cluster) (${gatewayActiveSandboxesPromql}${selector}))`;
+  return apiServerPerGatewayTotal(gatewayActiveSandboxesPromql, {
+    instanceNamespace: namespace,
+  });
 }
 
 export interface GatewaySandboxesHourlyActive {
@@ -112,12 +117,19 @@ async function queryDailyActiveSandboxes(
   }));
 }
 
+/**
+ * Active sandboxes and trends come from the API-server gauge on PROMETHEUS_URL.
+ * Attention gauges come from the metrics source for control-plane series
+ * (OBS-GMD-09); a failed or absent attention series omits only its field.
+ */
 export async function queryGatewaySandboxes(
-  prometheusUrl: MetricsSource,
+  settings: ControlPlaneMetricsSettings,
   timeoutMs: number,
-  namespace?: string,
   rangeDays: 7 | 30 = 7,
 ): Promise<GatewaySandboxesCounts> {
+  const prometheusUrl: MetricsSource = settings.prometheusUrl;
+  const namespace = settings.prometheusNamespace;
+  const attentionSource = controlPlaneMetricsSource(settings);
   const activeSandboxes = await queryPrometheusInstantScalar(
     prometheusUrl,
     activeSandboxesFleetQuery(namespace),
@@ -132,18 +144,18 @@ export async function queryGatewaySandboxes(
   // not three stacked timeouts. Each failure still omits only that field.
   const [orphaned, expiring, idle] = await Promise.all([
     queryPrometheusInstantScalar(
-      prometheusUrl,
-      attentionFleetQuery(gatewayOrphanedSandboxesPromql, namespace),
+      attentionSource,
+      attentionFleetQuery(gatewayOrphanedSandboxesPromql),
       timeoutMs,
     ).catch(() => undefined),
     queryPrometheusInstantScalar(
-      prometheusUrl,
-      attentionFleetQuery(gatewayExpiringSandboxesPromql, namespace),
+      attentionSource,
+      attentionFleetQuery(gatewayExpiringSandboxesPromql),
       timeoutMs,
     ).catch(() => undefined),
     queryPrometheusInstantScalar(
-      prometheusUrl,
-      attentionFleetQuery(gatewayIdleSandboxesPromql, namespace),
+      attentionSource,
+      attentionFleetQuery(gatewayIdleSandboxesPromql),
       timeoutMs,
     ).catch(() => undefined),
   ]);

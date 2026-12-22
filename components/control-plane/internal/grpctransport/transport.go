@@ -1,5 +1,5 @@
-// Package grpctransport selects the gRPC transport credentials the control plane
-// dials the API server with, from HYPERSHELL_GRPC_SERVER_ADDR alone.
+// Package grpctransport selects the gRPC transport for API server watches
+// by address. Service exposure uses a separate, always encrypted connection.
 //
 // See specs/platform/control-plane.spec.md ("Requirement: gRPC Transport
 // Security"): an in-cluster address dials plaintext, anything else dials TLS
@@ -11,7 +11,11 @@ import (
 	"crypto/tls"
 	"net"
 	"strings"
+	"time"
 
+	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -92,4 +96,25 @@ func hostOf(target string) string {
 		return host
 	}
 	return strings.TrimSuffix(strings.TrimPrefix(t, "["), "]")
+}
+
+// ServiceCredentials protects service inventory and policy synchronization,
+// including when the hub API is reached through an in-cluster address.
+func ServiceCredentials() credentials.TransportCredentials {
+	return credentials.NewTLS(serviceTLSConfig())
+}
+
+func serviceTLSConfig() *tls.Config {
+	return &tls.Config{MinVersion: tls.VersionTLS13, VerifyConnection: hybridtls.Verify}
+}
+
+// ServiceConnectParams keeps a stalled API dial from consuming the entire
+// ten-second authorization lease (OSG-SVCX-32). gRPC connects independently
+// of RPC deadlines and gives each attempt the larger of MinConnectTimeout
+// and the jittered backoff. Cap both so the next cluster heartbeat can use
+// a replacement endpoint. All gateways share this one reconnect loop.
+func ServiceConnectParams() grpc.ConnectParams {
+	b := backoff.DefaultConfig
+	b.MaxDelay = 1500 * time.Millisecond // at most 1.8 s after 20% jitter
+	return grpc.ConnectParams{Backoff: b, MinConnectTimeout: 2 * time.Second}
 }

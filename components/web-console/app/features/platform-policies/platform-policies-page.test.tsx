@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { englishMessages } from "../../i18n/catalog";
 import {
   globalEnforcementImpact,
+  manyPlatformPolicies,
   platformPolicies,
   platformPolicySettings,
 } from "./fixtures/platform-policy-fixtures";
@@ -13,6 +14,15 @@ import {
   PlatformPoliciesPage,
   type PlatformPoliciesPageProps,
 } from "./platform-policies-page";
+import type { PlatformPolicyListState } from "./platform-policy-url-state";
+
+const defaultListState: PlatformPolicyListState = {
+  order: "asc",
+  page: 1,
+  query: "",
+  size: 20,
+  sort: "name",
+};
 
 function renderPage(overrides: Partial<PlatformPoliciesPageProps> = {}) {
   const impact = {
@@ -22,7 +32,6 @@ function renderPage(overrides: Partial<PlatformPoliciesPageProps> = {}) {
   };
   const props: PlatformPoliciesPageProps = {
     dialogImpact: impact,
-    filterText: "",
     globalImpact: impact,
     isError: false,
     isLoading: false,
@@ -34,15 +43,14 @@ function renderPage(overrides: Partial<PlatformPoliciesPageProps> = {}) {
       gatewaysHref: (id) => `/admin/platform-policies/${id}?tab=gateways`,
       onNavigate: vi.fn(),
     },
+    listState: defaultListState,
     onConfirmDialog: vi.fn(),
     onDialogChange: vi.fn(),
     onDismissWriteFailure: vi.fn(),
-    onFilterTextChange: vi.fn(),
+    onListStateChange: vi.fn(),
     onRetry: vi.fn(),
-    onSortDirectionChange: vi.fn(),
     policies: platformPolicies("audit"),
     settings: platformPolicySettings("audit"),
-    sortDirection: "asc",
     ...overrides,
   };
   render(
@@ -65,7 +73,7 @@ describe("PlatformPoliciesPage", () => {
     const row = within(baseline as HTMLElement);
     expect(row.getByText("Audit only")).toBeTruthy();
     expect(row.getByText("Applied on 2 of 4 gateways")).toBeTruthy();
-    expect(row.getByText("1 cannot enforce and 1 pending")).toBeTruthy();
+    expect(row.getByText("1 can't enforce and 1 pending")).toBeTruthy();
     expect(row.getByText("12")).toBeTruthy();
     expect(row.getByText("All gateways")).toBeTruthy();
     expect(row.getByText("CPU request")).toBeTruthy();
@@ -87,15 +95,40 @@ describe("PlatformPoliciesPage", () => {
     );
   });
 
+  // Verifies: WEB-PADM-11, WEB-I18N-01.03
+  it("shows Not applicable, never a bare hyphen, for a value that does not apply", () => {
+    renderPage();
+    const table = screen.getByRole("grid", { name: "Platform policies" });
+    const gpu = within(
+      within(table)
+        .getByRole("link", { name: "gpu-sandbox-cap" })
+        .closest("tr") as HTMLElement,
+    );
+    expect(gpu.getByText("Not applicable")).toBeTruthy();
+    const cellTexts = Array.from(table.querySelectorAll("td"), (cell) =>
+      cell.textContent.trim(),
+    );
+    expect(cellTexts).not.toContain("-");
+  });
+
+  // Verifies: WEB-PADM-02.03
   it("filters by name, sorts, and offers the global switch", async () => {
-    const props = renderPage({ filterText: "gpu" });
+    const props = renderPage({
+      listState: { ...defaultListState, query: "gpu" },
+    });
     expect(
       screen.queryByRole("link", { name: "sandbox-resource-baseline" }),
     ).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Filter policies by name" }),
+    ).toHaveProperty("value", "gpu");
     await userEvent.click(screen.getByRole("button", { name: "Policy" }));
-    expect(props.onSortDirectionChange).toHaveBeenCalledWith("desc");
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      { ...defaultListState, order: "desc", query: "gpu" },
+      "sort",
+    );
     await userEvent.click(
-      screen.getByRole("button", { name: "Switch to Enforced..." }),
+      screen.getByRole("button", { name: "Switch to Enforced" }),
     );
     expect(props.onDialogChange).toHaveBeenCalledWith({
       kind: "global-mode",
@@ -103,15 +136,81 @@ describe("PlatformPoliciesPage", () => {
     });
     expect(
       screen.getByText(
-        "sandbox-resource-baseline cannot be enforced on 1 gateway",
+        "sandbox-resource-baseline can't be enforced on 1 gateway",
       ),
     ).toBeTruthy();
   });
 
   it("shows a no-match state with a clear action", async () => {
-    const props = renderPage({ filterText: "nothing" });
+    const props = renderPage({
+      listState: { ...defaultListState, query: "nothing" },
+    });
+    expect(
+      screen.getByRole("heading", { name: "No policies match this filter" }),
+    ).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Clear filter" }));
-    expect(props.onFilterTextChange).toHaveBeenCalledWith("");
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      defaultListState,
+      "filter",
+    );
+  });
+
+  // Verifies: WEB-PADM-02.03, WEB-PADM-02.04
+  it("sorts the four scalar columns and leaves Applies to and Rules unsorted", async () => {
+    const props = renderPage({
+      listState: { ...defaultListState, page: 2, sort: "would_reject" },
+      policies: manyPlatformPolicies(25, 5),
+    });
+    const table = screen.getByRole("grid", { name: "Platform policies" });
+    for (const name of [
+      "Policy",
+      "Enforcement",
+      "Applied",
+      "Would reject, last 24 hours",
+    ]) {
+      expect(within(table).getByRole("button", { name })).toBeTruthy();
+    }
+    for (const name of ["Applies to", "Rules"]) {
+      const header = within(table).getByRole("columnheader", { name });
+      expect(within(header).queryByRole("button")).toBeNull();
+    }
+    await userEvent.click(
+      within(table).getByRole("button", { name: "Applied" }),
+    );
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      { ...defaultListState, sort: "applied" },
+      "sort",
+    );
+  });
+
+  // Verifies: WEB-PADM-02.03
+  it("pages the loaded list in the browser", async () => {
+    const props = renderPage({
+      listState: { ...defaultListState, size: 10 },
+      policies: manyPlatformPolicies(25, 5),
+    });
+    const table = screen.getByRole("grid", { name: "Platform policies" });
+    expect(within(table).getByRole("link", { name: "policy-10" })).toBeTruthy();
+    expect(within(table).queryByRole("link", { name: "policy-11" })).toBeNull();
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as Element);
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      { ...defaultListState, page: 2, size: 10 },
+      "page",
+    );
+  });
+
+  // Verifies: WEB-PADM-02.03
+  it("replaces a page past the end with the last page", () => {
+    const props = renderPage({ listState: { ...defaultListState, page: 5 } });
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      defaultListState,
+      "page-correction",
+    );
   });
 
   // Verifies: WEB-PADM-03
@@ -140,7 +239,7 @@ describe("PlatformPoliciesPage", () => {
     expect(within(impact).getByText("Revision pending")).toBeTruthy();
     expect(
       within(impact).getByText(
-        "Cannot enforce. The VM compute driver ignores per-sandbox CPU and memory.",
+        "Can't enforce. The VM compute driver ignores per-sandbox CPU and memory.",
       ),
     ).toBeTruthy();
     expect(props.onConfirmDialog).not.toHaveBeenCalled();
@@ -182,7 +281,9 @@ describe("PlatformPoliciesPage", () => {
       ),
     ).toBeTruthy();
     await userEvent.click(
-      screen.getByRole("button", { name: "Delete policy" }),
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
     );
     expect(props.onConfirmDialog).toHaveBeenCalledWith({
       kind: "delete",
@@ -194,7 +295,7 @@ describe("PlatformPoliciesPage", () => {
   it("presents a 403 write as a denied operation without a retry action", async () => {
     const props = renderPage({ writeFailure: "denied" });
     expect(
-      screen.getByText("You are not allowed to make this change"),
+      screen.getByText("You don't have permission to change platform policies"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -240,7 +341,7 @@ describe("PlatformPoliciesPage", () => {
       globalImpact: { isError: true, isLoading: false },
     });
     expect(
-      screen.getByText("Could not load the audit findings summary."),
+      screen.getByText("Couldn't load the audit findings summary."),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "gpu-sandbox-cap" })).toBeTruthy();
   });

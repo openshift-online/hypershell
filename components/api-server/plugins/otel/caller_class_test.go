@@ -17,11 +17,11 @@ import (
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/gorilla/mux"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/apiserver"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/audit"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/auth"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/config"
 	pkgenv "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
-	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/trex"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -364,10 +364,10 @@ const (
 
 var registerOTelPreAuthOnce sync.Once
 
-// TestCallerClassBehindFrameworkJWTHandler builds the framework's real HTTP server
-// (pkgserver.NewDefaultAPIServer) with JWT enabled and the otel handler registered
+// TestCallerClassBehindFrameworkJWTHandler builds the real HyperShell HTTP server
+// (apiserver.New, which mirrors the framework chain) with JWT enabled and the otel handler registered
 // as a pre-auth middleware, exactly as plugin.go registers it. It confirms that
-// the framework runs this middleware after the JWT handler, so the verified token
+// the server runs this middleware after the JWT handler, so the verified token
 // is what the classification reads (OBS-SLI-11.01, .02, .03, .04):
 //   - a verified prober token on an authenticated path records synthetic;
 //   - a verified user token records user;
@@ -398,7 +398,7 @@ func TestCallerClassBehindFrameworkJWTHandler(t *testing.T) {
 	jwkFile := writeJWKSet(t, testKID, &key.PublicKey)
 
 	registerOTelPreAuthOnce.Do(func() {
-		pkgserver.RegisterPreAuthMiddleware(newOTelHTTPHandler(parseSyntheticClientIDs("", false)))
+		apiserver.RegisterPreAuthMiddleware(newOTelHTTPHandler(parseSyntheticClientIDs("", false)))
 	})
 
 	reader := installManualReader(t)
@@ -413,7 +413,10 @@ func TestCallerClassBehindFrameworkJWTHandler(t *testing.T) {
 	cfg.Server.BindAddress = "127.0.0.1:0"
 	env := &pkgenv.Env{Config: cfg, Audit: audit.New(nil, nil)}
 
-	server := pkgserver.NewDefaultAPIServer(env, []byte(`{}`))
+	server, err := apiserver.New(env, []byte(`{}`))
+	if err != nil {
+		t.Fatalf("building the API server: %v", err)
+	}
 	listener, err := server.Listen()
 	if err != nil {
 		t.Fatalf("listening: %v", err)
@@ -581,4 +584,38 @@ func writeJWKSet(t *testing.T, kid string, pub *rsa.PublicKey) string {
 		t.Fatalf("writing JWK set: %v", err)
 	}
 	return path
+}
+
+// TestJourneyRequestsRecordSynthetic covers OBS-PRB-13.11: the outside prober's
+// journey requests (the access and service-account lists of a canary gateway),
+// carrying the prober's verified token, record hypershell.caller.class
+// synthetic, so they stay out of the user API latency and availability
+// indicators (OBS-SLI-11).
+func TestJourneyRequestsRecordSynthetic(t *testing.T) {
+	for _, tc := range []struct{ route, path string }{
+		{"/api/hypershell/v1/gateways/{gateway_id}/access", "/api/hypershell/v1/gateways/gw-1/access"},
+		{"/api/hypershell/v1/gateways/{gateway_id}/service_accounts", "/api/hypershell/v1/gateways/gw-1/service_accounts"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			reader := installManualReader(t)
+			router := mux.NewRouter()
+			router.Use(routeTagMiddleware)
+			router.HandleFunc(tc.route, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}).Methods(http.MethodGet)
+			instrumented := newOTelHTTPHandler(parseSyntheticClientIDs("", false))(router)
+			token := verifiedToken(jwt.MapClaims{"azp": proberClientID, "sub": "prober-sub-123"})
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				instrumented.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), auth.ContextAuthKey, token)))
+			})
+
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tc.path, nil))
+
+			attrs := durationSampleAttrs(t, reader)
+			if class, ok := attrs.Value(callerClassAttr); !ok || class.AsString() != callerClassSynthetic {
+				t.Fatalf("%s = %v (present %v), want %q", callerClassAttr, class.AsString(), ok, callerClassSynthetic)
+			}
+			assertNoIdentityValues(t, attrs, token)
+		})
+	}
 }

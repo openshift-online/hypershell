@@ -38,8 +38,10 @@ describe("terminal store", () => {
 
     const recall = store.getSnapshot().commandHistory;
     expect(recall).toHaveLength(maxRecalledCommands);
-    expect(recall[0]).toBe("get gateway g1");
-    expect(recall.at(-1)).toBe(`get gateway g${String(maxRecalledCommands)}`);
+    expect(recall[0]?.line).toBe("get gateway g1");
+    expect(recall.at(-1)?.line).toBe(
+      `get gateway g${String(maxRecalledCommands)}`,
+    );
   });
 
   // Verifies: WEB-TERM-12
@@ -200,7 +202,10 @@ describe("terminal store", () => {
     expect(terminal.runtime.cancelCount).toBe(0);
     expect(after.running).not.toBeNull();
     expect(after.history).toBe(before.history);
-    expect(after.commandHistory).toEqual(["version", "list gateways"]);
+    expect(after.commandHistory.map((entry) => entry.line)).toEqual([
+      "version",
+      "list gateways",
+    ]);
   });
   // Verifies: WEB-TERM-07.04, WEB-TERM-10.03
   it("records a command that finishes during a session store outage", async () => {

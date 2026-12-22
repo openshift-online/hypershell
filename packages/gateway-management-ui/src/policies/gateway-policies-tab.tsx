@@ -1,12 +1,12 @@
 import {
   Alert,
+  AlertActionLink,
   Button,
   Card,
   CardBody,
   CardFooter,
   CardHeader,
   CardTitle,
-  ClipboardCopy,
   Content,
   DescriptionList,
   DescriptionListDescription,
@@ -21,9 +21,7 @@ import {
   DrawerPanelBody,
   DrawerPanelContent,
   EmptyState,
-  EmptyStateActions,
   EmptyStateBody,
-  EmptyStateFooter,
   EmptyStateVariant,
   ExpandableSection,
   Flex,
@@ -64,8 +62,12 @@ import type {
   PolicyResourceKey,
 } from "../application/policy-types";
 import { useGatewayUi } from "../gateway-ui-provider";
+import { CommandBlock } from "../gateways/editable-command";
+import commandStyles from "../gateways/gateway-connection-steps.module.css";
 import { GatewayStatus } from "../gateways/gateway-status";
+import { messages as commonMessages } from "../messages";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
+import { useRetry } from "../shared/use-retry";
 import { gatewayPoliciesMessages as messages } from "./gateway-policies-messages";
 import {
   gatewayEffectivePoliciesQueryKey,
@@ -345,7 +347,7 @@ function PoliciesTable({
               </Td>
               <Td dataLabel={rejectColumn}>
                 {enforced
-                  ? intl.formatMessage(messages.notApplicable)
+                  ? intl.formatMessage(commonMessages.notApplicableValue)
                   : wouldRejectCount(policy, findings)}
               </Td>
             </Tr>
@@ -673,6 +675,72 @@ interface AdditionalRuleEntry {
   rule: PolicyRenderedRule;
 }
 
+interface PoliciesRefresh {
+  isRefreshing: boolean;
+  onRefresh: () => void;
+}
+
+/**
+ * Heading block of the Policies tab. It stays in every state of the tab
+ * (WEB-GLIS-07). The platform enforcement mode shows once the policies load,
+ * and the refresh button shows whenever the console can read the policies.
+ */
+function PoliciesHeading({
+  data,
+  refresh,
+}: {
+  data?: GatewayEffectivePolicies;
+  refresh?: PoliciesRefresh;
+}): ReactElement {
+  const intl = useIntl();
+
+  return (
+    <Flex justifyContent={{ default: "justifyContentSpaceBetween" }}>
+      <FlexItem>
+        <Title headingLevel="h2" size="xl">
+          {intl.formatMessage(messages.tab)}
+        </Title>
+        <Content component="p">
+          {intl.formatMessage(messages.description)}
+        </Content>
+      </FlexItem>
+      {data || refresh ? (
+        <FlexItem>
+          <Flex
+            alignItems={{ default: "alignItemsCenter" }}
+            gap={{ default: "gapSm" }}
+          >
+            {data ? (
+              <>
+                <FlexItem>
+                  <Content component="small">
+                    {intl.formatMessage(policyMessages.platformEnforcement)}
+                  </Content>
+                </FlexItem>
+                <FlexItem>
+                  <PolicyModeLabel enforced={data.globalMode === "enforce"} />
+                </FlexItem>
+                <FlexItem>
+                  <PolicyModeExplanationPopover globalMode={data.globalMode} />
+                </FlexItem>
+              </>
+            ) : null}
+            {refresh ? (
+              <FlexItem>
+                <ResourceRefreshButton
+                  ariaLabel={intl.formatMessage(messages.refresh)}
+                  isRefreshing={refresh.isRefreshing}
+                  onRefresh={refresh.onRefresh}
+                />
+              </FlexItem>
+            ) : null}
+          </Flex>
+        </FlexItem>
+      ) : null}
+    </Flex>
+  );
+}
+
 function PoliciesContent({
   data,
   gatewayName,
@@ -702,41 +770,7 @@ function PoliciesContent({
   return (
     <Stack hasGutter>
       <StackItem>
-        <Flex justifyContent={{ default: "justifyContentSpaceBetween" }}>
-          <FlexItem>
-            <Title headingLevel="h2" size="xl">
-              {intl.formatMessage(messages.tab)}
-            </Title>
-            <Content component="p">
-              {intl.formatMessage(messages.description)}
-            </Content>
-          </FlexItem>
-          <FlexItem>
-            <Flex
-              alignItems={{ default: "alignItemsCenter" }}
-              gap={{ default: "gapSm" }}
-            >
-              <FlexItem>
-                <Content component="small">
-                  {intl.formatMessage(policyMessages.platformEnforcement)}
-                </Content>
-              </FlexItem>
-              <FlexItem>
-                <PolicyModeLabel enforced={enforced} />
-              </FlexItem>
-              <FlexItem>
-                <PolicyModeExplanationPopover globalMode={data.globalMode} />
-              </FlexItem>
-              <FlexItem>
-                <ResourceRefreshButton
-                  ariaLabel={intl.formatMessage(messages.refresh)}
-                  isRefreshing={isRefreshing}
-                  onRefresh={onRefresh}
-                />
-              </FlexItem>
-            </Flex>
-          </FlexItem>
-        </Flex>
+        <PoliciesHeading data={data} refresh={{ isRefreshing, onRefresh }} />
       </StackItem>
       <StackItem>
         <Card>
@@ -810,14 +844,18 @@ function PoliciesContent({
                 </Title>
               </StackItem>
               <StackItem>
-                <ClipboardCopy
-                  clickTip={intl.formatMessage(messages.copied)}
-                  hoverTip={intl.formatMessage(messages.copy)}
-                  isCode
-                  isReadOnly
-                >
-                  {buildFittingSandboxCommand(gatewayName, resources)}
-                </ClipboardCopy>
+                <div className={commandStyles.steps}>
+                  <CommandBlock
+                    copyAriaLabel={intl.formatMessage(
+                      messages.copyFittingCommand,
+                      { gatewayName },
+                    )}
+                    copyText={buildFittingSandboxCommand(
+                      gatewayName,
+                      resources,
+                    )}
+                  />
+                </div>
               </StackItem>
               <StackItem>
                 <HelperText>
@@ -920,45 +958,68 @@ export function GatewayPoliciesTab({
     retry: false,
     staleTime: gatewayEffectivePoliciesStaleMilliseconds,
   });
+  // A Retry refetch resets the query to pending; the alert stays on screen,
+  // with Retry in progress, until the request settles (error-recovery).
+  const policiesRetry = useRetry(() => policiesQuery.refetch());
 
   if (!isAvailable) {
     return (
-      <EmptyState
-        headingLevel="h2"
-        titleText={intl.formatMessage(messages.unavailableTitle)}
-        variant={EmptyStateVariant.sm}
-      >
-        <EmptyStateBody>
-          {intl.formatMessage(messages.unavailableBody)}
-        </EmptyStateBody>
-      </EmptyState>
+      <Stack hasGutter>
+        <StackItem>
+          <PoliciesHeading />
+        </StackItem>
+        <StackItem>
+          <EmptyState
+            headingLevel="h3"
+            titleText={intl.formatMessage(messages.unavailableTitle)}
+            variant={EmptyStateVariant.sm}
+          >
+            <EmptyStateBody>
+              {intl.formatMessage(messages.unavailableBody)}
+            </EmptyStateBody>
+          </EmptyState>
+        </StackItem>
+      </Stack>
     );
   }
-  if (policiesQuery.isPending) {
-    return <Spinner aria-label={intl.formatMessage(messages.loading)} />;
-  }
-  if (policiesQuery.isError) {
+  const refresh: PoliciesRefresh = {
+    isRefreshing: policiesQuery.isFetching,
+    onRefresh: () => void policiesQuery.refetch(),
+  };
+  // Loading and a load error replace only the tab content below the heading
+  // block (WEB-GLIS-07.05).
+  if (policiesQuery.isPending || policiesQuery.isError) {
     return (
-      <EmptyState
-        headingLevel="h2"
-        status="danger"
-        titleText={intl.formatMessage(messages.loadErrorTitle)}
-        variant={EmptyStateVariant.sm}
-      >
-        <EmptyStateBody>
-          {intl.formatMessage(messages.loadErrorBody)}
-        </EmptyStateBody>
-        <EmptyStateFooter>
-          <EmptyStateActions>
-            <Button
-              onClick={() => void policiesQuery.refetch()}
-              variant="primary"
+      <Stack hasGutter>
+        <StackItem>
+          <PoliciesHeading refresh={refresh} />
+        </StackItem>
+        <StackItem>
+          {policiesQuery.isError || policiesRetry.isRetrying ? (
+            <Alert
+              actionLinks={
+                <AlertActionLink
+                  isDisabled={policiesRetry.isRetrying}
+                  onClick={policiesRetry.retry}
+                  spinnerAriaValueText={intl.formatMessage(
+                    commonMessages.retrying,
+                  )}
+                  {...(policiesRetry.isRetrying ? { isLoading: true } : {})}
+                >
+                  {intl.formatMessage(commonMessages.retry)}
+                </AlertActionLink>
+              }
+              isInline
+              title={intl.formatMessage(messages.loadErrorTitle)}
+              variant="danger"
             >
-              {intl.formatMessage(messages.retry)}
-            </Button>
-          </EmptyStateActions>
-        </EmptyStateFooter>
-      </EmptyState>
+              {intl.formatMessage(messages.loadErrorBody)}
+            </Alert>
+          ) : (
+            <Spinner aria-label={intl.formatMessage(messages.loading)} />
+          )}
+        </StackItem>
+      </Stack>
     );
   }
 
@@ -986,9 +1047,9 @@ export function GatewayPoliciesTab({
           <PoliciesContent
             data={data}
             gatewayName={gatewayName}
-            isRefreshing={policiesQuery.isFetching}
+            isRefreshing={refresh.isRefreshing}
             onOpen={setOpenPolicyName}
-            onRefresh={() => void policiesQuery.refetch()}
+            onRefresh={refresh.onRefresh}
           />
         </DrawerContentBody>
       </DrawerContent>

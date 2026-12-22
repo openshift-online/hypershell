@@ -3,8 +3,10 @@ package rbac
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/gorilla/mux"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
@@ -139,6 +142,74 @@ func runStream(t *testing.T, resolver RegisteredClusterResolver, lookup RoleBind
 }
 
 var enforcedWithAllowlist = AuthzConfig{EnforceRBAC: true, ServiceAccounts: []string{hubSA}}
+
+// A control plane reports the service inventory and the routing observation
+// only for gateways on its own cluster. A report for another cluster's gateway
+// is denied before the handler runs, so the stored inventory and routing
+// record stay unchanged.
+// Verifies: OSG-SVCX-07.01, OSG-SVXT-01
+func TestServiceReportsAreBoundToTheCallerCluster(t *testing.T) {
+	ctx := grpcCallerContext(t, spokeUsername, spokeSub)
+	tests := []struct {
+		name   string
+		method string
+		req    interface{}
+		want   codes.Code
+	}{
+		{"leases for own cluster", gatewaySvc("SyncServiceLeases"), &pb.SyncServiceLeasesRequest{ClusterId: "cluster-spoke3"}, codes.OK},
+		{"leases for foreign cluster", gatewaySvc("SyncServiceLeases"), &pb.SyncServiceLeasesRequest{ClusterId: "other"}, codes.PermissionDenied},
+		{"inventory for own namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-own"}, codes.OK},
+		{"inventory for foreign namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"routing for own namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-own"}, codes.OK},
+		{"routing for foreign namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			called, err := runUnary(t, registeredSpokes(), fakeLookup{}, nil, enforcedWithAllowlist, ctx, tt.method, tt.req)
+			if got := status.Code(err); got != tt.want || called != (tt.want == codes.OK) {
+				t.Fatalf("handler=%v code=%s, want %s", called, got, tt.want)
+			}
+		})
+	}
+
+	// A report carrying the declarative-import Repository mark is still a
+	// controller report, not an import write: it stays bound to the caller's
+	// cluster even when the marked Repository exists and allows import.
+	md, _ := metadata.FromIncomingContext(ctx)
+	md = md.Copy()
+	md.Set(ImportRepositoryMetadataKey, "repo-1")
+	importMarked := metadata.NewIncomingContext(ctx, md)
+	imports := fakeImportResolver{known: map[string]bool{"repo-1": true}}
+	interceptor := RBACUnaryInterceptor(fakeLookup{}, fakeProvisioner{userID: "user-1"}, nil, nil, registeredSpokes(), fakeGateways{}, imports, enforcedWithAllowlist)
+	importTests := []struct {
+		name   string
+		method string
+		req    interface{}
+		want   codes.Code
+	}{
+		{"import-marked inventory for own namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-own"}, codes.OK},
+		{"import-marked inventory for foreign namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"import-marked routing for own namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-own"}, codes.OK},
+		{"import-marked routing for foreign namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"import-marked events for foreign namespace", gatewaySvc("ReportSandboxEvents"), &pb.ReportSandboxEventsRequest{Namespace: "ns-foreign", SandboxName: "writer"}, codes.PermissionDenied},
+		{"import-marked adjust for foreign namespace", gatewaySvc("AdjustActiveSandboxCount"), &pb.AdjustActiveSandboxCountRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"import-marked set count for foreign namespace", gatewaySvc("SetActiveSandboxCount"), &pb.SetActiveSandboxCountRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"import-marked version of foreign gateway", gatewaySvc("SetGatewayVersion"), &pb.SetGatewayVersionRequest{Id: "gw-foreign"}, codes.PermissionDenied},
+		{"import-marked finalize of foreign tombstone", gatewaySvc("FinalizeGatewayDeletion"), &pb.FinalizeGatewayDeletionRequest{Id: "gw-foreign-tombstone"}, codes.PermissionDenied},
+	}
+	for _, tt := range importTests {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			_, err := interceptor(importMarked, tt.req, &grpc.UnaryServerInfo{FullMethod: tt.method}, func(context.Context, interface{}) (interface{}, error) {
+				called = true
+				return "ok", nil
+			})
+			if got := status.Code(err); got != tt.want || called != (tt.want == codes.OK) {
+				t.Fatalf("handler=%v code=%s, want %s", called, got, tt.want)
+			}
+		})
+	}
+}
 
 // A registered control plane needs no role bindings. Its GetGateway is a
 // fleet-wide read (any cluster's gateway, no NOT_FOUND), while its gateway
@@ -415,6 +486,86 @@ func TestAuthorizeApiRegisteredClusterNotRecordedAsDailyActive(t *testing.T) {
 	reached, code := serveREST(t, &fakeResolver{err: errors.New("db down")}, creator, recorder, AuthzConfig{EnforceRBAC: true}, http.MethodPost, "/api/hypershell/v1/gateways", "/api/hypershell/v1/gateways", spokeClaims())
 	if !reached || code != http.StatusOK || len(recorder.users) != 0 {
 		t.Fatalf("lookup failure: reached=%v status=%d recorded=%v", reached, code, recorder.users)
+	}
+}
+
+// A gateway services sub-route is 404 for a caller who cannot read the
+// gateway and 403 for one who can read it but may not manage services.
+// Verifies: SEC-RBAC-40
+func TestAuthorizeApiGatewayServicesHidesUnreadableGateway(t *testing.T) {
+	gw, other := "gw-1", "gw-2"
+	config := AuthzConfig{EnforceRBAC: true}
+	human := jwt.MapClaims{"preferred_username": "human", "sub": "human-sub"}
+	routes := []struct{ method, route, path string }{
+		{http.MethodPost, "/api/hypershell/v1/gateways/{id}/services/cutover", "/api/hypershell/v1/gateways/gw-1/services/cutover"},
+		{http.MethodPost, "/api/hypershell/v1/gateways/{id}/services/restart", "/api/hypershell/v1/gateways/gw-1/services/restart"},
+		{http.MethodPatch, "/api/hypershell/v1/gateways/{id}/services/{service_id}", "/api/hypershell/v1/gateways/gw-1/services/svc"},
+		{http.MethodGet, "/api/hypershell/v1/gateways/{id}/services", "/api/hypershell/v1/gateways/gw-1/services"},
+	}
+	for name, tc := range map[string]struct {
+		bindings []BindingSummary
+		want     map[string]int
+	}{
+		"no binding":             {nil, map[string]int{http.MethodPost: http.StatusNotFound, http.MethodPatch: http.StatusNotFound, http.MethodGet: http.StatusNotFound}},
+		"owner of other gateway": {[]BindingSummary{{RoleName: "gateway:owner", Scope: "gateway", GatewayID: &other}}, map[string]int{http.MethodPost: http.StatusNotFound, http.MethodPatch: http.StatusNotFound, http.MethodGet: http.StatusNotFound}},
+		"viewer":                 {[]BindingSummary{{RoleName: "gateway:viewer", Scope: "gateway", GatewayID: &gw}}, map[string]int{http.MethodPost: http.StatusForbidden, http.MethodPatch: http.StatusForbidden, http.MethodGet: http.StatusOK}},
+		"platform admin":         {[]BindingSummary{{RoleName: "platform:admin", Scope: "global"}}, map[string]int{http.MethodPost: http.StatusForbidden, http.MethodPatch: http.StatusOK, http.MethodGet: http.StatusOK}},
+	} {
+		for _, rt := range routes {
+			_, code := serveREST(t, nil, authorizationLookup{bindings: tc.bindings}, nil, config, rt.method, rt.route, rt.path, human)
+			if want := tc.want[rt.method]; code != want {
+				t.Errorf("%s %s %s: status=%d, want %d", name, rt.method, rt.path, code, want)
+			}
+		}
+	}
+}
+
+// A gateway PATCH that changes service_discovery_enabled is 404 for a caller
+// who cannot read the gateway and 403 for a reader who may not manage it;
+// a PATCH of other fields keeps its 403 (SEC-RBAC-36). The handler sees the
+// body unchanged.
+// Verifies: SEC-RBAC-40
+func TestAuthorizeApiGatewayExposurePatchHidesUnreadableGateway(t *testing.T) {
+	gw, other := "gw-1", "gw-2"
+	const route, path = "/api/hypershell/v1/gateways/{id}", "/api/hypershell/v1/gateways/gw-1"
+	human := jwt.MapClaims{"preferred_username": "human", "sub": "human-sub"}
+	patch := func(bindings []BindingSummary, body string) (int, string) {
+		t.Helper()
+		middleware := NewRBACAuthzMiddleware(authorizationLookup{bindings: bindings}, AuthzConfig{EnforceRBAC: true}, nil, nil)
+		var seen string
+		router := mux.NewRouter()
+		router.Handle(route, middleware.AuthorizeApi(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			data, _ := io.ReadAll(r.Body)
+			seen = string(data)
+			w.WriteHeader(http.StatusOK)
+		}))).Methods(http.MethodPatch)
+		request := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(body))
+		ctx := context.WithValue(request.Context(), auth.ContextAuthKey, &jwt.Token{Claims: human})
+		ctx = context.WithValue(ctx, ContextUserIDKey, "user-id")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request.WithContext(ctx))
+		return recorder.Code, seen
+	}
+	const exposure, rename = `{"service_discovery_enabled":false}`, `{"name":"renamed"}`
+	for name, tc := range map[string]struct {
+		bindings           []BindingSummary
+		exposure, renaming int
+	}{
+		"no binding":             {nil, http.StatusNotFound, http.StatusForbidden},
+		"owner of other gateway": {[]BindingSummary{{RoleName: "gateway:owner", Scope: "gateway", GatewayID: &other}}, http.StatusNotFound, http.StatusForbidden},
+		"viewer":                 {[]BindingSummary{{RoleName: "gateway:viewer", Scope: "gateway", GatewayID: &gw}}, http.StatusForbidden, http.StatusForbidden},
+		"owner":                  {[]BindingSummary{{RoleName: "gateway:owner", Scope: "gateway", GatewayID: &gw}}, http.StatusOK, http.StatusOK},
+	} {
+		code, seen := patch(tc.bindings, exposure)
+		if code != tc.exposure {
+			t.Errorf("%s: exposure PATCH status=%d, want %d", name, code, tc.exposure)
+		}
+		if code == http.StatusOK && seen != exposure {
+			t.Errorf("%s: handler saw body %q, want %q", name, seen, exposure)
+		}
+		if code, _ := patch(tc.bindings, rename); code != tc.renaming {
+			t.Errorf("%s: rename PATCH status=%d, want %d", name, code, tc.renaming)
+		}
 	}
 }
 

@@ -1,11 +1,9 @@
+import { chartStatusColors } from "@openshift-online/hypershell-gateway-management-ui/status";
 import { createIntl, createIntlCache } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { messages } from "../messages";
-import {
-  buildGatewayStatusData,
-  GATEWAY_STATUS_COLORS,
-} from "./gateway-status-data";
+import { buildGatewayStatusData } from "./gateway-status-data";
 
 const intlMessages = Object.fromEntries(
   Object.values(messages).map((message) => [
@@ -33,11 +31,30 @@ describe("buildGatewayStatusData", () => {
       { x: "Degraded", y: 1 },
     ]);
     expect(result.colorScale).toEqual([
-      GATEWAY_STATUS_COLORS.healthy,
-      GATEWAY_STATUS_COLORS.provisioning,
-      GATEWAY_STATUS_COLORS.degraded,
+      chartStatusColors.success,
+      chartStatusColors.progress,
+      chartStatusColors.warning,
     ]);
     expect(result.legendData).toHaveLength(3);
+  });
+
+  it("takes every bucket color from the shared chart status tokens", () => {
+    const result = buildGatewayStatusData(intl, {
+      degraded: 1,
+      failed: 1,
+      healthy: 1,
+      provisioning: 1,
+    });
+
+    expect(result.colorScale).toEqual([
+      "var(--pf-t--global--color--status--success--default)",
+      "var(--pf-t--global--color--status--info--default)",
+      "var(--pf-t--global--color--status--warning--default)",
+      "var(--pf-t--global--color--status--danger--default)",
+    ]);
+    for (const color of result.colorScale) {
+      expect(color).not.toMatch(/#[0-9a-f]{3,8}/iu);
+    }
   });
 
   it("returns empty series when every bucket is zero", () => {

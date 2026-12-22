@@ -71,6 +71,7 @@ Common fields:
 | `head_sha` | commit implemented or reviewed (evidence) |
 | `human_review_required` | code-implementation only; true when a human must verify the UI changes |
 | `human_review_reason` | required when `human_review_required` is true |
+| `human_review_checklist` | required when `human_review_required` is true; `app` items (`path`, `verify`) and `storybook` items (`story_path`, `story_name`, `verify`) rendered as the PR's `Human UI review checklist` comment |
 
 Permitted outcomes:
 
@@ -123,7 +124,16 @@ on the execution record are not copied to the PR.
 When code implementation requests human UI review, the trusted post-script adds
 `agent/human-review-required` to the issue and linked PR and posts a visible
 instruction with the reason. The instruction tells the human to verify the UI
-changes and then manually remove the label from both places. Automated code
+changes and then manually remove the label from both places. It also posts a
+dedicated `Human UI review checklist` comment on the PR, rendered from
+`human_review_checklist`: the post-script validates the items (no placeholders,
+`TBD`/`TODO`/`FIXME`, or generic actions), supplies the heading, start commands,
+checkboxes, and final label-removal item, and posts it under its own sticky
+marker (`fullsend:human-review-checklist`, defined in
+`lib/human-review-checklist.sh`) before any label is added. An
+invalid checklist or a failed post fails the run with no label change, so a
+rerun retries it and updates the same comment. `DRY_RUN` prints the checklist
+instead. No checklist is posted when human review is not requested. Automated code
 review continues in parallel and does not inspect who added or removed the
 label. The post-script installs
 `agent/reviewable-code` and `agent/human-review-required` in one label-add
@@ -203,6 +213,26 @@ is not a label event, so it does not re-fire the harness trigger on its own: eit
 re-run the review phase once the checks are green, or reapply the validated result
 through the recovery procedure below. The deferral record on the issue makes a
 pending approval visible rather than leaving it to be inferred from run logs.
+
+## How a person unblocks an item (SDLC-HOST-14)
+
+An item stops for a person in one of two ways: `agent/blocked` (a decision is
+needed, or a retry limit was reached) or `agent/needs-input` (triage needs more
+information). To unblock it:
+
+1. Post the decision or the requested information as an issue comment.
+2. Change any other labels first. For a rejection block, remove the
+   superseding rejection label (`agent/review-spec-rejected` or
+   `agent/review-code-rejected`) or a stale approval label.
+3. Remove `agent/blocked` or `agent/needs-input` last.
+
+In the hosted workflow, the removal in step 3 starts a run at once (SDLC-HOST-14).
+The run routes the item's labels at that moment, so a label that step 2 has
+not removed yet can start the wrong phase. Only a removal by a person starts a run. A
+removal by a GitHub App, or the removal of any other label, waits for the next
+sweep. Authorization does not change: the item still needs `agent/allowed` and
+its scope label. Removing `agent/blocked` also resets the rejection count
+(SDLC-HOOK-12) and the hosted failure count and backoff (SDLC-HOST-06).
 
 ## Single writer (SDLC-HOOK-11)
 

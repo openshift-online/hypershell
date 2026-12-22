@@ -75,5 +75,5 @@ A recommendation card may sit beside the form when it helps the user choose.
 
 - `create-flow`
 - `form-section`
-- `placement-choice`
+- `provisioning-progress`
 

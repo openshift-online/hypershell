@@ -13,6 +13,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import {
   defaultGatewayListRequest,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   type GatewayListRequest,
   type GatewaySortField,
 } from "../application/gateway-types";
@@ -35,11 +36,16 @@ import {
   gatewayStatusPollMilliseconds,
   toGatewayConnection,
 } from "../gateways/gateway-data";
-import { GatewayLoadState } from "../gateways/gateway-load-state";
+import {
+  gatewayLoadFailureStatus,
+  GatewayLoadState,
+  type GatewayLoadStatus,
+} from "../gateways/gateway-load-state";
 import { GatewayRowActions } from "../gateways/gateway-row-actions";
 import { GatewayStatus } from "../gateways/gateway-status";
 import {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
@@ -47,6 +53,7 @@ import {
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { GatewayCreatedBy } from "../shared/service-account-marker";
 import { useDebouncedValue } from "../shared/use-debounced-value";
+import { useRetry } from "../shared/use-retry";
 import { messages } from "../messages";
 import { GatewayCreatedDate, GatewaySuccessAlerts } from "./gateway-page-parts";
 import styles from "./gateway-pages.module.css";
@@ -62,7 +69,7 @@ export interface GatewaysPageProps {
   gateways?: readonly GatewayConnection[];
   onCollectionStateChange?: (
     collectionState: GatewayListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
   onDismissDeletedGateway?: () => void;
   onRefresh?: () => unknown;
@@ -74,6 +81,7 @@ function isGatewaySortField(value: string): value is GatewaySortField {
     "cluster",
     "created",
     "endpoint",
+    "exposedServices",
     "name",
     "owner",
     "status",
@@ -152,6 +160,7 @@ export function GatewaysPage({
       state.data?.shouldPollStatus ? gatewayStatusPollMilliseconds : false,
     refetchIntervalInBackground: false,
   });
+  const listRetry = useRetry(() => gatewayQuery.refetch());
   const visiblePage = gateways
     ? {
         items: gateways,
@@ -214,7 +223,7 @@ export function GatewaysPage({
     if (pageExceedsResults && onCollectionStateChange) {
       onCollectionStateChange(
         { ...currentCollectionState, page: lastGatewayPage },
-        "page",
+        "page-correction",
       );
     }
   }, [
@@ -315,14 +324,19 @@ export function GatewaysPage({
     selectedIds.has(gateway.id),
   );
   const selectedCount = selectedGateways.length;
+  // Selection controls stay visible whenever the page shows rows. Bulk actions
+  // appear only while a gateway is selected, and Delete stays visible and
+  // disabled while the bulk deletion requests are in flight (WEB-UIEX-08,
+  // patterns/filter-toolbar.md).
   const showBulkControls = visibleItems.length > 0;
+  const showBulkActions = selectedCount > 0 || bulkDelete.isBusy;
   const selectEligiblePage = () => {
     setSelectedIds(new Set(eligibleGateways.map((gateway) => gateway.id)));
   };
   const clearSelection = () => {
     setSelectedIds(new Set());
   };
-  const baseColumns: readonly ResourceTableColumn<GatewayConnection>[] = [
+  const allColumns: readonly ResourceTableColumn<GatewayConnection>[] = [
     {
       id: "name",
       label: intl.formatMessage(messages.gatewayName),
@@ -332,14 +346,27 @@ export function GatewaysPage({
     {
       // The API orders this column directly; an unset (never observed)
       // count follows the database null-ordering convention and renders
-      // the localized not-available fallback rather than a misleading zero.
+      // the localized Unknown value rather than a misleading zero.
       id: "activeSandboxes",
       label: intl.formatMessage(messages.sandboxes),
       render: ({ activeSandboxCount }) =>
         typeof activeSandboxCount === "number"
           ? String(activeSandboxCount)
-          : intl.formatMessage(messages.notAvailable),
+          : intl.formatMessage(messages.unknownValue),
       width: 15,
+    },
+    {
+      // The API orders this column by the server-computed
+      // exposed_service_count before pagination, with Not available counts
+      // last in both directions and a gateway ID tiebreak (WEB-GLIS-02). The
+      // page is never re-sorted here and the cell stays read-only.
+      id: "exposedServices",
+      label: intl.formatMessage(messages.exposedServices),
+      render: ({ exposedServiceCount }) =>
+        exposedServiceCount === undefined
+          ? intl.formatMessage(messages.exposedServicesNotAvailable)
+          : String(exposedServiceCount),
+      width: 10,
     },
     {
       id: "status",
@@ -355,7 +382,7 @@ export function GatewaysPage({
       render: ({ gatewayVersion }) =>
         gatewayVersion?.trim()
           ? gatewayVersion
-          : intl.formatMessage(messages.versionPlaceholder),
+          : intl.formatMessage(messages.unknownValue),
       width: 10,
     },
     {
@@ -366,10 +393,28 @@ export function GatewaysPage({
     },
   ];
 
+  // While the list is sorted by Services the column stays on every page, so
+  // the active sort and its direction remain visible and operable even on a
+  // page where every count is Not available (WEB-GLIS-02.16).
+  const showServices =
+    currentCollectionState.sortField === "exposedServices" ||
+    visibleItems.some(
+      (gateway) =>
+        gateway.canManageServices === true ||
+        gateway.exposedServiceCount !== undefined,
+    );
+  const baseColumns = showServices
+    ? allColumns
+    : allColumns.filter((column) => column.id !== "exposedServices");
   const columns: readonly ResourceTableColumn<GatewayConnection>[] =
     currentUser?.isPlatformAdmin
       ? [
-          ...baseColumns,
+          // Let PatternFly fit the extra creator column without truncating the count headings.
+          ...baseColumns.map((column) =>
+            column.id === "activeSandboxes"
+              ? column
+              : { ...column, width: undefined },
+          ),
           {
             id: "owner",
             label: intl.formatMessage(messages.createdBy),
@@ -379,17 +424,32 @@ export function GatewaysPage({
                 createdByServiceAccountId={createdByServiceAccountId}
               />
             ),
-            width: 15,
           },
         ]
       : baseColumns;
 
-  if (!visiblePage && gatewayQuery.isPending) {
-    return <GatewayLoadState />;
-  }
+  // Until the first page arrives, only the table region shows the load state;
+  // the header and the toolbar with Provision gateway stay (WEB-GLIS-30). A
+  // Retry refetch resets the query to pending, so the recoverable state stays
+  // until the refetch settles; only the first request shows the spinner.
+  let listLoadStatus: GatewayLoadStatus | undefined;
   if (!visiblePage && gatewayQuery.isError) {
-    return <GatewayLoadState isError />;
+    listLoadStatus = gatewayLoadFailureStatus("list", gatewayQuery.error);
+  } else if (!visiblePage && listRetry.isRetrying) {
+    listLoadStatus = "recoverable";
+  } else if (!visiblePage && gatewayQuery.isPending) {
+    listLoadStatus = "loading";
   }
+  const provisionGatewayLink = (
+    <Button
+      component="a"
+      style={primaryLinkStyle}
+      variant="primary"
+      {...createLink}
+    >
+      <FormattedMessage {...messages.provisionGateway} />
+    </Button>
+  );
 
   return (
     <>
@@ -453,7 +513,7 @@ export function GatewaysPage({
             ) : undefined
           }
           bulkActions={
-            showBulkControls ? (
+            showBulkActions ? (
               <>
                 <ToolbarItem>
                   <Button
@@ -502,6 +562,7 @@ export function GatewaysPage({
             ) : undefined
           }
           columns={columns}
+          emptyAction={provisionGatewayLink}
           getRowKey={({ id }) => id}
           hasActiveFilters={
             onlyMine || currentCollectionState.search.trim().length > 0
@@ -546,16 +607,7 @@ export function GatewaysPage({
               "filter",
             );
           }}
-          primaryAction={
-            <Button
-              component="a"
-              style={primaryLinkStyle}
-              variant="primary"
-              {...createLink}
-            >
-              <FormattedMessage {...messages.provisionGateway} />
-            </Button>
-          }
+          primaryAction={provisionGatewayLink}
           onStateChange={changeTableState}
           pageSizeOptions={gatewayListPageSizes}
           renderRowAction={(gateway) => (
@@ -582,6 +634,7 @@ export function GatewaysPage({
               : undefined
           }
           rows={visiblePage?.items ?? []}
+          searchMaxLength={gatewayListSearchMaxLength}
           secondaryFilterControls={
             // "Show only my gateways" is a persistent on/off list filter, so it
             // is a PatternFly Switch (an on/off control) rather than a
@@ -601,6 +654,16 @@ export function GatewaysPage({
           }
           selectionColumnLabel={intl.formatMessage(messages.selectionColumn)}
           state={tableState}
+          statusContent={
+            listLoadStatus ? (
+              <GatewayLoadState
+                isRetrying={listRetry.isRetrying}
+                onRetry={listRetry.retry}
+                page="list"
+                status={listLoadStatus}
+              />
+            ) : undefined
+          }
         />
         {bulkDelete.isConfirmOpen ? (
           <GatewayBulkDeleteConfirmModal
@@ -626,6 +689,7 @@ export function GatewaysPage({
 
 export {
   GatewayPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,

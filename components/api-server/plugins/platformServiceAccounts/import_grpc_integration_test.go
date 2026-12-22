@@ -16,6 +16,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
 	psa "github.com/openshift-online/hypershell/components/api-server/plugins/platformServiceAccounts"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
@@ -71,7 +72,10 @@ func githubProvider(t *testing.T, session *gorm.DB) string {
 
 func repository(t *testing.T, session *gorm.DB, url string) string {
 	t.Helper()
-	repo := repositories.Repository{Name: "repo-" + api.NewID(), Url: url, Provider: "github", SecretSourceId: "ss-" + api.NewID()}
+	// A Verified Repository is the import holder of its repository, so its import
+	// is allowed in both verification modes (PLAT-PSA-28 step 3).
+	repo := repositories.Repository{Name: "repo-" + api.NewID(), Url: url, Provider: "github", SecretSourceId: "ss-" + api.NewID(),
+		VerificationState: repoverify.StateVerified}
 	Expect(session.Create(&repo).Error).To(Succeed())
 	return repo.ID
 }
@@ -99,9 +103,20 @@ func TestImportWritePathOnTheRealDatabase(t *testing.T) {
 	ctx1, ctx2 := importContext(r1), importContext(r2)
 	trusted := "acme-" + suffix + "/app"
 
+	// An import create with an invalid source_path is refused before anything
+	// is written (PLAT-DATA-11.09, SEC-RBAC-09.13).
+	invalidPath := ".hypershell//fullsend-hosted-psa.yaml"
+	_, err := handler.CreatePlatformServiceAccount(ctx1, &pb.CreatePlatformServiceAccountRequest{
+		Name: "fullsend-hosted-" + suffix, Owners: []string{userA}, SourcePath: &invalidPath,
+		FederatedCredentials: []*pb.PlatformServiceAccountFederatedCredential{credential(providerID, "main", trusted)},
+	})
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "import create with source_path %q: %v", invalidPath, err)
+	Expect(provisioner.imported).To(BeEmpty())
+
 	// 28.01: create an imported account.
+	sourcePath := ".hypershell/base/platform/fullsend-hosted-psa.yaml"
 	created, err := handler.CreatePlatformServiceAccount(ctx1, &pb.CreatePlatformServiceAccountRequest{
-		Name: "fullsend-hosted-" + suffix, Owners: []string{userA},
+		Name: "fullsend-hosted-" + suffix, Owners: []string{userA}, SourcePath: &sourcePath,
 		FederatedCredentials: []*pb.PlatformServiceAccountFederatedCredential{credential(providerID, "main", trusted)},
 	})
 	Expect(err).NotTo(HaveOccurred())
@@ -115,6 +130,8 @@ func TestImportWritePathOnTheRealDatabase(t *testing.T) {
 	Expect(env().Where("id = ?", account.GetId()).Take(&stored).Error).To(Succeed())
 	Expect(stored.SecretGeneratedAt).To(BeNil())
 	Expect(stored.CreatedByUserID).To(BeNil())
+	Expect(account.GetSourcePath()).To(Equal(sourcePath))
+	Expect(stored.SourcePath).To(Equal(&sourcePath))
 
 	// 28.02: a credential that trusts another repository.
 	_, err = handler.CreatePlatformServiceAccount(ctx1, &pb.CreatePlatformServiceAccountRequest{
@@ -158,7 +175,7 @@ func TestImportWritePathOnTheRealDatabase(t *testing.T) {
 
 	// An unchanged update writes nothing.
 	update := &pb.UpdatePlatformServiceAccountRequest{
-		Id: account.GetId(), Owners: []string{userA},
+		Id: account.GetId(), Owners: []string{userA}, SourcePath: &sourcePath,
 		FederatedCredentials: []*pb.PlatformServiceAccountFederatedCredential{credential(providerID, "main", trusted)},
 	}
 	unchanged, err := handler.UpdatePlatformServiceAccount(ctx1, update)
@@ -168,6 +185,25 @@ func TestImportWritePathOnTheRealDatabase(t *testing.T) {
 	code, reason = importReason(err)
 	Expect(code).To(Equal(codes.PermissionDenied))
 	Expect(reason).To(Equal("name_taken"))
+
+	// A moved declaration file changes only source_path: it is stored and the
+	// generation does not advance; an invalid path is refused and writes nothing
+	// (PLAT-DATA-11.09, SEC-RBAC-09.13).
+	moved := ".hypershell/moved/fullsend-hosted-psa.yaml"
+	generation := stored.Generation
+	update.SourcePath = &moved
+	relocated, err := handler.UpdatePlatformServiceAccount(ctx1, update)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(relocated.GetPlatformServiceAccount().GetSourcePath()).To(Equal(moved))
+	Expect(env().Where("id = ?", account.GetId()).Take(&stored).Error).To(Succeed())
+	Expect(stored.SourcePath).To(Equal(&moved))
+	Expect(stored.Generation).To(Equal(generation), "a source-path-only change must not advance generation")
+	update.SourcePath = &invalidPath
+	_, err = handler.UpdatePlatformServiceAccount(ctx1, update)
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "import update with source_path %q: %v", invalidPath, err)
+	Expect(env().Where("id = ?", account.GetId()).Take(&stored).Error).To(Succeed())
+	Expect(stored.SourcePath).To(Equal(&moved))
+	update.SourcePath = &moved
 
 	// 28.04: an update keeps a disabled account disabled.
 	disabled, err := handler.DisablePlatformServiceAccount(ctx1, &pb.DisablePlatformServiceAccountRequest{Id: account.GetId()})

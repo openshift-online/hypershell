@@ -9,7 +9,8 @@ import (
 )
 
 // capture collects what a command writes to standard output and standard error,
-// and gives it empty standard input, for the length of one call.
+// and gives it the call's standard input followed by end of file, for the length
+// of one call. Without stdin, standard input is empty.
 //
 // Under js/wasm, Go writes file descriptors 1 and 2 and reads descriptor 0
 // through the JavaScript object globalThis.fs: fs.write(fd, buffer, offset,
@@ -25,16 +26,17 @@ type capture struct {
 	origRead  js.Value
 	write     js.Func
 	read      js.Func
+	stdin     *bytes.Reader
 	stdout    bytes.Buffer
 	stderr    bytes.Buffer
 }
 
-func startCapture() (*capture, error) {
+func startCapture(stdin string) (*capture, error) {
 	fs := js.Global().Get("fs")
 	if fs.Type() != js.TypeObject {
 		return nil, errors.New("globalThis.fs is not set; load wasm_exec.js before the module")
 	}
-	c := &capture{fs: fs, origWrite: fs.Get("write"), origRead: fs.Get("read")}
+	c := &capture{fs: fs, origWrite: fs.Get("write"), origRead: fs.Get("read"), stdin: bytes.NewReader([]byte(stdin))}
 	if c.origWrite.Type() != js.TypeFunction || c.origRead.Type() != js.TypeFunction {
 		return nil, errors.New("globalThis.fs has no write or read function")
 	}
@@ -58,8 +60,14 @@ func startCapture() (*capture, error) {
 	})
 	c.read = js.FuncOf(func(this js.Value, args []js.Value) any {
 		if len(args) == 6 && args[5].Type() == js.TypeFunction && args[0].Int() == 0 {
-			// End of file: standard input is empty.
-			args[5].Invoke(js.Null(), 0)
+			// The call's standard input, then end of file (a read of 0 bytes).
+			offset, length := args[2].Int(), args[3].Int()
+			data := make([]byte, min(length, c.stdin.Len()))
+			n, _ := c.stdin.Read(data)
+			if n > 0 {
+				js.CopyBytesToJS(args[1].Call("subarray", offset, offset+n), data[:n])
+			}
+			args[5].Invoke(js.Null(), n)
 			return nil
 		}
 		return c.origRead.Call("apply", this, toArray(args))

@@ -11,6 +11,8 @@ import {
   type DeliveryData,
   type DeliveryEnvState,
   type DeliveryImageCheck,
+  type DeliveryReleaseStep,
+  type DeliveryReleaseStepKind,
   type DeliveryNow,
   type DeliveryNextEvent,
   type DeliveryQueue,
@@ -145,6 +147,21 @@ interface WireChange {
   } | null;
   readonly environments?: readonly WireEnv[] | null;
   readonly imageCheck?: WireImageCheck | null;
+  readonly releaseSteps?: readonly WireReleaseStep[] | null;
+}
+
+interface WireReleaseStep {
+  readonly kind?: string;
+  readonly component?: string;
+  readonly state?: string;
+  readonly startedAt?: string;
+  readonly finishedAt?: string;
+  readonly url?: string;
+  readonly blocking?: boolean;
+  readonly inferred?: boolean;
+  readonly bundle?: WireBundle | null;
+  readonly estimateSeconds?: number;
+  readonly slowestSeconds?: number;
 }
 
 interface WireSource {
@@ -663,7 +680,37 @@ function mapChange(raw: WireChange): DeliveryChange {
         : null,
     environments: (raw.environments ?? []).map(mapEnv),
     imageCheck: mapImageCheck(raw.imageCheck),
+    releaseSteps: (raw.releaseSteps ?? []).flatMap(mapReleaseStep),
   };
+}
+
+const RELEASE_STEP_KINDS: readonly DeliveryReleaseStepKind[] = [
+  "build",
+  "image-policy",
+  "group-policy",
+  "managed-release",
+];
+
+/** An unknown kind is dropped: the popup cannot label it (FLT-DLV-27). */
+function mapReleaseStep(raw: WireReleaseStep): DeliveryReleaseStep[] {
+  if (!(RELEASE_STEP_KINDS as readonly string[]).includes(raw.kind ?? "")) {
+    return [];
+  }
+  return [
+    {
+      kind: raw.kind as DeliveryReleaseStepKind,
+      component: str(raw.component),
+      state: mapState(raw.state),
+      startedAt: str(raw.startedAt),
+      finishedAt: str(raw.finishedAt),
+      url: str(raw.url),
+      blocking: raw.blocking === true,
+      inferred: raw.inferred === true,
+      bundle: mapBundle(raw.bundle),
+      estimateMs: secondsMs(raw.estimateSeconds),
+      slowestMs: secondsMs(raw.slowestSeconds),
+    },
+  ];
 }
 
 function mapStageDef(raw: WireStageDef): DeliveryStageDef {

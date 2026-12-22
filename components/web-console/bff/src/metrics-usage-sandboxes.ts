@@ -5,7 +5,15 @@ import {
   queryPrometheusRangeScalarSamples,
   utcCalendarRange,
 } from "./prometheus-range-query.js";
-import { namespaceSetSelector, type MetricsSource } from "./metrics-source.js";
+import {
+  controlPlaneMetricsSource,
+  type ControlPlaneMetricsSettings,
+  type MetricsSource,
+} from "./metrics-source.js";
+import {
+  apiServerPerGatewayTotal,
+  controlPlanePerGatewayTotal,
+} from "./promql-aggregation.js";
 
 import type {
   UsageDailyPoint,
@@ -22,23 +30,38 @@ export interface UsageSandboxMetricsResponse {
 }
 
 export interface UsageSandboxMetricsOptions {
-  activeSandboxes?: number;
+  /** Caller scoping: the authorized gateway namespaces of a non-administrator. */
   namespaces?: readonly string[];
 }
 
 const activeSandboxesMetric = "hypershell_gateways_active_sandboxes_total";
 const totalSandboxesMetric = "gateway_sandbox_total";
 
+/**
+ * Active sandboxes from the API-server per-gateway gauge on PROMETHEUS_URL
+ * (GTW-ATTR-04), scoped to the instance namespace like the homepage and the
+ * operational dashboard (OBS-GMD-10).
+ */
 export function activeSandboxesUsageQuery(
   namespaces?: readonly string[],
+  instanceNamespace?: string,
 ): string {
-  return `sum(max by (managed_cluster, gateway_namespace) (${activeSandboxesMetric}${namespaceSetSelector(namespaces, "gateway_namespace")}))`;
+  return apiServerPerGatewayTotal(activeSandboxesMetric, {
+    instanceNamespace,
+    gatewayNamespaces: namespaces,
+  });
 }
 
+/**
+ * Provisioned sandboxes from the control-plane per-gateway gauge
+ * (OBS-CPL-13), read from the metrics source for control-plane series.
+ */
 export function totalSandboxesUsageQuery(
   namespaces?: readonly string[],
 ): string {
-  return `sum(max by (hypershell_cluster_id, namespace) (${totalSandboxesMetric}${namespaceSetSelector(namespaces)}))`;
+  return controlPlanePerGatewayTotal(totalSandboxesMetric, {
+    gatewayNamespaces: namespaces,
+  });
 }
 
 async function optionalInstantNumber(
@@ -95,36 +118,35 @@ function coverage(points: readonly UsageDailyPoint[]): {
 }
 
 export async function queryUsageSandboxMetrics(
-  source: MetricsSource,
+  settings: ControlPlaneMetricsSettings,
   timeoutMs: number,
   rangeDays: UsageDashboardRange = 7,
   options: UsageSandboxMetricsOptions = {},
 ): Promise<UsageSandboxMetricsResponse> {
   const queryNamespaces = options.namespaces;
+  const apiServerSource: MetricsSource = settings.prometheusUrl;
+  const controlPlaneSource = controlPlaneMetricsSource(settings);
+  const activeQuery = activeSandboxesUsageQuery(
+    queryNamespaces,
+    settings.prometheusNamespace,
+  );
 
-  const activePromise =
-    options.activeSandboxes !== undefined
-      ? Promise.resolve(options.activeSandboxes)
-      : optionalInstantNumber(
-          source,
-          activeSandboxesUsageQuery(queryNamespaces),
-          timeoutMs,
-        );
+  // A caller authorized for no gateway has no active sandboxes; an empty
+  // gateway_namespace selector returns no samples, which would read as
+  // unavailable.
+  const noGateways = queryNamespaces?.length === 0;
   const [active, total, dailyActive, dailyTotal] = await Promise.all([
-    activePromise,
+    noGateways
+      ? Promise.resolve(0)
+      : optionalInstantNumber(apiServerSource, activeQuery, timeoutMs),
     optionalInstantNumber(
-      source,
+      controlPlaneSource,
       totalSandboxesUsageQuery(queryNamespaces),
       timeoutMs,
     ),
+    queryDailySamples(apiServerSource, activeQuery, rangeDays, timeoutMs),
     queryDailySamples(
-      source,
-      activeSandboxesUsageQuery(queryNamespaces),
-      rangeDays,
-      timeoutMs,
-    ),
-    queryDailySamples(
-      source,
+      controlPlaneSource,
       totalSandboxesUsageQuery(queryNamespaces),
       rangeDays,
       timeoutMs,

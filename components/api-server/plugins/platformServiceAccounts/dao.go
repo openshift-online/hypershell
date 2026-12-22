@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -79,9 +80,21 @@ type Dao interface {
 	RepositoryURLs(ctx context.Context, repositoryIDs ...string) (map[string]string, error)
 }
 
-type sqlDao struct{ sessionFactory *db.SessionFactory }
+type sqlDao struct {
+	sessionFactory *db.SessionFactory
+	// events receives a change event of each imported account write, for
+	// WatchImportedPlatformServiceAccounts (PLAT-PSA-29). Nil publishes
+	// nothing.
+	events EventPublisher
+}
 
 func NewDao(factory *db.SessionFactory) Dao { return &sqlDao{sessionFactory: factory} }
+
+// NewDaoWithEvents is NewDao that records a change event of each imported
+// account write (PLAT-PSA-29).
+func NewDaoWithEvents(factory *db.SessionFactory, events EventPublisher) Dao {
+	return &sqlDao{sessionFactory: factory, events: events}
+}
 
 func (d *sqlDao) session(ctx context.Context) *gorm.DB { return (*d.sessionFactory).New(ctx) }
 
@@ -96,19 +109,29 @@ func (d *sqlDao) NameExists(ctx context.Context, name, exceptID string) (bool, e
 }
 
 func (d *sqlDao) Create(ctx context.Context, account *PlatformServiceAccount) error {
+	if account.Generation < 1 {
+		account.Generation = 1
+	}
+	if account.Conditions == nil {
+		account.Conditions = Conditions{}
+	}
 	if err := d.session(ctx).Omit(clause.Associations).Create(account).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return err
 	}
-	return nil
+	return publishImported(ctx, d.events, account, api.CreateEventType)
 }
 
+// Update saves the record except its conditions, which only
+// ReportPlatformServiceAccountIdentity writes (PLAT-PSA-29). A caller that
+// changes a declared field, disabled_at, or the status to deleting
+// increments Generation first.
 func (d *sqlDao) Update(ctx context.Context, account *PlatformServiceAccount) error {
-	if err := d.session(ctx).Omit(clause.Associations).Save(account).Error; err != nil {
+	if err := d.session(ctx).Omit(clause.Associations, "conditions").Save(account).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return err
 	}
-	return nil
+	return publishImported(ctx, d.events, account, api.UpdateEventType)
 }
 
 func (d *sqlDao) Get(ctx context.Context, id string) (*PlatformServiceAccount, error) {
@@ -190,7 +213,7 @@ func (d *sqlDao) SoftDelete(ctx context.Context, account *PlatformServiceAccount
 		db.MarkForRollback(ctx, err)
 		return err
 	}
-	return nil
+	return publishImported(ctx, d.events, account, api.DeleteEventType)
 }
 
 // AccountGateway is one gateway on which an account user holds a role.
@@ -218,21 +241,30 @@ type AccountGatewayFilter struct {
 	SoleOwner bool
 }
 
-// accountGatewaysSQL lists each live gateway on which the account user holds a
-// live per-gateway role once, with the highest role, the sole-owner flag, and
-// whether the caller can access it. The visibility test is the per-gateway
-// part of the gateway read rule (rbac.isGatewayAuthorized for GET).
-const accountGatewaysSQL = `WITH account_gateways AS (
-	SELECT g.id, g.name,
-		CASE MAX(CASE r.name WHEN 'gateway:owner' THEN 3 WHEN 'gateway:admin' THEN 2 ELSE 1 END)
-			WHEN 3 THEN 'owner' WHEN 2 THEN 'admin' ELSE 'user' END AS role,
-		BOOL_OR(r.name = 'gateway:owner') AND NOT EXISTS (
+// SoleGatewayOwnerCondition is the SQL condition that no live user other than
+// accountUserID holds gateway:owner on gateway gatewayID: the account user is
+// the only owner of that gateway (PLAT-PSA-13). gatewayID and accountUserID are
+// SQL expressions, a column or a named parameter, never caller input. The import
+// delete of an account and the delete of a Repository (PLAT-DATA-46) share it.
+func SoleGatewayOwnerCondition(gatewayID, accountUserID string) string {
+	return `NOT EXISTS (
 			SELECT 1
 			FROM role_bindings o
 			JOIN roles r2 ON r2.id = o.role_id AND r2.name = 'gateway:owner'
 			JOIN users u ON u.id = o.user_id AND u.deleted_at IS NULL
-			WHERE o.gateway_id = g.id AND o.user_id <> @account AND o.deleted_at IS NULL
-		) AS sole_owner,
+			WHERE o.gateway_id = ` + gatewayID + ` AND o.user_id <> ` + accountUserID + ` AND o.deleted_at IS NULL
+		)`
+}
+
+// accountGatewaysSQL lists each live gateway on which the account user holds a
+// live per-gateway role once, with the highest role, the sole-owner flag, and
+// whether the caller can access it. The visibility test is the per-gateway
+// part of the gateway read rule (rbac.isGatewayAuthorized for GET).
+var accountGatewaysSQL = `WITH account_gateways AS (
+	SELECT g.id, g.name,
+		CASE MAX(CASE r.name WHEN 'gateway:owner' THEN 3 WHEN 'gateway:admin' THEN 2 ELSE 1 END)
+			WHEN 3 THEN 'owner' WHEN 2 THEN 'admin' ELSE 'user' END AS role,
+		BOOL_OR(r.name = 'gateway:owner') AND ` + SoleGatewayOwnerCondition("g.id", "@account") + ` AS sole_owner,
 		(@reads_all OR EXISTS (
 			SELECT 1
 			FROM role_bindings cb

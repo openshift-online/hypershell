@@ -7,22 +7,25 @@ import (
 )
 
 type listItemResponse struct {
-	ID              string     `json:"id"`
-	GatewayID       string     `json:"gateway_id"`
-	Name            string     `json:"name"`
-	Description     *string    `json:"description"`
-	CredentialType  string     `json:"credential_type"`
-	Role            string     `json:"role"`
-	Status          string     `json:"status"`
-	CreatedByUserID string     `json:"created_by_user_id"`
-	ClientID        string     `json:"client_id"`
-	Subject         string     `json:"subject"`
-	Workspaces      []string   `json:"workspaces"`
-	ExpiresAt       time.Time  `json:"expires_at"`
-	RevokedAt       *time.Time `json:"revoked_at"`
-	LastError       *string    `json:"last_error"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID              string   `json:"id"`
+	GatewayID       string   `json:"gateway_id"`
+	Name            string   `json:"name"`
+	Description     *string  `json:"description"`
+	CredentialType  string   `json:"credential_type"`
+	Role            string   `json:"role"`
+	Status          string   `json:"status"`
+	CreatedByUserID string   `json:"created_by_user_id"`
+	ClientID        string   `json:"client_id"`
+	Subject         string   `json:"subject"`
+	Workspaces      []string `json:"workspaces"`
+	// DefaultWorkspace is set for an openshell-user account whose
+	// default-workspace membership HyperShell tracks (GTW-BOOT-04).
+	DefaultWorkspace *defaultWorkspaceBootstrap.MembershipState `json:"default_workspace,omitempty"`
+	ExpiresAt        time.Time                                  `json:"expires_at"`
+	RevokedAt        *time.Time                                 `json:"revoked_at"`
+	LastError        *string                                    `json:"last_error"`
+	CreatedAt        time.Time                                  `json:"created_at"`
+	UpdatedAt        time.Time                                  `json:"updated_at"`
 }
 
 type createResponse struct {
@@ -77,8 +80,8 @@ func presentItem(account *OpenShellGatewayServiceAccount) listItemResponse {
 		Description: account.Description, CredentialType: account.CredentialType,
 		Role: account.Role, Status: account.Status, CreatedByUserID: account.CreatedByUserID,
 		ClientID: account.KeycloakClientID, Subject: account.Subject,
-		Workspaces: workspaces,
-		ExpiresAt:  account.ExpiresAt, RevokedAt: account.RevokedAt,
+		Workspaces: workspaces, DefaultWorkspace: account.DefaultWorkspace,
+		ExpiresAt: account.ExpiresAt, RevokedAt: account.RevokedAt,
 		LastError: account.LastError, CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt,
 	}
 }

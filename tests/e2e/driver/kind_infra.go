@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
@@ -207,12 +206,18 @@ func (d *kindDriver) AssignRealmRole(ctx context.Context, user, role string) err
 // ConfigureNamespaceGCTiming shortens the controller's namespace-GC interval and
 // grace period for the duration of a long-mode run, then waits for the rollout.
 func (d *kindDriver) ConfigureNamespaceGCTiming(ctx context.Context, interval, grace time.Duration) error {
-	if err := d.setControllerGCEnv(ctx, map[string]string{
+	changed, err := d.setControllerGCEnv(ctx, map[string]string{
 		gcEnvInterval:       interval.String(),
 		gcEnvGrace:          grace.String(),
 		directoryRefreshEnv: durationEnv("E2E_GATEWAY_DIRECTORY_REFRESH_INTERVAL", 15*time.Second).String(),
-	}, nil); err != nil {
+	}, nil)
+	if err != nil {
 		return err
+	}
+	if !changed {
+		// Already configured (CI sets it before the suites start): no restart,
+		// and nothing for RestoreNamespaceGCTiming to undo.
+		return nil
 	}
 	d.gcPatched = true
 	return d.waitControllerRollout(ctx)
@@ -224,20 +229,25 @@ func (d *kindDriver) RestoreNamespaceGCTiming(ctx context.Context) error {
 	if !d.gcPatched {
 		return nil
 	}
-	if err := d.setControllerGCEnv(ctx, nil, []string{gcEnvInterval, gcEnvGrace, directoryRefreshEnv}); err != nil {
+	changed, err := d.setControllerGCEnv(ctx, nil, []string{gcEnvInterval, gcEnvGrace, directoryRefreshEnv})
+	if err != nil {
 		return err
 	}
 	d.gcPatched = false
+	if !changed {
+		return nil
+	}
 	return d.waitControllerRollout(ctx)
 }
 
 // setControllerGCEnv sets the given env vars and removes the named ones on the
-// controller container, then updates the deployment.
-func (d *kindDriver) setControllerGCEnv(ctx context.Context, set map[string]string, unset []string) error {
+// controller container, and updates the deployment only when that changes it.
+// It reports whether the deployment was updated (and so rolls out).
+func (d *kindDriver) setControllerGCEnv(ctx context.Context, set map[string]string, unset []string) (bool, error) {
 	deploys := d.clients.Kube.AppsV1().Deployments(d.platformNS)
 	dep, err := deploys.Get(ctx, kindControllerDeploy, metav1.GetOptions{})
 	if err != nil {
-		return fmt.Errorf("get deployment %s/%s: %w", d.platformNS, kindControllerDeploy, err)
+		return false, fmt.Errorf("get deployment %s/%s: %w", d.platformNS, kindControllerDeploy, err)
 	}
 
 	idx := -1
@@ -248,34 +258,18 @@ func (d *kindDriver) setControllerGCEnv(ctx context.Context, set map[string]stri
 		}
 	}
 	if idx < 0 {
-		return fmt.Errorf("deployment %s has no container %q", kindControllerDeploy, kindControllerContainer)
+		return false, fmt.Errorf("deployment %s has no container %q", kindControllerDeploy, kindControllerContainer)
 	}
 
-	env := dep.Spec.Template.Spec.Containers[idx].Env
-	unsetSet := make(map[string]bool, len(unset))
-	for _, k := range unset {
-		unsetSet[k] = true
+	env, changed := controllerEnvChange(dep.Spec.Template.Spec.Containers[idx].Env, set, unset)
+	if !changed {
+		return false, nil
 	}
-	// Drop unset vars and any set vars we are about to re-add.
-	filtered := env[:0]
-	for _, e := range env {
-		if unsetSet[e.Name] {
-			continue
-		}
-		if _, replacing := set[e.Name]; replacing {
-			continue
-		}
-		filtered = append(filtered, e)
-	}
-	for k, v := range set {
-		filtered = append(filtered, corev1.EnvVar{Name: k, Value: v})
-	}
-	dep.Spec.Template.Spec.Containers[idx].Env = filtered
-
+	dep.Spec.Template.Spec.Containers[idx].Env = env
 	if _, err := deploys.Update(ctx, dep, metav1.UpdateOptions{}); err != nil {
-		return fmt.Errorf("update deployment %s: %w", kindControllerDeploy, err)
+		return false, fmt.Errorf("update deployment %s: %w", kindControllerDeploy, err)
 	}
-	return nil
+	return true, nil
 }
 
 // waitControllerRollout blocks until the controller deployment's rollout completes.

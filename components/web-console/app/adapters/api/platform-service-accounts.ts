@@ -15,6 +15,8 @@ import {
   type PlatformServiceAccountDetail,
   type PlatformServiceAccountDirectoryUser,
   type PlatformServiceAccountFailureKind,
+  type PlatformServiceAccountFederatedCredential,
+  type PlatformServiceAccountFederatedSubjectEntry,
   type PlatformServiceAccountGateway,
   type PlatformServiceAccountGatewayRole,
   type PlatformServiceAccountInvocationContext,
@@ -38,6 +40,7 @@ import {
   type PolicyTransportFactory,
   type PolicyTransportResponse,
 } from "./policy-transport";
+import { readRepositoryLinkContext } from "./repository-registrations";
 
 /*
  * API adapter for the platform service accounts area (WEB-PSA-22). It maps the
@@ -143,6 +146,45 @@ export function toPlatformServiceAccountOwner(
   };
 }
 
+function toFederatedSubject(
+  value: unknown,
+): PlatformServiceAccountFederatedSubjectEntry[] {
+  // Keep every key the API sets, also one the console does not know, so no
+  // part of the matcher is hidden (WEB-PSA-25). Unset keys are left out.
+  return Object.entries(asRecord(value)).flatMap(
+    ([key, entry]): PlatformServiceAccountFederatedSubjectEntry[] => {
+      if (typeof entry === "boolean") {
+        return [{ key, value: entry }];
+      }
+      if (typeof entry === "string" && entry !== "") {
+        return [{ key, value: entry }];
+      }
+      if (typeof entry === "number" && Number.isFinite(entry)) {
+        return [{ key, value: String(entry) }];
+      }
+      if (Array.isArray(entry)) {
+        // A list of names such as `events`, kept in API order.
+        const names = entry.filter(
+          (name): name is string => typeof name === "string" && name !== "",
+        );
+        return names.length > 0 ? [{ key, value: names }] : [];
+      }
+      return [];
+    },
+  );
+}
+
+function toFederatedCredential(
+  value: unknown,
+): PlatformServiceAccountFederatedCredential {
+  const record = asRecord(value);
+  return {
+    name: asString(record.name),
+    provider: asString(record.provider),
+    subject: toFederatedSubject(record.subject),
+  };
+}
+
 export function toPlatformServiceAccount(
   value: unknown,
 ): PlatformServiceAccount {
@@ -150,7 +192,11 @@ export function toPlatformServiceAccount(
   const costCenter = asOptionalString(record.cost_center);
   const description = asOptionalString(record.description);
   const disabledAt = asOptionalString(record.disabled_at);
+  const repositoryId = asOptionalString(record.repository_id);
+  const repositoryUrl = asOptionalString(record.repository_url);
   const secretGeneratedAt = asOptionalString(record.secret_generated_at);
+  const sourceCommitSha = asOptionalString(record.source_commit_sha);
+  const sourcePath = asOptionalString(record.source_path);
   return {
     clientId: asString(record.client_id),
     ...(costCenter ? { costCenter } : {}),
@@ -158,10 +204,17 @@ export function toPlatformServiceAccount(
     createdByUserId: asString(record.created_by_user_id),
     ...(description ? { description } : {}),
     ...(disabledAt ? { disabledAt } : {}),
+    federatedCredentials: asArray(record.federated_credentials).map(
+      toFederatedCredential,
+    ),
     id: asString(record.id),
     name: asString(record.name),
     owners: asArray(record.owners).map(toPlatformServiceAccountOwner),
+    ...(repositoryId ? { repositoryId } : {}),
+    ...(repositoryUrl ? { repositoryUrl } : {}),
     ...(secretGeneratedAt ? { secretGeneratedAt } : {}),
+    ...(sourceCommitSha ? { sourceCommitSha } : {}),
+    ...(sourcePath ? { sourcePath } : {}),
     status: asString(record.status),
     subject: asString(record.subject),
     updatedAt: asString(record.updated_at),
@@ -272,6 +325,10 @@ function toDirectoryUser(value: unknown): PlatformServiceAccountDirectoryUser {
   };
 }
 
+/*
+ * Request bodies carry only the named input fields. No body ever contains
+ * `federated_credentials`, so no console path can send it (PLAT-PSA-24).
+ */
 function createBody(input: PlatformServiceAccountCreateInput) {
   return {
     ...(input.costCenter ? { cost_center: input.costCenter } : {}),
@@ -379,6 +436,14 @@ export function createPlatformServiceAccountControlPlaneAdapter(
       mapFailure(async () =>
         toPlatformServiceAccountDetail(
           await read(context, "GET", accountPath(accountId)),
+        ),
+      ),
+    getRepositoryLinkContext: (repositoryId, context) =>
+      mapFailure(() =>
+        readRepositoryLinkContext(
+          transportFor(context.correlationId),
+          repositoryId,
+          context.signal,
         ),
       ),
     listAccounts: (request, context) =>

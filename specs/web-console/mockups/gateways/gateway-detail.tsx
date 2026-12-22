@@ -425,7 +425,7 @@ function ProductionConnectionTab({
     {
       command: profileImportCommand,
       description:
-        "Validates and imports the EnMaaS provider profile if it is not already installed.",
+        "Validates and imports the EnMaaS provider profile if it isn't already installed.",
       id: "import-profile",
       title: "Import the EnMaaS provider profile",
       timing: "One-time",
@@ -487,7 +487,7 @@ function ProductionConnectionTab({
         <Alert component="h3" isInline title="Before you begin" variant="info">
           <Content component="p">
             Export your EnMaaS key as ENMAAS_KEY in your terminal. The provider
-            command will prompt for it if the variable is not set.
+            command will prompt for it if the variable isn't set.
           </Content>
           <Button
             aria-label="Learn about EnMaaS and get a key (opens in a new tab)"
@@ -771,7 +771,7 @@ function AccessTab({
       {isProvisioning ? (
         <StackItem>
           <Alert isInline title="User access can be granted now" variant="info">
-            People you add will be able to sign in once gateway provisioning
+            People you add will be able to log in once gateway provisioning
             completes.
           </Alert>
         </StackItem>
@@ -1594,15 +1594,23 @@ function DetailDialog({
           <Form>
             <FormGroup fieldId="gateway-name" isRequired label="Gateway name">
               <TextInput
+                aria-describedby="gateway-name-helper"
                 id="gateway-name"
                 isRequired
                 value="payments-gateway"
               />
+              {/* The name is unchanged, so Rename stays disabled and says why
+                  (WEB-UIEX-03, form-section disabled submit). */}
+              <HelperText>
+                <HelperTextItem id="gateway-name-helper">
+                  Enter a new name.
+                </HelperTextItem>
+              </HelperText>
             </FormGroup>
           </Form>
         </ModalBody>
         <ModalFooter>
-          <Button variant="primary">Rename gateway</Button>
+          <Button isDisabled variant="primary">Rename gateway</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -1615,7 +1623,7 @@ function DetailDialog({
     return (
       <Modal isOpen onClose={onClose} variant={small}>
         <ModalHeader
-          title="Delete payments-gateway?"
+          title="Permanently delete payments-gateway?"
           titleIconVariant="warning"
         />
         <ModalBody>
@@ -1634,7 +1642,7 @@ function DetailDialog({
           </Stack>
         </ModalBody>
         <ModalFooter>
-          <Button variant="danger">Delete gateway</Button>
+          <Button variant="danger">Delete</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -1706,7 +1714,7 @@ function DetailDialog({
                 <Checkbox
                   id="add-user-default-workspace"
                   isChecked
-                  label="Automatically add this user to the default workspace"
+                  label="Automatically add this person to the default workspace"
                 />
                 <HelperText>
                   <HelperTextItem>
@@ -1743,7 +1751,7 @@ function DetailDialog({
           <Stack hasGutter>
             <StackItem>
               <Content component="p">
-                Run this command to add this user to a workspace:
+                Run this command to add this person to a workspace:
               </Content>
             </StackItem>
             <StackItem>
@@ -1791,10 +1799,13 @@ function DetailDialog({
   if (modal === "remove-access") {
     return (
       <Modal isOpen onClose={onClose} variant={small}>
-        <ModalHeader title="Remove access for Jordan Automation?" />
-        <ModalBody>This revokes the user's access to the gateway.</ModalBody>
+        <ModalHeader
+          title="Remove access for Jordan Automation?"
+          titleIconVariant="warning"
+        />
+        <ModalBody>This revokes this person's access to the gateway.</ModalBody>
         <ModalFooter>
-          <Button variant="primary">Remove access</Button>
+          <Button variant="danger">Remove access</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -1816,7 +1827,22 @@ function DetailDialog({
                   isRequired
                   label="Service account name"
                 >
-                  <TextInput id="service-account-name" isRequired />
+                  <TextInput
+                    aria-describedby="service-account-name-error"
+                    id="service-account-name"
+                    isRequired
+                    validated="error"
+                  />
+                  {/* The name is missing, so Create stays disabled and says
+                      why (OSG-SACC-11, form-section disabled submit). */}
+                  <HelperText>
+                    <HelperTextItem
+                      id="service-account-name-error"
+                      variant="error"
+                    >
+                      This field is required.
+                    </HelperTextItem>
+                  </HelperText>
                 </FormGroup>
               </StackItem>
               <StackItem>
@@ -1905,7 +1931,7 @@ function DetailDialog({
           </Form>
         </ModalBody>
         <ModalFooter>
-          <Button variant="primary">Create service account</Button>
+          <Button isDisabled variant="primary">Create service account</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -1930,7 +1956,7 @@ function DetailDialog({
                   title="Save the client secret now"
                   variant="warning"
                 >
-                  HyperShell cannot show the client secret again. Store it in
+                  HyperShell can't show the client secret again. Store it in
                   your organization's secret manager before you close this
                   modal.
                 </Alert>
@@ -2016,8 +2042,8 @@ function DetailDialog({
                       which returns a signed JWT that expires in about five
                       minutes. The JWT is useful because the secret stays in
                       your secret manager while the automation process presents
-                      only a short-lived token. This exchange does not
-                      deactivate the client secret or other credentials.
+                      only a short-lived token. This exchange doesn't deactivate
+                      the client secret or other credentials.
                     </Content>
                   </StackItem>
                   <StackItem>
@@ -2147,7 +2173,7 @@ function DetailDialog({
           </Stack>
         </ModalBody>
         <ModalFooter>
-          <Button variant="danger">Revoke service account</Button>
+          <Button variant="danger">Revoke</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -2158,11 +2184,14 @@ function DetailDialog({
 
   return (
     <Modal isOpen onClose={onClose} variant={small}>
-      <ModalHeader title="Delete ci-pipeline?" titleIconVariant="warning" />
+      <ModalHeader
+        title="Permanently delete ci-pipeline?"
+        titleIconVariant="warning"
+      />
       <ModalBody>
         <Stack hasGutter>
           <StackItem>
-            This permanently deletes ci-pipeline and its sign-in identity. A
+            This permanently deletes ci-pipeline and its login identity. A
             ready account is revoked first.
           </StackItem>
           <StackItem>
@@ -2172,7 +2201,7 @@ function DetailDialog({
         </Stack>
       </ModalBody>
       <ModalFooter>
-        <Button variant="danger">Delete service account</Button>
+        <Button variant="danger">Delete</Button>
         <Button onClick={onClose} variant="link">
           Cancel
         </Button>
@@ -2240,6 +2269,10 @@ export function GatewayDetailContent({
                 <Label color="grey">1.8.0</Label>
               </FlexItem>
             </Flex>
+            <Content component="p">
+              Connect to this gateway, manage who can use it, and review its
+              configuration and policies.
+            </Content>
           </FlexItem>
           <FlexItem>
             <ActionList>

@@ -45,7 +45,7 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_AWS_REGION` | variable | no | `us-east-1` | Region of the credential secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | variable | no | `hypershell/fullsend/github-app/` | Secrets Manager name prefix; the secret for a role is `<prefix><role>` |
 | `FULLSEND_AWS_SECRET_ROOT` | variable | no | `hypershell/fullsend/` | Prefix of the `vertex` (SDLC-HOST-09) and `jira` (SDLC-HOST-10) secrets |
-| `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.11-rhaiv.1` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
+| `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.13-rhaiv.1` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
 | `FULLSEND_API_URL` | variable | no | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the run's gateway and serves the CI token broker (SDLC-HOST-08) |
 | `FULLSEND_SERVICE_ACCOUNT` | variable | no | `fullsend-hosted` | PlatformServiceAccount the run acts as through the CI token broker (SDLC-HOST-08) |
 | `FULLSEND_CI_PROVIDER` | variable | no | `github-actions` | `CIProvider` name the workflow sends to the CI token broker |
@@ -72,8 +72,9 @@ Fullsend agents for this repository. It SHALL subscribe to:
 | Trigger | Purpose |
 |---------|---------|
 | `issues`: `labeled`, `reopened` | Phase routing (SDLC-HOST-03) |
-| `workflow_run` of `Checks` and `Tests`: `completed` | Code-state convergence after CI (SDLC-HOST-04) |
-| `push` to the default branch | Code-state convergence for conflicts caused by base movement (SDLC-HOST-04) |
+| `issues`: `unlabeled` | Human unblock (SDLC-HOST-14), then state routing (SDLC-HOST-03) |
+| `workflow_run` of `Checks` and `Tests`: `completed` | Code-state convergence after CI (SDLC-HOST-04), then state routing (SDLC-HOST-03) |
+| `push` to the default branch | Code-state convergence for conflicts caused by base movement (SDLC-HOST-04), then state routing (SDLC-HOST-03) |
 | `schedule` | Sweep (SDLC-HOST-06) |
 | `workflow_dispatch` (optional `issue_number`, optional `agent`) | Operator run: one item, or a sweep when `issue_number` is empty; `agent` forces one harness for that item, subject to every gate |
 
@@ -135,26 +136,41 @@ conditions 1-3 inside each run (SDLC-HOOK). This gate does not replace it.
 - WHEN it is labeled
 - THEN the hosted dispatcher SHALL skip it, leaving it to that scope's local dispatcher
 
-### Requirement: SDLC-HOST-03 -- Fullsend-owned routing and authorization
+### Requirement: SDLC-HOST-03 -- Fullsend-owned, state-driven routing
 
 `fullsend dispatch` SHALL select agents, applying Fullsend's dispatch
 authorization gate before evaluating harness `trigger` expressions. The
 workflow SHALL NOT reimplement harness matching or bypass the gate.
 
-- For a native `issues` label event, the workflow SHALL
-  pass the native event to `fullsend dispatch` through its GitHub Actions event
-  input driver, so Fullsend normalizes the actor, labels and transition itself.
-- For a sweep or operator run, the workflow SHALL submit one normalized
+The run that executes for an item SHALL dispatch every agent that the item's
+current labels require. The agent set SHALL depend only on the item's live
+labels, read when the run selects its agents, and SHALL NOT depend on which
+event started the run. A run that GitHub replaces while it is pending
+(SDLC-HOST-05) therefore loses no work: the run that executes routes the same
+labels.
+
+- **State routing.** The workflow SHALL submit one normalized
   `label_changed`/`added` event per current `agent/*` label of the item, with
   the item's live label set as state. These match the events the local
   dispatcher builds (SDLC-LOC). The actor SHALL identify the hosted
-  scheduler.
-
-The union of matched harnesses, excluding `ingest` and `reconcile` (scheduled
-separately, SDLC-HOST-10), is the item's agent set. Native non-label events
-(CI completion, default-branch push) SHALL NOT select
-phase agents directly. They converge labels through SDLC-HOST-04, and the
-resulting label events route through this requirement.
+  scheduler. The union of matched harnesses, excluding `ingest` and
+  `reconcile` (scheduled separately, SDLC-HOST-10), less the agents held by
+  failure backoff (SDLC-HOST-06) or by an attempt claim (SDLC-HOST-13), is the
+  item's agent set.
+- **Native label events.** For a native `issues.labeled` event, the workflow
+  SHALL pass the native event to `fullsend dispatch` through its GitHub Actions
+  event input driver, so Fullsend normalizes the actor, labels and transition
+  itself. While the event's label is still on the item, the native route and
+  the state route SHALL select the same agents for the same live labels: there
+  is one routing rule. When the event's label is no longer on the item, the
+  run SHALL use the state route. Failure backoff (SDLC-HOST-06) and attempt
+  claims (SDLC-HOST-13) SHALL hold the native route's agents as they hold the
+  state route's, so a label event queued behind a run that already attempted
+  the agent does not start it again at once.
+- **Sweeps, operator runs, human unblock events (SDLC-HOST-14), `reopened`
+  events, CI completion and default-branch pushes** SHALL use the state route.
+  For CI completion, default-branch pushes and sweeps, the run first converges
+  the item's code state (SDLC-HOST-04) and then routes the labels that result.
 
 For each selected review or implementation agent, the workflow SHALL resolve
 the item's linked pull request with the local dispatcher's rule (SDLC-LOC: the
@@ -179,6 +195,38 @@ post-script's phase transition triggers the next phase without polling.
 - THEN `fullsend dispatch` SHALL match no harness
 - AND no gateway SHALL be created
 
+#### Scenario: SDLC-HOST-03.03 -- Superseded label event loses no agent
+
+- GIVEN an authorized, scoped issue that has just been labeled `agent/code-conflicts`
+- AND the pending run for that `issues.labeled` event is replaced by a run started by a CI completion or a default-branch push
+- AND no attempt claim for `code-implementation` holds on the item (SDLC-HOST-13)
+- WHEN the replacing run executes and the code state is current
+- THEN that run SHALL select and start `code-implementation`
+- AND the item SHALL NOT wait for the sweep
+
+#### Scenario: SDLC-HOST-03.04 -- Native and state routes agree
+
+- GIVEN an item whose live labels include the phase label of a native `issues.labeled` event
+- WHEN the event is routed natively and the same live labels are routed by state
+- THEN both routes SHALL select the same agents before failure backoff and attempt claims apply
+- AND this SHALL hold for every phase label that a harness `trigger` matches
+
+#### Scenario: SDLC-HOST-03.05 -- Stale label event routes the live labels
+
+- GIVEN a pending run for an `issues.labeled` event of `agent/workable`
+- AND a phase transition replaced `agent/workable` with `agent/reviewable-spec` before the run executes
+- WHEN the run selects agents
+- THEN it SHALL select the agents that `agent/reviewable-spec` requires
+
+#### Scenario: SDLC-HOST-03.06 -- Queued label event does not repeat a failed attempt
+
+- GIVEN a `refresh` run that labeled an item `agent/code-conflicts` and then started `code-implementation` in the same run
+- AND that attempt failed and recorded its failure marker and outcome
+- WHEN the run for the `agent/code-conflicts` label event executes within the backoff period
+- THEN it SHALL NOT start `code-implementation`
+- AND the summary SHALL name the failure backoff as the reason
+- AND it SHALL NOT select `spec-implementation`
+
 ### Requirement: SDLC-HOST-04 -- Mechanical code-state convergence
 
 For `Checks`/`Tests` completion, default-branch
@@ -192,16 +240,26 @@ SHALL use the SDLC-LOC linking rule: an explicit PR URL in the issue body, or
 an exact closing reference in the PR body. An item with zero or multiple
 linked PRs SHALL be reported and left unchanged. The hook SHALL write with the
 `DISPATCH` identity. It SHALL run inside the item's serialized run
-(SDLC-HOST-05), so it never overlaps an agent run on the same item. When the
-hook changes the item's labels, that run SHALL end without selecting agents:
-the label event the hook produced routes the next phase.
+(SDLC-HOST-05), so it never overlaps an agent run on the same item.
+
+After the hook, the same run SHALL route the item through SDLC-HOST-03. When
+the hook changed the item's labels, the run SHALL re-read the item and
+dispatch, in that run, the agents that the new labels require. It SHALL NOT
+depend on the run started by the label event the hook produced, because GitHub
+can replace that run while it is pending. When the code state is current, the
+run SHALL dispatch the agents that the item's current labels require. With
+`FULLSEND_LIFECYCLE=jira`, `reconcile` still runs before that phase
+(SDLC-HOST-10). A later
+run started by the hook's label event routes the item's live labels at that
+time, so it converges without a duplicate attempt (SDLC-HOST-05,
+SDLC-HOST-13).
 
 #### Scenario: SDLC-HOST-04.01 -- Base movement surfaces a conflict
 
 - GIVEN an approved agent PR and a push to `main` that makes it unmergeable
 - WHEN the push event is processed
 - THEN the hook SHALL converge the execution record onto `agent/code-conflicts`
-- AND the resulting label event SHALL select `code-implementation` through SDLC-HOST-03
+- AND the same run SHALL select and start `code-implementation` through SDLC-HOST-03
 
 #### Scenario: SDLC-HOST-04.02 -- CI completion after a deferred review
 
@@ -209,17 +267,33 @@ the label event the hook produced routes the next phase.
 - WHEN the `Tests` workflow completes green for the reviewed head
 - THEN the hook SHALL converge the record exactly as SDLC-HOOK-14.01 specifies
 
+#### Scenario: SDLC-HOST-04.03 -- Failed CI requests implementation in the same run
+
+- GIVEN an item labeled `agent/reviewable-code` whose linked PR's required checks fail
+- WHEN the `Tests` completion is processed
+- THEN the hook SHALL converge the record onto `agent/review-code-rejected` (SDLC-HOOK-14)
+- AND the same run SHALL select and start `code-implementation`
+
+#### Scenario: SDLC-HOST-04.04 -- Converged state with no agent due
+
+- GIVEN an item whose code state converges onto `agent/review-code-approved`
+- WHEN the run routes the new labels
+- THEN it SHALL select no agent and create no gateway
+- AND the run summary SHALL give the reason
+
 ### Requirement: SDLC-HOST-05 -- One phase per item at a time
 
 Agent runs for a work item SHALL be serialized: a GitHub Actions `concurrency`
 group keyed by repository, scope and issue number, with
 `cancel-in-progress: false`. An active run SHALL always finish. A later event
 for the same item SHALL wait as the single pending run, and a newer event
-SHALL replace an older pending one (Fullsend ADR 0106). When one event selects
-several harnesses for an item, they SHALL run sequentially in one run. Each run
-SHALL act on the item's live state. The pre-script SHALL skip a phase that is
-already complete or in flight, so a duplicate or superseded trigger converges
-without writing.
+SHALL replace an older pending one (Fullsend ADR 0106), whatever
+`cancel-in-progress` says. Because every run routes the item's live labels
+(SDLC-HOST-03), the replaced run's work is done by the run that executes. When
+a run selects several harnesses for an item, they SHALL run sequentially in one
+run. Each run SHALL act on the item's live state. An attempt claim
+(SDLC-HOST-13) and the pre-script SHALL skip a phase that is already complete
+or in flight, so a duplicate trigger converges without writing.
 
 #### Scenario: SDLC-HOST-05.01 -- Burst of label events
 
@@ -241,19 +315,24 @@ The sweep SHALL run every 30 minutes and on an operator run without an
 `FULLSEND_SCOPE` and `agent/allowed` (paginated, never truncated). It SHALL
 apply SDLC-HOST-02 and SDLC-HOST-04 to each item and route each item through
 SDLC-HOST-03. It SHALL dispatch each item that selects agents into that item's
-serialized run (SDLC-HOST-05). A lost, coalesced or failed event therefore
+serialized run (SDLC-HOST-05). A replaced pending run causes no delay
+(SDLC-HOST-03). An event that GitHub never delivers, or a failed run, therefore
 results in at most one sweep interval of delay.
 
 When an agent attempt fails, the workflow SHALL record a machine-readable
 failure marker on the item. The marker carries the agent name, attempt
 outcome, run URL, and the item's phase labels at launch. A later attempt of
-the same agent SHALL be skipped by the sweep for a backoff period, which
+the same agent SHALL be held by every route (SDLC-HOST-03) for a backoff period, which
 doubles with each consecutive failure starting at one sweep interval. When an
 agent reaches `FULLSEND_MAX_FAILURES` consecutive failures on an item, with no
-successful phase transition since the first of them, the workflow SHALL apply
-`agent/blocked` and post a comment that names the failures and links their
-runs. A successful phase transition SHALL reset the count. Failure markers
-SHALL NOT count as review rejections.
+successful phase transition and no removal of `agent/blocked` since the first
+of them, the workflow SHALL apply `agent/blocked` and post a comment that names
+the failures and links their runs. A successful phase transition, or the most
+recent removal of `agent/blocked` from the item, SHALL reset the count and end
+the backoff. This is the counting rule SDLC-HOOK-12 uses for review
+rejections, so a person who removes `agent/blocked` after fixing the cause gets
+a new attempt at once (SDLC-HOST-14). Failure markers SHALL NOT count as review
+rejections.
 
 #### Scenario: SDLC-HOST-06.01 -- Crashed run is retried
 
@@ -267,6 +346,14 @@ SHALL NOT count as review rejections.
 - WHEN the third failure is recorded
 - THEN the item SHALL carry `agent/blocked`
 - AND a comment SHALL link the three failed runs
+
+#### Scenario: SDLC-HOST-06.03 -- Removing the block ends the backoff
+
+- GIVEN an item that SDLC-HOST-06.02 blocked after three failed `code-review` attempts
+- WHEN a person removes `agent/blocked` and a run routes the item
+- THEN failure backoff SHALL NOT hold `code-review`
+- AND the run SHALL start `code-review` when the item's labels require it
+- AND a later failure SHALL count as the first consecutive failure
 
 ### Requirement: SDLC-HOST-07 -- Role-scoped GitHub App identities
 
@@ -313,7 +400,7 @@ dispatch), the scripts SHALL use `GH_TOKEN` unchanged.
 | `TRIAGE` | `triage` | issues: write; metadata: read |
 | `CODER` | `coder` (spec-implementation, code-implementation, update-openshell, ingest, reconcile) | contents: write; pull requests: write; issues: write; metadata: read |
 | `REVIEW` | `review` (spec-review, code-review, release-verification) | pull requests: write; issues: write; contents: read; checks: read; actions: read; metadata: read |
-| `DISPATCH` | the workflow itself (SDLC-HOST-04, SDLC-HOST-06 markers and blocking) | issues: write; pull requests: write; checks: read; metadata: read |
+| `DISPATCH` | the workflow itself (SDLC-HOST-04, SDLC-HOST-06 markers and blocking, SDLC-HOST-13 attempt claims) | issues: write; pull requests: write; checks: read; actions: read; metadata: read |
 
 No App SHALL hold the `workflows` or `administration` permission. Coder and
 reviewer SHALL be distinct Apps, so a review verdict is never authored by the
@@ -360,7 +447,10 @@ imported PlatformServiceAccount named by `FULLSEND_SERVICE_ACCOUNT`
 declares that account in its `.hypershell` root, with its owners in
 `spec.owners` (PLAT-PSA-26, PLAT-PSA-27). Its one federated credential trusts
 only this repository, the `fullsend` GitHub environment, and the default-branch
-revision of `.github/workflows/fullsend.yml` (`workflow_ref`).
+revision of `.github/workflows/fullsend.yml` (`workflow_ref`). It lists the
+events `issues`, `workflow_run`, `push`, `schedule`, and `workflow_dispatch`,
+because the broker accepts only the listed events (`data-model.spec.md`,
+PLAT-DATA-25 "Event rule").
 
 The workflow SHALL:
 
@@ -392,9 +482,13 @@ Keycloak token endpoint (PLAT-CITR-22).
 Every token request the workflow makes for gateway creation and teardown (the
 GitHub OIDC token and the exchange) SHALL retry transient failures (a network
 error, HTTP 5xx, or HTTP 429) with exponential backoff, at most 5 attempts in
-total, with a per-request timeout. A 4xx answer is a denial: the workflow SHALL
-NOT retry it, and SHALL report the error code and description without any
-token.
+total, with a per-request timeout. Each attempt SHALL mint a new GitHub OIDC
+token: the broker accepts a CI token once (#1294 Decision 23), so a retry SHALL
+NOT resend a token that was already presented. A 4xx answer is a denial: the
+workflow SHALL NOT retry it, and SHALL report the error code and description
+without any token. Tokens the workflow obtains this way live at most 180 seconds
+and have no refresh token, so the workflow SHALL repeat the exchange before a
+token expires for as long as it needs one.
 
 #### Scenario: SDLC-HOST-08.01 -- Gateway removed after failure
 
@@ -429,6 +523,13 @@ token.
 - THEN the workflow SHALL obtain a new gateway token from the broker
 - AND the agents SHALL keep working on the gateway
 
+#### Scenario: SDLC-HOST-08.06 -- A retried exchange never resends a CI token
+
+- GIVEN an exchange that fails with HTTP 503 twice and then succeeds
+- WHEN the workflow retries it
+- THEN each of the three attempts SHALL present a different GitHub OIDC token
+- AND the workflow SHALL write the access token from the third attempt
+
 ### Requirement: SDLC-HOST-09 -- Vertex inference through a gateway provider
 
 Model inference SHALL use Vertex AI through an OpenShell provider on the run's
@@ -439,7 +540,11 @@ files into the sandbox or set a credentials path there. Inside the sandbox,
 Google client libraries (Claude Code with `CLAUDE_CODE_USE_VERTEX=1`) SHALL
 obtain their token from the supervisor's GCE metadata emulator. The emulator
 serves only a placeholder, and the supervisor proxy substitutes the real
-access token on egress to Vertex.
+access token on egress to Vertex. Harnesses SHALL use this provider for Vertex
+instead of the bundled `vertex-ai` provider: its broad `*.googleapis.com`
+endpoint overlaps the gateway provider and the package registry with conflicting
+credential inspection settings. The gateway provider SHALL retain its scoped
+Vertex endpoints and credential inspection policy.
 
 Before the run's agents start, the workflow SHALL create or update that
 provider on the gateway and load the service-account key from the
@@ -515,15 +620,38 @@ provider it supplies another way, as local dispatch does for Jira. With
 code-state inspection read-only, report what it would run, and create no
 gateway. Every run SHALL write a step summary listing each considered item,
 the reason it was skipped or the agents selected, the gateway created (if
-any), and each agent's outcome. Credentials SHALL never appear in logs,
-summaries, matrix data or job outputs.
+any), and each agent's outcome. For each item, the summary SHALL also show the
+kind of trigger that started the item's run (`event` for a native label event,
+`state` for a sweep, operator run or other issue event, including a human
+unblock event (SDLC-HOST-14), `refresh` for a CI
+completion or default-branch push), the item labels the run read when it
+selected agents, and each agent it chose or the reason it chose none.
+Credentials SHALL never appear in logs, summaries, matrix data or job outputs.
+
+When a `refresh` run that is not a dry run dispatches an agent because of a
+phase label that the run did not write itself, the workflow SHALL log `dispatched after superseded
+trigger` with that label and the time since the label was most recently
+applied, in the job log and the step summary.
 
 #### Scenario: SDLC-HOST-11.01 -- Dry run is side-effect free
 
 - GIVEN `FULLSEND_DRY_RUN=true` and an authorized item that selects `triage`
 - WHEN the workflow runs
 - THEN the summary SHALL state that `triage` would run
-- AND no gateway, label, comment or failure marker SHALL be created
+- AND no gateway, label, comment, failure marker or attempt claim SHALL be created
+
+#### Scenario: SDLC-HOST-11.02 -- Summary shows what the run read
+
+- GIVEN a `refresh` run for an item labeled `agent/review-code-approved` whose code state is current
+- WHEN the run completes
+- THEN the summary row for the item SHALL show `refresh`, the labels the run read, and the reason no agent was chosen
+
+#### Scenario: SDLC-HOST-11.03 -- Superseded trigger is visible
+
+- GIVEN `agent/code-conflicts` applied to an item 10 seconds before a `refresh` run for that item executes
+- AND the run did not write that label
+- WHEN the run starts `code-implementation`
+- THEN the job log and summary SHALL contain `dispatched after superseded trigger` with `agent/code-conflicts` and an age of about 10 seconds
 
 ### Requirement: SDLC-HOST-12 -- Operator guide lists every optional variable
 
@@ -550,3 +678,151 @@ of an optional variable, the same change SHALL update the guide's table.
 - GIVEN a change that sets the workflow fallback of `FULLSEND_OPENSHELL_VERSION` to a new release
 - WHEN the change is ready to merge
 - THEN the guide's row for `FULLSEND_OPENSHELL_VERSION` SHALL show the new release as its default
+
+### Requirement: SDLC-HOST-13 -- Idempotent agent start
+
+Because any run that executes for an item can start the agent that is due
+(SDLC-HOST-03), agent starts SHALL be idempotent across runs. Immediately
+before an agent starts, after the SDLC-HOST-02 re-check, the workflow SHALL look
+on the item for an attempt claim of the same agent. When a claim holds, the run
+SHALL skip that agent and report the claim's run URL as the reason. When no
+claim holds, the workflow SHALL record a new claim on the item and then start
+the agent.
+
+A claim is a machine-readable record on the item, written with the `DISPATCH`
+identity. It carries the agent name, the item's phase labels at launch, the run
+URL and the start time. Records by any other identity SHALL NOT count as
+claims. A claim holds while all of these are true:
+
+1. its phase labels equal the item's current phase labels;
+2. the run that wrote it has not recorded the attempt's outcome; and
+3. less time than the agent's harness timeout (`timeout_minutes` in the
+   harness) has passed since its start time.
+
+When an attempt ends, with any outcome, the workflow SHALL record the outcome
+against the attempt's claim. A failed attempt SHALL also record its failure
+marker (SDLC-HOST-06), and failure backoff then governs the retry. An attempt
+whose workflow step fails before the attempt's outcome is recorded counts as
+failed: the workflow SHALL record the outcome `interrupted` against its claim
+and a failure marker. An attempt in a cancelled run, including a run that
+reaches the job timeout, SHALL record the outcome `cancelled` and no failure
+marker; the harness timeout, which is shorter, already ends a hung agent as a
+failed attempt. A claim
+SHALL NOT count as a failure or as a review rejection. The per-item concurrency
+group (SDLC-HOST-05) SHALL remain: claims make starts idempotent across runs,
+and the group keeps two runs for one item from executing at once.
+
+#### Scenario: SDLC-HOST-13.01 -- In-flight attempt blocks a second start
+
+- GIVEN an item labeled `agent/code-conflicts`
+- AND a claim for `code-implementation` with the same phase labels, written 20 minutes ago by another run that recorded no outcome
+- WHEN a `refresh` run routes the item
+- THEN it SHALL NOT start `code-implementation`
+- AND the summary SHALL name the claim's run as the reason
+
+#### Scenario: SDLC-HOST-13.02 -- Expired claim does not hold
+
+- GIVEN a claim for `code-implementation` with the item's current phase labels and no recorded outcome
+- AND more time than the `code-implementation` harness timeout has passed since the claim's start time
+- WHEN a run routes the item and no failure backoff applies
+- THEN it SHALL start `code-implementation` and record a new claim
+
+#### Scenario: SDLC-HOST-13.03 -- Finished attempt releases its claim
+
+- GIVEN a `code-review` attempt whose run recorded its outcome against its claim
+- AND the item later carries the same phase labels again
+- WHEN a run routes the item
+- THEN the earlier claim SHALL NOT hold
+- AND `code-review` SHALL start
+
+#### Scenario: SDLC-HOST-13.04 -- A claim by another identity is ignored
+
+- GIVEN a comment in the claim format written by a human account
+- WHEN a run routes the item
+- THEN the comment SHALL NOT hold any agent
+
+#### Scenario: SDLC-HOST-13.05 -- Interrupted attempt counts as a failure
+
+- GIVEN a `code-implementation` attempt whose run step fails before the attempt's outcome is recorded
+- WHEN the job's always-run steps execute
+- THEN the attempt's claim SHALL record the outcome `interrupted`
+- AND a failure marker for `code-implementation` SHALL be recorded on the item
+
+### Requirement: SDLC-HOST-14 -- Human unblock starts a run
+
+A person unblocks a work item by removing a label: `agent/blocked` after a
+decision, or `agent/needs-input` after an answer. The workflow SHALL treat that
+removal as a trigger, so the phase that the item's labels now require starts
+without waiting for the sweep (SDLC-HOST-06).
+
+An `issues.unlabeled` event SHALL proceed to planning only when both of these
+are true:
+
+1. the removed label (`github.event.label.name`) is `agent/blocked` or
+   `agent/needs-input`; and
+2. the event's sender is a user account (`github.event.sender.type` is
+   `User`).
+
+The workflow SHALL evaluate both conditions in the `plan` job's `if:`, so any
+other `unlabeled` event ends with the job skipped, before a runner step runs,
+the `fullsend` environment is entered, or a credential is read. The `plan`
+command SHALL apply the same two conditions to the event it reads, and SHALL
+select no item for an `unlabeled` event that does not meet them.
+
+A removal by a GitHub App, including the role Apps (SDLC-HOST-07), SHALL start
+no run. The transition contract only adds `agent/blocked` and never removes it
+(SDLC-HOOK-12), and a transition that advances a phase adds a phase label,
+which starts a run through `issues.labeled` (SDLC-HOST-03). The next sweep
+routes any other App-made change.
+
+The removal SHALL NOT change authorization. The run SHALL apply SDLC-HOST-02
+unchanged, so the item must still carry `FULLSEND_SCOPE` and an `agent/allowed`
+grant by a human writer. The workflow SHALL NOT check the permission of the
+person who removed the label: removing a label already needs triage access to
+the repository, and the sweep would route the same live labels. The event only
+shortens the delay. The run SHALL route the item's live labels by state
+(SDLC-HOST-03), report the trigger kind `state` (SDLC-HOST-11), and execute in
+the item's serialized concurrency group (SDLC-HOST-05).
+
+#### Scenario: SDLC-HOST-14.01 -- Removing agent/blocked starts the next phase
+
+- GIVEN an authorized, scoped issue labeled `agent/workable` and `agent/blocked`
+- AND no failure backoff or attempt claim holds `spec-implementation`
+- WHEN a maintainer removes `agent/blocked`
+- THEN a workflow run SHALL plan the issue with the trigger kind `state`
+- AND it SHALL select and start `spec-implementation` without waiting for the sweep
+
+#### Scenario: SDLC-HOST-14.02 -- Removing agent/needs-input starts triage again
+
+- GIVEN an authorized, scoped issue whose only phase label is `agent/needs-input`
+- WHEN a person adds the requested information and removes `agent/needs-input`
+- THEN a workflow run SHALL select and start `triage` without waiting for the sweep
+
+#### Scenario: SDLC-HOST-14.03 -- Removing another label starts nothing
+
+- GIVEN an authorized, scoped issue
+- WHEN a person removes `bug`, or removes an `agent/*` label other than `agent/blocked` and `agent/needs-input`
+- THEN the `plan` job SHALL be skipped by its `if:`, with no step run and no credential read
+- AND the `plan` command, given the same event, SHALL select no item
+
+#### Scenario: SDLC-HOST-14.04 -- Removal by a GitHub App starts nothing
+
+- GIVEN an issue labeled `agent/blocked`
+- WHEN a GitHub App removes `agent/blocked`, so the event's sender type is `Bot`
+- THEN the `plan` job SHALL be skipped by its `if:`
+- AND the `plan` command, given the same event, SHALL select no item
+- AND the next sweep SHALL route the item's live labels
+
+#### Scenario: SDLC-HOST-14.05 -- Unauthorized item stays inert
+
+- GIVEN an issue labeled `agent/blocked` that lacks `agent/allowed` or the `FULLSEND_SCOPE` label
+- WHEN a person removes `agent/blocked`
+- THEN the run SHALL skip the item as SDLC-HOST-02 requires
+- AND no gateway SHALL be created
+
+#### Scenario: SDLC-HOST-14.06 -- Unblock while another run is pending
+
+- GIVEN an active run for an item and a pending sweep run for the same item
+- WHEN a person removes `agent/needs-input` from the item
+- THEN the unblock run SHALL replace the pending run, and the active run SHALL NOT be canceled
+- AND the run that executes SHALL route the item's live labels (SDLC-HOST-03, SDLC-HOST-05)

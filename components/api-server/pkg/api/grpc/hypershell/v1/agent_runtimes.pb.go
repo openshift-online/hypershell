@@ -70,8 +70,21 @@ type AgentRuntime struct {
 	WorkspaceMemberships []*WorkspaceMembership `protobuf:"bytes,19,rep,name=workspace_memberships,json=workspaceMemberships,proto3" json:"workspace_memberships,omitempty"`
 	// inference_route is the workspace's single InferenceRoute (0..1).
 	InferenceRoute *InferenceRoute `protobuf:"bytes,20,opt,name=inference_route,json=inferenceRoute,proto3,oneof" json:"inference_route,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,21,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	// source_path is the path, relative to the repository root, of the file that
+	// declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+	// "Source path"). Read-only: the API server sets it only from the source_path of
+	// an import create or update, never from a REST body. Empty for a resource
+	// created through the REST API and for an imported resource that no file of the
+	// repository declares (a remote base or a generator).
+	SourcePath    *string `protobuf:"bytes,22,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentRuntime) Reset() {
@@ -242,6 +255,20 @@ func (x *AgentRuntime) GetInferenceRoute() *InferenceRoute {
 		return x.InferenceRoute
 	}
 	return nil
+}
+
+func (x *AgentRuntime) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
+	}
+	return ""
+}
+
+func (x *AgentRuntime) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
 }
 
 type WatchAgentRuntimesRequest struct {
@@ -545,8 +572,12 @@ type CreateAgentRuntimeRequest struct {
 	ConcurrencyPolicy   *string                `protobuf:"bytes,9,opt,name=concurrency_policy,json=concurrencyPolicy,proto3,oneof" json:"concurrency_policy,omitempty"`
 	LoginRefreshSeconds *int32                 `protobuf:"varint,10,opt,name=login_refresh_seconds,json=loginRefreshSeconds,proto3,oneof" json:"login_refresh_seconds,omitempty"`
 	Parameters          *string                `protobuf:"bytes,11,opt,name=parameters,proto3,oneof" json:"parameters,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,12,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateAgentRuntimeRequest) Reset() {
@@ -656,6 +687,13 @@ func (x *CreateAgentRuntimeRequest) GetParameters() string {
 	return ""
 }
 
+func (x *CreateAgentRuntimeRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
+}
+
 type CreateAgentRuntimeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AgentRuntime  *AgentRuntime          `protobuf:"bytes,1,opt,name=agent_runtime,json=agentRuntime,proto3" json:"agent_runtime,omitempty"`
@@ -719,8 +757,12 @@ type UpdateAgentRuntimeRequest struct {
 	ConcurrencyPolicy   *string                `protobuf:"bytes,10,opt,name=concurrency_policy,json=concurrencyPolicy,proto3,oneof" json:"concurrency_policy,omitempty"`
 	LoginRefreshSeconds *int32                 `protobuf:"varint,11,opt,name=login_refresh_seconds,json=loginRefreshSeconds,proto3,oneof" json:"login_refresh_seconds,omitempty"`
 	Parameters          *string                `protobuf:"bytes,12,opt,name=parameters,proto3,oneof" json:"parameters,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,13,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateAgentRuntimeRequest) Reset() {
@@ -833,6 +875,13 @@ func (x *UpdateAgentRuntimeRequest) GetLoginRefreshSeconds() int32 {
 func (x *UpdateAgentRuntimeRequest) GetParameters() string {
 	if x != nil && x.Parameters != nil {
 		return *x.Parameters
+	}
+	return ""
+}
+
+func (x *UpdateAgentRuntimeRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -965,7 +1014,8 @@ var File_hypershell_v1_agent_runtimes_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\n" +
-	"\"hypershell/v1/agent_runtimes.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\x1a\"hypershell/v1/secret_sources.proto\x1a%hypershell/v1/provider_bindings.proto\x1a$hypershell/v1/inference_routes.proto\x1a)hypershell/v1/workspace_memberships.proto\"\x88\t\n" +
+	"\"hypershell/v1/agent_runtimes.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\x1a\"hypershell/v1/secret_sources.proto\x1a%hypershell/v1/provider_bindings.proto\x1a$hypershell/v1/inference_routes.proto\x1a)hypershell/v1/workspace_memberships.proto\"\x85\n" +
+	"\n" +
 	"\fAgentRuntime\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -992,7 +1042,10 @@ const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\x11provider_bindings\x18\x12 \x03(\v2\x1e.hypershell.v1.ProviderBindingR\x10providerBindings\x12W\n" +
 	"\x15workspace_memberships\x18\x13 \x03(\v2\".hypershell.v1.WorkspaceMembershipR\x14workspaceMemberships\x12K\n" +
 	"\x0finference_route\x18\x14 \x01(\v2\x1d.hypershell.v1.InferenceRouteH\n" +
-	"R\x0einferenceRoute\x88\x01\x01B\x10\n" +
+	"R\x0einferenceRoute\x88\x01\x01\x12/\n" +
+	"\x11source_commit_sha\x18\x15 \x01(\tH\vR\x0fsourceCommitSha\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\x16 \x01(\tH\fR\n" +
+	"sourcePath\x88\x01\x01B\x10\n" +
 	"\x0e_repository_idB\x0e\n" +
 	"\f_descriptionB\a\n" +
 	"\x05_cronB\x14\n" +
@@ -1003,7 +1056,9 @@ const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\a_statusB\x11\n" +
 	"\x0f_status_messageB\x11\n" +
 	"\x0f_workspace_nameB\x12\n" +
-	"\x10_inference_route\"N\n" +
+	"\x10_inference_routeB\x14\n" +
+	"\x12_source_commit_shaB\x0e\n" +
+	"\f_source_path\"N\n" +
 	"\x19WatchAgentRuntimesRequest\x12\"\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tH\x00R\tclusterId\x88\x01\x01B\r\n" +
@@ -1025,7 +1080,7 @@ const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12*\n" +
 	"\x0estatus_message\x18\x03 \x01(\tH\x00R\rstatusMessage\x88\x01\x01B\x11\n" +
-	"\x0f_status_message\"\xc0\x04\n" +
+	"\x0f_status_message\"\xf6\x04\n" +
 	"\x19CreateAgentRuntimeRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -1042,16 +1097,19 @@ const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	" \x01(\x05H\x05R\x13loginRefreshSeconds\x88\x01\x01\x12#\n" +
 	"\n" +
 	"parameters\x18\v \x01(\tH\x06R\n" +
-	"parameters\x88\x01\x01B\r\n" +
+	"parameters\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\f \x01(\tH\aR\n" +
+	"sourcePath\x88\x01\x01B\r\n" +
 	"\v_cluster_idB\x0e\n" +
 	"\f_descriptionB\a\n" +
 	"\x05_cronB\x14\n" +
 	"\x12_coordinator_imageB\x15\n" +
 	"\x13_concurrency_policyB\x18\n" +
 	"\x16_login_refresh_secondsB\r\n" +
-	"\v_parameters\"^\n" +
+	"\v_parametersB\x0e\n" +
+	"\f_source_path\"^\n" +
 	"\x1aCreateAgentRuntimeResponse\x12@\n" +
-	"\ragent_runtime\x18\x01 \x01(\v2\x1b.hypershell.v1.AgentRuntimeR\fagentRuntime\"\x8f\x05\n" +
+	"\ragent_runtime\x18\x01 \x01(\v2\x1b.hypershell.v1.AgentRuntimeR\fagentRuntime\"\xc5\x05\n" +
 	"\x19UpdateAgentRuntimeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\"\n" +
@@ -1069,7 +1127,10 @@ const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\x15login_refresh_seconds\x18\v \x01(\x05H\bR\x13loginRefreshSeconds\x88\x01\x01\x12#\n" +
 	"\n" +
 	"parameters\x18\f \x01(\tH\tR\n" +
-	"parameters\x88\x01\x01B\a\n" +
+	"parameters\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\r \x01(\tH\n" +
+	"R\n" +
+	"sourcePath\x88\x01\x01B\a\n" +
 	"\x05_nameB\r\n" +
 	"\v_gateway_idB\x16\n" +
 	"\x14_sandbox_template_idB\r\n" +
@@ -1079,7 +1140,8 @@ const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\x12_coordinator_imageB\x15\n" +
 	"\x13_concurrency_policyB\x18\n" +
 	"\x16_login_refresh_secondsB\r\n" +
-	"\v_parameters\"^\n" +
+	"\v_parametersB\x0e\n" +
+	"\f_source_path\"^\n" +
 	"\x1aUpdateAgentRuntimeResponse\x12@\n" +
 	"\ragent_runtime\x18\x01 \x01(\v2\x1b.hypershell.v1.AgentRuntimeR\fagentRuntime\"+\n" +
 	"\x19DeleteAgentRuntimeRequest\x12\x0e\n" +

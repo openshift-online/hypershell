@@ -16,7 +16,7 @@
 {{- fail "supervisor.autoscaling.enabled must be a boolean" -}}
 {{- end -}}
 {{- if eq (include "openshell.supervisorAutoscalingEnabled" .) "true" -}}
-{{- if not (include "openshell.supervisorEnabled" .) -}}
+{{- if or (not (include "openshell.supervisorEnabled" .)) (include "openshell.supervisorNodeTopology" .) -}}
 {{- fail "supervisor.autoscaling.enabled requires supervisor_topology = gateway" -}}
 {{- end -}}
 {{- $min := include "openshell.wholeNumber" (get $a "minReplicas") -}}

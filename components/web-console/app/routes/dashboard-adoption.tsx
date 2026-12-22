@@ -10,7 +10,7 @@ export const meta = createPageMeta(
 
 export default function DashboardAdoptionRoute() {
   return (
-    <RequireDashboardAdmin>
+    <RequireDashboardAdmin dashboard="adoption">
       <AdoptionDashboardPage />
     </RequireDashboardAdmin>
   );

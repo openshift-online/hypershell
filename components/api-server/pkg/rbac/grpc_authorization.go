@@ -67,6 +67,17 @@ func isReadMethodName(method string) bool {
 	return strings.HasPrefix(method, "Get") || strings.HasPrefix(method, "List") || strings.HasPrefix(method, "Watch")
 }
 
+// isGatewayImportWriteMethod reports the GatewayService methods the declarative
+// import reconciler calls. Every other GatewayService write is a control-plane
+// report held to the caller's own cluster.
+func isGatewayImportWriteMethod(method string) bool {
+	switch method {
+	case "CreateGateway", "UpdateGateway", "DeleteGateway":
+		return true
+	}
+	return false
+}
+
 func denied() error { return status.Error(codes.PermissionDenied, "forbidden") }
 
 // notFound hides whether a resource the caller may not read exists, like the
@@ -104,13 +115,16 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		// the bootstrap-allowlist guard in the interceptor does not cover them; this
 		// registered-identity path is where their import writes are authorized.
 		//
-		// FinalizeGatewayDeletion is never a declarative-import write: it is the
-		// finalization-completion signal (GTW-DEL-10), authorized ONLY for an
-		// own-cluster tombstone. Excluding it keeps an import-marked context from
-		// routing it to the import-write path, which does not apply the tombstone or
-		// own-cluster check, so its authority cannot be widened beyond the spec.
-		if method != "FinalizeGatewayDeletion" && !isReadMethodName(method) && ImportRepositoryIDFromContext(ctx) != "" {
-			return authorizeImportWrite(ctx, imports)
+		// Only CreateGateway, UpdateGateway, and DeleteGateway are declarative-import
+		// writes. The control plane's controller reports (FinalizeGatewayDeletion,
+		// SetGatewayVersion, the sandbox counts and events, SyncServices, and
+		// ReportServiceRouting) are never import writes: each is authorized ONLY for
+		// a gateway on the caller's own cluster (GTW-DEL-10, OSG-SVXT-01,
+		// SEC-RBAC-09). Keeping them off the import-write path, which does not apply
+		// the own-cluster or tombstone check, means an import-marked context cannot
+		// widen their authority to a foreign cluster's gateway.
+		if isGatewayImportWriteMethod(method) && ImportRepositoryIDFromContext(ctx) != "" {
+			return authorizeImportSpecWrite(ctx, imports, method)
 		}
 		switch method {
 		case "ListGateways", "WatchGateways":
@@ -165,6 +179,27 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 				return unexpectedRequest()
 			}
 			return requireNamespaceOnCluster(ctx, gateways, r.GetNamespace(), clusterID)
+		case "SyncServiceLeases":
+			r, ok := req.(*pb.SyncServiceLeasesRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			if r.GetClusterId() != clusterID {
+				return denied()
+			}
+			return nil
+		case "SyncServices":
+			r, ok := req.(*pb.SyncServicesRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			return requireNamespaceOnCluster(ctx, gateways, r.GetNamespace(), clusterID)
+		case "ReportServiceRouting":
+			r, ok := req.(*pb.ReportServiceRoutingRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			return requireNamespaceOnCluster(ctx, gateways, r.GetNamespace(), clusterID)
 		case "ReportSandboxEvents":
 			r, ok := req.(*pb.ReportSandboxEventsRequest)
 			if !ok {
@@ -198,7 +233,7 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		// Repository id is authorized as an import write; the handler sets and enforces
 		// repository_id ownership server-side (see the GatewayService note above).
 		if !isReadMethodName(method) && ImportRepositoryIDFromContext(ctx) != "" {
-			return authorizeImportWrite(ctx, imports)
+			return authorizeImportSpecWrite(ctx, imports, method)
 		}
 		if method == "ListAgentRuntimes" || method == "WatchAgentRuntimes" {
 			// Scoped to the caller's cluster by the caller binding, which resolves
@@ -225,21 +260,67 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		if isReadMethodName(method) {
 			return nil
 		}
-		return authorizeImportWrite(ctx, imports)
+		return authorizeImportSpecWrite(ctx, imports, method)
 	case "PlatformServiceAccountService":
 		// Every method, reads included, is the import write path of imported
 		// platform service accounts (PLAT-PSA-28, SEC-RBAC-38): it requires the
 		// reconciled-Repository metadata, and that Repository must exist. A failed
 		// Repository lookup is Unavailable. The handler scopes every read and write
-		// to that Repository.
-		return authorizeImportWrite(ctx, imports)
+		// to that Repository. Its import_allowed gate runs in the handler
+		// (PLAT-PSA-28, step 3); a create or update is also held to the commit
+		// gate here (SEC-RBAC-09.12). Delete and Disable, the prune path, are
+		// not gated by it. A read checks the binding without the import lock,
+		// so a delete in progress does not refuse it (PLAT-DATA-46, "Import
+		// writes").
+		if isReadMethodName(method) {
+			return authorizeImportBinding(ctx, imports)
+		}
+		if err := authorizeImportWrite(ctx, imports); err != nil {
+			return err
+		}
+		if method == "CreatePlatformServiceAccount" || method == "UpdatePlatformServiceAccount" {
+			return authorizeImportCommit(ctx, imports)
+		}
+		return nil
+	case "PlatformServiceAccountIdentityService":
+		// The identity reconciler of imported platform service accounts lists,
+		// watches, and reports their Keycloak identity (PLAT-PSA-29, SEC-RBAC-09).
+		// It carries no Repository metadata: the handler reads only imported
+		// accounts and writes only conditions, keycloak_client_uuid, and subject.
+		switch method {
+		case "ListImportedPlatformServiceAccounts", "WatchImportedPlatformServiceAccounts", "ReportPlatformServiceAccountIdentity":
+			return nil
+		}
+		return denied()
 	case "RepositoryService":
 		// A Repository is the owner (no ownership mark) and is registered and managed
 		// by an admin over HTTP, not created, updated, or pruned by the import
-		// reconciler. The control plane may READ repositories to drive the import;
-		// Repository writes over gRPC stay denied.
+		// reconciler. The control plane may READ repositories to drive the import.
+		// Its only Repository write is the status-only UpdateRepository of the
+		// Repository it reconciles (SEC-RBAC-38, "Repository status write"); every
+		// other Repository write over gRPC stays denied.
 		if isReadMethodName(method) {
 			return nil
+		}
+		if method == "UpdateRepository" {
+			r, ok := req.(*pb.UpdateRepositoryRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			return authorizeRepositoryStatusWrite(ctx, r, imports)
+		}
+		if method == "ReportRepositoryObservation" {
+			// The observation report of PLAT-DATA-40 is bounded like the
+			// status write: the import metadata names the request's Repository.
+			r, ok := req.(*pb.ReportRepositoryObservationRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			repositoryID := ImportRepositoryIDFromContext(ctx)
+			if repositoryID == "" || r.GetId() != repositoryID {
+				return denied()
+			}
+			return authorizeImportWrite(ctx, imports)
 		}
 		return denied()
 	case "AgentWorkspaceService", "WorkspaceMembershipService":
@@ -265,7 +346,7 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		}
 		// A declarative-import spec write carries the reconciled Repository id.
 		if ImportRepositoryIDFromContext(ctx) != "" {
-			return authorizeImportWrite(ctx, imports)
+			return authorizeImportSpecWrite(ctx, imports, method)
 		}
 		// Separately from the import path, a status-only reconcile write-back is
 		// authorized for the control-plane identity (SEC-RBAC-27), scoped to a CITrust
@@ -360,6 +441,34 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		return denied()
 	}
 	return denied()
+}
+
+// authorizeRepositoryStatusWrite authorizes the import reconciler's status-only
+// UpdateRepository (SEC-RBAC-38, "Repository status write"). The request SHALL set
+// status and no other field, carry the import metadata, and name the same
+// Repository as that metadata; the Repository must exist (a failed lookup is
+// Unavailable, never a grant). Anything else is PermissionDenied.
+func authorizeRepositoryStatusWrite(ctx context.Context, r *pb.UpdateRepositoryRequest, imports ImportRepositoryResolver) error {
+	if !IsRepositoryStatusOnlyUpdate(r) {
+		return denied()
+	}
+	repositoryID := ImportRepositoryIDFromContext(ctx)
+	if repositoryID == "" || r.GetId() != repositoryID {
+		return denied()
+	}
+	return authorizeImportWrite(ctx, imports)
+}
+
+// IsRepositoryStatusOnlyUpdate reports whether an UpdateRepository request sets
+// status and no registrant field (secret_source_id, default_branch, import_path).
+// The repositories handler uses it to route the write to the status-only update,
+// which changes no other column (SEC-RBAC-38).
+func IsRepositoryStatusOnlyUpdate(r *pb.UpdateRepositoryRequest) bool {
+	return r != nil &&
+		r.Status != nil &&
+		r.SecretSourceId == nil &&
+		r.DefaultBranch == nil &&
+		r.ImportPath == nil
 }
 
 // ciTrustUpdateChangesSpec reports whether an UpdateCITrust request changes any
@@ -548,6 +657,11 @@ func authorizeUserGRPC(fullMethod string, req interface{}, bindings []BindingSum
 		// The import write path of imported platform service accounts is
 		// control-plane only (PLAT-PSA-28, SEC-RBAC-38): every method is denied to
 		// every user caller, a platform:admin included.
+		return denied()
+	case "PlatformServiceAccountIdentityService":
+		// The identity reconciler service is control-plane only (PLAT-PSA-29,
+		// SEC-RBAC-09): every method is denied to every user caller, a
+		// platform:admin included.
 		return denied()
 	}
 	return denied()

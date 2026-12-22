@@ -25,6 +25,18 @@ type AgentRuntime struct {
 	// is control-plane-owned, written only through the UpdateAgentRuntimeStatus
 	// gRPC path (data-model.spec.md "AgentRuntime Status Lifecycle").
 	StatusMessage *string `json:"status_message"`
+	// SourceCommitSha is the 40-hex commit from which the declarative .hypershell
+	// import last created or changed this resource (PLAT-DATA-11, "Source commit").
+	// It is read-only: set server-side only from the import metadata
+	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourceCommitSha *string `json:"source_commit_sha"`
+	// SourcePath is the repository-relative path of the file that declared this
+	// resource at SourceCommitSha (PLAT-DATA-11, "Source path"). It is read-only:
+	// set server-side only from the source_path of an import write, never from a
+	// client body; empty when no file of the repository declared it, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourcePath *string `json:"source_path"`
 }
 
 type AgentRuntimeList []*AgentRuntime

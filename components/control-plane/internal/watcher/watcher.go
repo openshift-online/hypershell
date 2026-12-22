@@ -13,6 +13,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/watchframe"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -53,23 +54,39 @@ type Handler[T any] interface {
 	Handle(ctx context.Context, event Event[T]) error
 }
 
-func toEventType(t pb.EventType) EventType {
+// toEventType maps a resource event type to its EventType. ok is false for any
+// other type: a heartbeat or an unknown value is never mapped to a create
+// (CTRL-WHB-08).
+func toEventType(t pb.EventType) (eventType EventType, ok bool) {
 	switch t {
 	case pb.EventType_EVENT_TYPE_CREATED:
-		return EventCreated
+		return EventCreated, true
 	case pb.EventType_EVENT_TYPE_UPDATED:
-		return EventUpdated
+		return EventUpdated, true
 	case pb.EventType_EVENT_TYPE_DELETED:
-		return EventDeleted
+		return EventDeleted, true
 	default:
-		return EventCreated
+		return 0, false
 	}
+}
+
+// resourceEventType classifies a received frame. The caller has already reset
+// the idle watchdog, because every frame shows the stream is alive (CTRL-CORE-07).
+// It returns the frame's EventType and true for a resource event to dispatch. A
+// heartbeat returns false and is logged at DEBUG (CTRL-WHB-07); an unknown type
+// returns false and is logged at WARN (CTRL-WHB-08). The caller skips a frame
+// that returns false: no handler, queue, cache, or metric sees it.
+func resourceEventType(ctx context.Context, kind string, t pb.EventType, resourceID string) (EventType, bool) {
+	if !watchframe.Admit(ctx, slog.Default(), kind, t, resourceID) {
+		return 0, false
+	}
+	return toEventType(t)
 }
 
 func WatchManagedClusters(ctx context.Context, conn *grpc.ClientConn, handler Handler[*pb.ManagedCluster], idleTimeout time.Duration) error {
 	client := pb.NewManagedClusterServiceClient(conn)
 	return watchLoop(ctx, "ManagedCluster", idleTimeout, func(ctx context.Context, heartbeat func()) error {
-		stream, err := client.WatchManagedClusters(ctx, &pb.WatchManagedClustersRequest{})
+		stream, err := client.WatchManagedClusters(watchframe.OptIn(ctx), &pb.WatchManagedClustersRequest{})
 		if err != nil {
 			return fmt.Errorf("starting managed cluster watch: %w", err)
 		}
@@ -82,8 +99,12 @@ func WatchManagedClusters(ctx context.Context, conn *grpc.ClientConn, handler Ha
 				return fmt.Errorf("receiving managed cluster event: %w", err)
 			}
 			heartbeat()
+			eventType, ok := resourceEventType(ctx, "ManagedCluster", event.Type, event.ResourceId)
+			if !ok {
+				continue
+			}
 			if err := handler.Handle(ctx, Event[*pb.ManagedCluster]{
-				Type:       toEventType(event.Type),
+				Type:       eventType,
 				ResourceID: event.ResourceId,
 				Resource:   event.ManagedCluster,
 			}); err != nil {
@@ -105,7 +126,7 @@ func WatchManagedClusters(ctx context.Context, conn *grpc.ClientConn, handler Ha
 func WatchRepositories(ctx context.Context, conn *grpc.ClientConn, handler Handler[*pb.Repository], idleTimeout time.Duration) error {
 	client := pb.NewRepositoryServiceClient(conn)
 	return watchLoop(ctx, "Repository", idleTimeout, func(ctx context.Context, heartbeat func()) error {
-		stream, err := client.WatchRepositories(ctx, &pb.WatchRepositoriesRequest{})
+		stream, err := client.WatchRepositories(watchframe.OptIn(ctx), &pb.WatchRepositoriesRequest{})
 		if err != nil {
 			return fmt.Errorf("starting repository watch: %w", err)
 		}
@@ -118,8 +139,12 @@ func WatchRepositories(ctx context.Context, conn *grpc.ClientConn, handler Handl
 				return fmt.Errorf("receiving repository event: %w", err)
 			}
 			heartbeat()
+			eventType, ok := resourceEventType(ctx, "Repository", event.Type, event.ResourceId)
+			if !ok {
+				continue
+			}
 			if err := handler.Handle(ctx, Event[*pb.Repository]{
-				Type:       toEventType(event.Type),
+				Type:       eventType,
 				ResourceID: event.ResourceId,
 				Resource:   event.Repository,
 			}); err != nil {
@@ -233,7 +258,7 @@ func WatchGateways(ctx context.Context, conn *grpc.ClientConn, queue *GatewayRec
 		runCtx, runCancel := context.WithCancel(ctx)
 		defer runCancel()
 
-		stream, err := client.WatchGateways(runCtx, &pb.WatchGatewaysRequest{ClusterId: clusterFilter})
+		stream, err := client.WatchGateways(watchframe.OptIn(runCtx), &pb.WatchGatewaysRequest{ClusterId: clusterFilter})
 		if err != nil {
 			return fmt.Errorf("starting gateway watch: %w", err)
 		}
@@ -292,13 +317,17 @@ func WatchGateways(ctx context.Context, conn *grpc.ClientConn, queue *GatewayRec
 					return
 				}
 				heartbeat()
+				eventType, ok := resourceEventType(ctx, "Gateway", event.Type, event.ResourceId)
+				if !ok {
+					continue
+				}
 				cpotel.UpdateGatewayPopulation(ctx, clusterID, cpotel.GatewayPopulationState{
 					ResourceID:         event.ResourceId,
 					Generation:         event.Gateway.GetGeneration(),
 					ObservedGeneration: event.Gateway.ObservedGeneration,
-				}, toEventType(event.Type) == EventDeleted)
+				}, eventType == EventDeleted)
 				rq.enqueue(Event[*pb.Gateway]{
-					Type:       toEventType(event.Type),
+					Type:       eventType,
 					ResourceID: event.ResourceId,
 					Resource:   event.Gateway,
 				})
@@ -332,7 +361,7 @@ func WatchGateways(ctx context.Context, conn *grpc.ClientConn, queue *GatewayRec
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -663,7 +692,7 @@ func WatchRoleBindings(ctx context.Context, conn *grpc.ClientConn, handler Handl
 		runCtx, runCancel := context.WithCancel(ctx)
 		defer runCancel()
 
-		stream, err := client.WatchRoleBindings(runCtx, &pb.WatchRoleBindingsRequest{ClusterId: clusterFilter})
+		stream, err := client.WatchRoleBindings(watchframe.OptIn(runCtx), &pb.WatchRoleBindingsRequest{ClusterId: clusterFilter})
 		if err != nil {
 			return fmt.Errorf("starting role binding watch: %w", err)
 		}
@@ -695,8 +724,12 @@ func WatchRoleBindings(ctx context.Context, conn *grpc.ClientConn, handler Handl
 					return
 				}
 				heartbeat()
+				eventType, ok := resourceEventType(ctx, "RoleBinding", event.Type, event.ResourceId)
+				if !ok {
+					continue
+				}
 				rq.enqueue(Event[*pb.RoleBinding]{
-					Type:       toEventType(event.Type),
+					Type:       eventType,
 					ResourceID: event.ResourceId,
 					Resource:   event.RoleBinding,
 				})
@@ -720,7 +753,7 @@ func WatchRoleBindings(ctx context.Context, conn *grpc.ClientConn, handler Handl
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -830,7 +863,7 @@ func WatchAgentRuntimes(ctx context.Context, conn *grpc.ClientConn, handler Hand
 		runCtx, runCancel := context.WithCancel(ctx)
 		defer runCancel()
 
-		stream, err := client.WatchAgentRuntimes(runCtx, &pb.WatchAgentRuntimesRequest{ClusterId: clusterFilter})
+		stream, err := client.WatchAgentRuntimes(watchframe.OptIn(runCtx), &pb.WatchAgentRuntimesRequest{ClusterId: clusterFilter})
 		if err != nil {
 			return fmt.Errorf("starting agent runtime watch: %w", err)
 		}
@@ -862,8 +895,12 @@ func WatchAgentRuntimes(ctx context.Context, conn *grpc.ClientConn, handler Hand
 					return
 				}
 				heartbeat()
+				eventType, ok := resourceEventType(ctx, "AgentRuntime", event.Type, event.ResourceId)
+				if !ok {
+					continue
+				}
 				rq.enqueue(Event[*pb.AgentRuntime]{
-					Type:       toEventType(event.Type),
+					Type:       eventType,
 					ResourceID: event.ResourceId,
 					Resource:   event.AgentRuntime,
 				})
@@ -885,7 +922,7 @@ func WatchAgentRuntimes(ctx context.Context, conn *grpc.ClientConn, handler Hand
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -1006,6 +1043,10 @@ const ciProviderSeedPageSize = 500
 // WatchManagedClusters and WatchRepositories).
 func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handler[*pb.CIProvider], idleTimeout, resyncInterval time.Duration) error {
 	client := pb.NewCIProviderServiceClient(conn)
+	// A handler that keeps per-provider state outside the queue (the
+	// broker-only exchange gauge, PLAT-CITR-21) can prune it after each
+	// complete seed.
+	pruner, _ := handler.(CIProviderPruner)
 	rq := newReconcileQueue(ctx, "CIProvider", handler)
 	defer rq.stop()
 	return watchLoop(ctx, "CIProvider", idleTimeout, func(ctx context.Context, heartbeat func()) error {
@@ -1015,7 +1056,7 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 		runCtx, runCancel := context.WithCancel(ctx)
 		defer runCancel()
 
-		stream, err := client.WatchCIProviders(runCtx, &pb.WatchCIProvidersRequest{})
+		stream, err := client.WatchCIProviders(watchframe.OptIn(runCtx), &pb.WatchCIProvidersRequest{})
 		if err != nil {
 			return fmt.Errorf("starting CI provider watch: %w", err)
 		}
@@ -1047,8 +1088,12 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 					return
 				}
 				heartbeat()
+				eventType, ok := resourceEventType(ctx, "CIProvider", event.Type, event.ResourceId)
+				if !ok {
+					continue
+				}
 				rq.enqueue(Event[*pb.CIProvider]{
-					Type:       toEventType(event.Type),
+					Type:       eventType,
 					ResourceID: event.ResourceId,
 					Resource:   event.CiProvider,
 				})
@@ -1059,7 +1104,7 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 		// only future events and never replays existing providers, so without this LIST
 		// a CIProvider whose create event was missed (or that predates the reconciler)
 		// never has its Keycloak IdP adopted or its status.idp_alias written back.
-		if err := seedCIProviders(runCtx, client, rq); err != nil {
+		if err := seedAndPruneCIProviders(runCtx, client, rq, pruner); err != nil {
 			// Distinguish a receiver-caused cancellation from a genuine seed failure
 			// (same reasoning as WatchCITrusts) so neither masks the other.
 			if runCtx.Err() != nil {
@@ -1070,7 +1115,7 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -1091,7 +1136,7 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 				case <-runCtx.Done():
 					return
 				case <-ticker.C:
-					if err := seedCIProviders(runCtx, client, rq); err != nil && runCtx.Err() == nil {
+					if err := seedAndPruneCIProviders(runCtx, client, rq, pruner); err != nil && runCtx.Err() == nil {
 						slog.WarnContext(runCtx, "CI provider resync failed, retrying next interval", "error", err)
 					}
 				}
@@ -1103,6 +1148,40 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 		<-resyncDone
 		return recvErr
 	})
+}
+
+// CIProviderPruner is implemented by a CIProvider handler that keeps state for
+// each provider outside the reconcile queue. After a complete seed LIST it is
+// given the IDs the LIST returned. The seed itself still does not prune the
+// queue: absence from a LIST is not proof of deletion, so the pruner must
+// confirm each absence (for example with a point read) before it drops state.
+type CIProviderPruner interface {
+	PruneCIProviders(ctx context.Context, present map[string]struct{})
+}
+
+// ciProviderIDSink records the IDs a seed enqueues and forwards each event.
+type ciProviderIDSink struct {
+	inner ciProviderSeedSink
+	ids   map[string]struct{}
+}
+
+func (s *ciProviderIDSink) enqueue(ev Event[*pb.CIProvider]) {
+	s.ids[ev.ResourceID] = struct{}{}
+	s.inner.enqueue(ev)
+}
+
+// seedAndPruneCIProviders runs seedCIProviders and, only when the LIST
+// completed without an error, gives the listed IDs to the pruner.
+func seedAndPruneCIProviders(ctx context.Context, client pb.CIProviderServiceClient, sink ciProviderSeedSink, pruner CIProviderPruner) error {
+	if pruner == nil {
+		return seedCIProviders(ctx, client, sink)
+	}
+	rec := &ciProviderIDSink{inner: sink, ids: map[string]struct{}{}}
+	if err := seedCIProviders(ctx, client, rec); err != nil {
+		return err
+	}
+	pruner.PruneCIProviders(ctx, rec.ids)
+	return nil
 }
 
 // ciProviderSeedSink is the subset of the reconcile queue that seedCIProviders
@@ -1187,7 +1266,7 @@ func WatchCITrusts(ctx context.Context, conn *grpc.ClientConn, handler Handler[*
 		runCtx, runCancel := context.WithCancel(ctx)
 		defer runCancel()
 
-		stream, err := client.WatchCITrusts(runCtx, &pb.WatchCITrustsRequest{})
+		stream, err := client.WatchCITrusts(watchframe.OptIn(runCtx), &pb.WatchCITrustsRequest{})
 		if err != nil {
 			return fmt.Errorf("starting CI trust watch: %w", err)
 		}
@@ -1219,8 +1298,12 @@ func WatchCITrusts(ctx context.Context, conn *grpc.ClientConn, handler Handler[*
 					return
 				}
 				heartbeat()
+				eventType, ok := resourceEventType(ctx, "CITrust", event.Type, event.ResourceId)
+				if !ok {
+					continue
+				}
 				rq.enqueue(Event[*pb.CITrust]{
-					Type:       toEventType(event.Type),
+					Type:       eventType,
 					ResourceID: event.ResourceId,
 					Resource:   event.CiTrust,
 				})
@@ -1242,7 +1325,7 @@ func WatchCITrusts(ctx context.Context, conn *grpc.ClientConn, handler Handler[*
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -1430,7 +1513,7 @@ func startIdleWatchdog(ctx context.Context, kind string, idleTimeout time.Durati
 				}
 				timer.Reset(idleTimeout)
 			case <-timer.C:
-				slog.WarnContext(ctx, "Watch stream idle with no events or error, cancelling the attempt to reconnect and reseed", "kind", kind, "idle_timeout", idleTimeout)
+				slog.WarnContext(ctx, "Watch stream idle with no events, heartbeats, or error, cancelling the attempt to reconnect and reseed", "kind", kind, "idle_timeout", idleTimeout)
 				cancel()
 				return
 			}

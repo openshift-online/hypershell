@@ -8,8 +8,8 @@ version: 1
 # entirely by provider profiles via provider-backed policy
 # composition (ADR 0065).
 #
-# curl is deliberately excluded from all profile binary allowlists
-# to prevent raw HTTP access with the injected GH_TOKEN.
+# General-purpose HTTP access is restricted. The Quay tags profile permits
+# curl only for explicitly allowed public tag lookup endpoints.
 
 filesystem_policy:
   include_workdir: true

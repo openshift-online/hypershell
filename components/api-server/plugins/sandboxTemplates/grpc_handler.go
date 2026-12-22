@@ -10,6 +10,7 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	pkgrbac "github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/watchheartbeat"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
@@ -45,12 +46,20 @@ func (h *sandboxTemplateGRPCHandler) CreateSandboxTemplate(ctx context.Context, 
 	if err := grpcutil.ValidateStringField("image", req.Image, true); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	item := &SandboxTemplate{
-		Name:         req.Name,
-		Image:        req.Image,
-		NamePrefix:   req.NamePrefix,
-		Policy:       req.Policy,
-		RepositoryId: pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		Name:            req.Name,
+		Image:           req.Image,
+		NamePrefix:      req.NamePrefix,
+		Policy:          req.Policy,
+		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
+		SourcePath:      sourcePath,
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {
@@ -70,6 +79,16 @@ func (h *sandboxTemplateGRPCHandler) UpdateSandboxTemplate(ctx context.Context, 
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
+	// PLAT-DATA-11 source path: an import write stores the request's path (validated
+	// before any write); a non-import write ignores it and keeps the stored value.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, found.SourcePath)
+	if pathErr != nil {
+		return nil, pathErr
+	}
+	found.SourcePath = sourcePath
 	if req.Name != nil {
 		found.Name = *req.Name
 	}
@@ -136,6 +155,14 @@ func (h *sandboxTemplateGRPCHandler) WatchSandboxTemplates(_ *pb.WatchSandboxTem
 	}
 
 	ctx := stream.Context()
+	// Send heartbeats on an opted-in stream (CTRL-WHB-02, CTRL-WHB-03). Every
+	// frame sent on stream restarts the heartbeat timer.
+	hb := watchheartbeat.Wrap(stream, func() *pb.WatchSandboxTemplatesResponse {
+		return &pb.WatchSandboxTemplatesResponse{Type: pb.EventType_EVENT_TYPE_HEARTBEAT}
+	})
+	defer hb.Stop()
+	stream = hb
+
 	sub, err := broker.Subscribe(ctx)
 	if err != nil {
 		return status.Errorf(codes.Unavailable, "failed to subscribe: %v", err)
@@ -150,6 +177,12 @@ func (h *sandboxTemplateGRPCHandler) WatchSandboxTemplates(_ *pb.WatchSandboxTem
 
 	for {
 		select {
+		case <-hb.C():
+			// A heartbeat does no database, broker, or scope work (CTRL-WHB-04).
+			if err := hb.SendHeartbeat(); err != nil {
+				slog.DebugContext(ctx, "WatchSandboxTemplates heartbeat send failed", "subscriber_id", sub.ID, "error", err)
+				return err
+			}
 		case <-ctx.Done():
 			slog.DebugContext(ctx, "WatchSandboxTemplates subscriber disconnected", "subscriber_id", sub.ID)
 			return nil

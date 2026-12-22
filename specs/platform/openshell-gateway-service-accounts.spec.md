@@ -204,6 +204,8 @@ The list operation SHALL accept `page` and `size` query parameters. The default 
 
 Each list item SHALL include a gateway-scoped `workspaces` array. For an `openshell-user` item, the array SHALL contain every workspace in the shown gateway to which the service-account subject is attached, regardless of the subject's OpenShell workspace-level role. For an `openshell-admin` item, the array SHALL be empty and the console SHALL display **All workspaces**. The API SHALL assemble this field server-side through the gateway bootstrap admin (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08). The list response SHALL include `workspace_visibility`; when memberships cannot be read, the list SHALL still return its items with empty `workspaces` placeholders and `workspace_visibility.status` `unavailable` (GTW-BOOT-08.03).
 
+The create response, the get response, and each list item SHALL carry the `default_workspace` state of an `openshell-user` account whose default workspace membership HyperShell tracks (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04).
+
 The operation SHALL support `status` and `search` filters. Search SHALL match name, client ID, and subject without regard to letter case. It SHALL treat SQL wildcard and escape characters as literal text.
 
 The operation SHALL accept `sort` and `order`. The supported sort fields SHALL be `name`, `role`, `status`, `expires_at`, and `created_at`. The supported orders SHALL be `asc` and `desc`. The API SHALL add `id` in the same order as a deterministic tie-breaker. It SHALL return `400 Bad Request` for an unsupported value.
@@ -227,10 +229,11 @@ The list response SHALL include a browser-safe `capabilities` object at the same
 
 The API SHALL derive these values from the caller's effective binding on the selected gateway.
 
-| Effective binding | `can_create` | `allowed_roles`                     | `can_manage_all` |
-| ----------------- | -----------: | ----------------------------------- | ---------------: |
-| `gateway:owner`   |       `true` | `openshell-user`, `openshell-admin` |           `true` |
-| `gateway:viewer`  |       `true` | `openshell-user`                    |          `false` |
+| Effective binding                         | `can_create` | `allowed_roles`                     | `can_manage_all` |
+| ----------------------------------------- | -----------: | ----------------------------------- | ---------------: |
+| `gateway:owner`                           |       `true` | `openshell-user`, `openshell-admin` |           `true` |
+| `gateway:viewer`                          |       `true` | `openshell-user`                    |          `false` |
+| `fleet:reader` without a gateway binding  |      `false` | (empty)                             |          `false` |
 
 The expiration policy SHALL report the configured values enforced by the create endpoint. It SHALL not vary by gateway binding. `can_create` reports authorization; it does not report quota capacity or gateway readiness.
 
@@ -372,6 +375,7 @@ A viewer can create an OpenShellGatewayServiceAccount for personal use. The API 
 | `gateway:owner`                             | Yes    | `openshell-admin`       | All OpenShellGatewayServiceAccounts on the gateway | Any OpenShellGatewayServiceAccount on the gateway |
 | `gateway:viewer`                            | Yes    | `openshell-user`        | Only OpenShellGatewayServiceAccounts they created  | Only OpenShellGatewayServiceAccounts they created |
 | `platform:admin` without a gateway binding  | No     | None                    | No                                                 | No                                                |
+| `fleet:reader` without a gateway binding    | No     | None                    | List only: all OpenShellGatewayServiceAccounts on the gateway. No get | No                                                |
 | `gateway:creator` without a gateway binding | No     | None                    | No                                                 | No                                                |
 | No applicable binding                       | No     | None                    | No                                                 | No                                                |
 
@@ -382,6 +386,8 @@ The `role` field records the selected highest OpenShell privilege. For `openshel
 The API SHALL accept only the two specified role values. It SHALL compare the selected role with the creator's maximum role. The API SHALL reject a higher role instead of silently lowering it. It SHALL reject all other Keycloak role names.
 
 The `platform:admin` role does not grant OpenShell gateway access. A platform administrator needs a gateway binding to create or inspect OpenShellGatewayServiceAccounts.
+
+The `fleet:reader` role (`security/rbac-enforcement.spec.md` SEC-RBAC-29) authorizes only the list operation, on every gateway, so the outside prober can measure the list read path (`outside-prober.spec.md` OBS-PRB-13). The list carries metadata only, never a client secret or an access token (OSG-SACC-01). `fleet:reader` SHALL NOT authorize create, get, role update, revoke, or delete. A caller that holds `fleet:reader` and a gateway binding sees every OpenShellGatewayServiceAccount in the list; every other operation and the `capabilities` object follow the gateway binding.
 
 The API SHALL enforce creation quotas to limit the number of Keycloak clients. The default limit SHALL be 10 active OpenShellGatewayServiceAccounts for each creator on each gateway. The default gateway quota SHALL be 100 active OpenShellGatewayServiceAccounts.
 
@@ -861,7 +867,7 @@ The toolbar SHALL provide search, result count, and pagination. It SHALL NOT pro
 
 Search SHALL wait 300 milliseconds after the last input change. A new search SHALL cancel the old request and reset the page to one. Wildcard characters SHALL pass to the API as literal text.
 
-The UI SHALL distinguish an empty gateway from a search with no matches. The empty state SHALL retain the create action. The no-match state SHALL provide an action that clears the filters. A collection error SHALL provide a retry action without clearing the current view state. Manual refresh SHALL preserve the current filters, sort, and page.
+The UI SHALL distinguish an empty gateway from a search with no matches. The empty state SHALL offer the create action when the caller can create an account (`can_create` is `true`) and SHALL show its explanation with no action otherwise; the toolbar create action is unaffected (`web-console/gateway-list-detail.spec.md`, WEB-GLIS-31). The no-match state SHALL provide an action that clears the filters. A collection error SHALL provide a retry action without clearing the current view state. Manual refresh SHALL preserve the current filters, sort, and page.
 
 The UI SHALL use the server-provided `capabilities` object for the create action, role choices, and account-scope explanation. It SHALL NOT infer authorization from visible rows, session roles, or hidden controls. When `can_create` is `false`, the create action SHALL be disabled and SHALL explain that the caller lacks permission.
 
@@ -873,7 +879,7 @@ The form SHALL default to `openshell-user`. It SHALL offer both roles to an owne
 
 The expiration control SHALL be labeled `Expiration` and SHALL use a PatternFly Select. It SHALL show only policy-permitted values from 30, 60, and 90 days. It SHALL use the server-provided default when that default is one of those values; otherwise, it SHALL select the longest permitted value. It SHALL show the resulting absolute expiration in the user's locale before submission. The form SHALL explain that OpenShellGatewayServiceAccount expiration is different from access-token expiration.
 
-The form SHALL associate validation messages with their fields. After validation failure or a definitive server rejection, it SHALL retain all non-secret input so the user can correct and resubmit it. For `service_account_name_exists`, it SHALL state that the name already exists and tell the user to choose another name or delete the active account. The UI SHALL map allowlisted stable error codes to localized guidance and SHALL NOT display an unrecognized API reason verbatim.
+The form SHALL associate validation messages with their fields. The submit action SHALL stay disabled while a required field is missing or a definitive permission denial is known. A missing name SHALL show the required-field reason in visible helper text before submission. After a definitive permission denial, the form SHALL say that the user does not have permission to create a gateway service account for this gateway, so the disabled submit action has a visible reason. After validation failure or a definitive server rejection, it SHALL retain all non-secret input so the user can correct and resubmit it. For `service_account_name_exists`, it SHALL state that the name already exists and tell the user to choose another name or delete the active account. The UI SHALL map allowlisted stable error codes to localized guidance and SHALL NOT display an unrecognized API reason verbatim.
 
 The UI SHALL not close the create form after a successful response. It SHALL replace the form with a one-time setup view.
 
@@ -1011,6 +1017,8 @@ The `--role` option SHALL accept only `openshell-user` and `openshell-admin`. Th
 
 The update-role command SHALL accept `--gateway-id`, the service-account ID as its argument, a required `--role`, and an optional `--description`. It SHALL accept both the converged `200` and pending `202` responses and write the returned OpenShellGatewayServiceAccount metadata as structured output.
 
+The create, get, and list commands SHALL write the full API response as structured output, so an `openshell-user` account shows its `default_workspace` state (`pending`, `ready`, or `failed` with `reason` and `message`) when the API returns one (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04). A CLI caller follows a pending membership by running `hsctl get serviceAccount --gateway-id <id> <service-account-id>` again.
+
 The CLI SHALL never write the credential bundle to standard error, debug logs, shell configuration, or the HyperShell login-token store.
 
 The supported CI pattern SHALL be:
@@ -1042,11 +1050,11 @@ Each service-account client has its own service-account user and stable JWT `sub
 
 An `openshell-admin` OpenShellGatewayServiceAccount can perform OpenShell administrative operations. OpenShell permits this role to bypass workspace membership.
 
-An `openshell-user` OpenShellGatewayServiceAccount can authenticate and call identity or status operations. During creation, HyperShell SHALL add the service-account subject to the gateway's reserved `default` workspace with role `user` as defined by `default-workspace-membership-bootstrap.spec.md`.
+An `openshell-user` OpenShellGatewayServiceAccount can authenticate and call identity or status operations. After the account is created, HyperShell SHALL add the service-account subject to the gateway's reserved `default` workspace with role `user` as defined by `default-workspace-membership-bootstrap.spec.md`. The creation answers before the member is added; the account's `default_workspace` state reports `pending`, `ready`, or `failed` with a reason, and HyperShell retries a failed membership (GTW-BOOT-04).
 
 The service-account create request MAY set `skip_default_workspace_bootstrap` to `true`; when set, HyperShell SHALL NOT add the service-account subject to the `default` workspace.
 
-HyperShell SHALL return the non-secret subject. UI and CLI output SHALL label it as the service-account subject and state whether automatic `default` workspace membership was added. The UI SHALL keep the subject available with a copy action after the one-time client-secret view closes.
+HyperShell SHALL return the non-secret subject. UI and CLI output SHALL label it as the service-account subject and report the state of the automatic `default` workspace membership from `default_workspace`. The UI SHALL keep the subject available with a copy action after the one-time client-secret view closes.
 
 Version 1 excludes automatic workspace selection, membership cleanup, and membership management outside the reserved `default` workspace bootstrap. The list API MAY expose existing gateway-scoped workspace memberships for visibility. HyperShell SHALL NOT report that `openshell-user` grants access to the creator's workspaces.
 
@@ -1054,7 +1062,8 @@ Version 1 excludes automatic workspace selection, membership cleanup, and member
 
 - GIVEN a viewer creates an `openshell-user` OpenShellGatewayServiceAccount
 - WHEN creation succeeds
-- THEN HyperShell SHALL add the returned service-account subject to the gateway's `default` workspace with role `user`
+- THEN HyperShell SHALL add the returned service-account subject to the gateway's `default` workspace with role `user` in the background
+- AND the account's `default_workspace` SHALL move from `pending` to `ready`
 - WHEN its access token calls a workspace-scoped operation in `default`
 - THEN the gateway SHALL authenticate it as `openshell-user`
 - AND the workspace-scoped operation SHALL be authorized

@@ -21,7 +21,7 @@ HyperShell requires infrastructure-agnostic end-to-end testing that validates th
 
 The functional suite, the performance harness, and the managed-cluster matrix runner SHALL be implemented as **Go tests built on `github.com/stretchr/testify/suite`**, run through `go test`. These Go tests are the only implementation of those suites (see [Single Functional E2E Implementation](#requirement-single-functional-e2e-implementation)). Go is chosen for first-class concurrency (the performance harness and the matrix runner both fan work out across gateways and clusters), structured assertions, per-suite state instead of process-global counters, and direct use of the generated HyperShell Go SDK and `client-go`.
 
-The browser/console suite is TypeScript Playwright (`components/web-console/e2e-live/console.live.spec.ts`). Its thin Bash launcher only discovers the Kind or OpenShift route. A separate **Bash smoke script** (`tests/e2e/smoke.sh`, `make e2e-smoke`) narrates the command-line user story. The Go suite remains the authoritative non-browser gate.
+The browser/console suite is TypeScript Playwright (`components/web-console/e2e-live/console/`). Its thin Bash launcher only discovers the Kind or OpenShift route. A separate **Bash smoke script** (`tests/e2e/smoke.sh`, `make e2e-smoke`) narrates the command-line user story. The Go suite remains the authoritative non-browser gate.
 
 This spec defines the driver abstraction, test framework, CI workflow, and deploy restructuring required to run the same tests across Kind and OpenShift. The functional suite validates the full provisioning path -- gateway provisioning, infrastructure verification, route discovery, connectivity, sandbox lifecycle, and sandbox interaction -- plus the extended areas (ManagedCluster registration, gateway access management, gateway service accounts, admin inventory) defined below.
 
@@ -154,6 +154,11 @@ PR opened/updated
     ├── wait for each changed component's Konflux on-pull-request build to conclude
     │
     ├── scripts/kind/set-component-images.sh (swap in Konflux-built images by digest)
+    │
+    ├── Kind integration tests that change the platform's Keycloak realm
+    │     (make kind-realm-it: kind-psa-identity-it, kind-ci-broker-it) finish first,
+    │     or use a realm of their own
+    │     (E2E-CORE-25.20)
     │
     ├── bash tests/e2e/run-parallel.sh: E2E_INFRA_DRIVER=kind go -C tests/e2e test . -run TestE2E
     │     -v -timeout 20m and e2e-console.sh (E2E_MODE=short) concurrently (e2e stage suppressed on merge_group)
@@ -294,6 +299,18 @@ The `E2EInfraDriver` interface SHALL declare the methods in the [Driver Interfac
 - `client_credentials` -- the GitHub-brokered pull-request path. Admin HyperShell API tokens SHALL use the `hypershell-e2e` client-credentials grant. Admin per-gateway tokens SHALL token-exchange that service account onto the gateway client without impersonating the seeded `admin` user. Developer HyperShell API tokens and per-gateway `openshell-user` tokens SHALL use token-exchange impersonation of the seeded developer principal, as `ephemeral-pr-environments.spec.md` defines.
 
 The exchange is the default (`E2E_GATEWAY_AUTH=identity`) and needs an OIDC client with exchange rights, such as `hypershell-e2e`. A short-mode run that must not hold those rights (an unattended release gate) SHALL set `E2E_GATEWAY_AUTH=service_account`: the same `client_credentials` grant authenticates only the management identity, and per-gateway tokens come from a gateway service account created through the public API, with no token exchange. The OIDC client named by `E2E_OIDC_SA_CLIENT_ID` then needs only the realm roles `gateway:creator` and `hypershell-users`, and token exchange MAY be disabled on it (`standard.token.exchange.enabled=false`). See [Gateway Service-Account Authentication](#requirement-gateway-service-account-authentication).
+
+Before each CLI command, the suite SHALL renew a registered owner's gateway
+token within one minute of expiry using the same identity and gateway client.
+It SHALL NOT replace credentials for alternate identities or replay a CLI
+operation after an authentication failure. For admin OIDC acquisition only,
+the suite MAY retry a token POST once after a transport EOF before receiving
+a response. It SHALL NOT retry an authentication rejection.
+
+The OpenShift driver SHALL pool reads and use fresh connections for API
+writes and OIDC token requests. An EOF before the response SHALL include
+connection reuse and request write diagnostics without recording headers,
+bodies or credentials. The driver SHALL NOT replay an API write on EOF.
 
 The pull-request workflow SHALL set `E2E_OIDC_GRANT=client_credentials`. Kind CI SHALL leave it unset or set `password`.
 
@@ -740,8 +757,8 @@ The ordering principle is: cheap preconditions that gate everything run first an
 - **P2.2 RBAC enforcement** -- the developer (`openshell-user`) tier MAY create a sandbox but MAY NOT create a gateway, and the platform-admin tier has the elevated permissions the developer is denied including gateway delete (see Developer RBAC Enforcement). Each identity owns its own gateway.
 - **P2.3 Gateway deletion + namespace GC** -- long-mode qualification of both GC paths from `openshell-gateway-namespace-gc.spec.md`: delete-driven reap of the gateway's managed namespace, and the periodic `NamespaceGCReconciler` reap + `GarbageCollected` Event for a synthetic orphan namespace seeded during `SetupSuite` (its reaper runs in the background throughout long-mode P1 and P2; an isolated `P2.3` run seeds it on demand; see Gateway Deletion and Namespace GC).
 - **P2.4 ManagedCluster + control-plane lifecycle** -- the co-located control plane registered itself (`ManagedCluster` with non-empty `oidc_subject`, fresh `last_seen_at`), `/registration` idempotency, registrar-role and name-collision rules, gateway create rejecting an unregistered `cluster_id` and an empty `cluster_id` with no placement selector while accepting a late-bound create (placement selector, no `cluster_id`); under `E2E_MULTICLUSTER=1` a second registered cluster is independently targetable; plus rejection of unauthorized/revoked gRPC identities (HYPERSHELL-241). Uses the control-plane `managed-cluster-registrar` client-credentials identity (see ManagedCluster Registration Coverage, Multi-Cluster Fleet Coverage, and Control-Plane gRPC Identity Rejection Coverage).
-- **P2.5 Gateway access management** -- on the primary gateway, the owner lists access and searches the gateway user directory (including a user created during the run), grants the developer and a runtime user the `user` role, and checks each role's capabilities: a gateway `user` cannot grant access, a gateway `admin` can manage access but cannot grant `owner`, and the owner can grant and remove another owner. The developer creates and deletes a sandbox as a workspace user. A `platform:admin` grants and revokes access on a gateway it does not own. The owner finally revokes the developer. Runs only on Kind with the password grant, because it signs in as several secondary users; elsewhere it skips.
-- **P2.6 Gateway service accounts** -- on the primary gateway, create an `openshell-admin` service account with a `client_secret` credential, check the returned credential (grant type, audience, issuer, token endpoint), mint client-credentials tokens and validate their claims, revoke the account and confirm new tokens are refused, then delete it and confirm `GET` returns `404`.
+- **P2.5 Gateway access management** -- on the primary gateway, the owner lists access and searches the gateway user directory (including a user created during the run), grants the developer and a runtime user the `user` role, and checks each role's capabilities: a gateway `user` cannot grant access, a gateway `admin` can manage access but cannot grant `owner`, and the owner can grant and remove another owner. The developer creates and deletes a sandbox as a workspace user. A `platform:admin` grants and revokes access on a gateway it does not own. The owner revokes the developer. P2.5 and P2.6 SHALL revoke the gateway grants of temporary users before deleting their directory identities so the shared gateway retains workspace visibility for P2.13. Runs only on Kind with the password grant, because it signs in as several secondary users; elsewhere it skips.
+- **P2.6 Gateway service accounts** -- on the primary gateway, create an `openshell-admin` service account with a `client_secret` credential, check the returned credential (grant type, audience, issuer, token endpoint), mint client-credentials tokens and validate their claims, revoke the account and confirm new tokens are refused, then delete it and confirm `GET` returns `404`. For account creation and in-place role changes, retry only the pre-write HTTP 409 response for a gateway that is not running and healthy, for at most 90 seconds. An accepted role change SHALL be verified without replaying it.
 - **P2.7 Vault fail-closed** -- runs serially after the P2 wave and P3, because it makes Vault unreachable to the environment's control plane. It corrupts only the environment's own serving-CA copy (named by the control plane's `GATEWAY_VAULT_CA_SECRET`), never the shared `openshell-vault` Secret. A Vault-backed gateway SHALL report the Vault reachability failure on `EnvironmentReady` and SHALL NOT reach `Running`. The step then restores Vault reachability. It skips when the suite has no per-cluster kube context (see `openshell-gateway-credentials.spec.md`).
 - **P2.8 Gateway sharing via `role_bindings`** -- an owner grants and revokes `gateway:viewer` access to a second user on a dedicated gateway through the `role_bindings` API, and non-owner and Keycloak-only-role requests are refused (see `e2e-feature-coverage.spec.md` E2E-COV-02).
 - **P2.9 Kata runtime sandboxes** -- a sandbox honors a configured Kata RuntimeClass, gated on `E2E_QUALIFY_KATA=1` (see `e2e-feature-coverage.spec.md` E2E-COV-03).
@@ -1308,7 +1325,7 @@ The system SHALL provide a reusable GitHub Actions workflow at `.github/workflow
 
 `e2e.yml` SHALL run a job named `Deploy OpenShift Environment` (check: Tests / E2E / Deploy OpenShift Environment) and a job named `OpenShift` (check: Tests / E2E / OpenShift) on origin `pull_request` events and on push to `main`. On `merge_group` events and Mergify temporary queue pull requests, these jobs SHALL be suppressed along with the rest of the e2e stage (CICD-MRG-06). Both SHALL run only when `plan-images` sets `should_run=true`, matching Kind, so an e2e-irrelevant origin PR skips deploy and the OpenShift suite as well as Kind. Push to `main` always sets `should_run=true`. OpenShift SHALL declare `needs: [plan-images, deploy]` and SHALL start only after that deploy job succeeds. After the suite, including on failure or cancel, OpenShift SHALL destroy the unretained environment as `ephemeral-pr-environments.spec.md` defines; a teardown failure SHALL fail the OpenShift check. The only skip for that teardown is a retained pull request (`pr-environment/pr-extended`). Origin pull requests SHALL deploy `hypershell-ci-pr-<n>` with GitHub-brokered OAuth and the access comment. Push to `main` SHALL deploy `hypershell-ci-main-<short-sha>` without OAuth or a pull-request comment; it never carries the retainment label, so teardown always runs. The per-commit namespace SHALL keep a cancelled older run's `openshift-down` from deleting a newer deploy's namespace. Post-merge E2E concurrency on `main` SHALL use a SHA-specific concurrency key so rapid merges do not cancel each other's E2E runs (CICD-MRG-07). Per-pull-request cancellation for superseded PR revisions SHALL be preserved. There SHALL NOT be a separate OpenShift-on-main workflow: the same two Tests / E2E jobs cover both events, so pull requests do not list a skipped dedicated check. Fork PRs SHALL skip those jobs (no per-PR environment; a fork PR cannot enter the merge queue either).
 
-On `pull_request` and push to `main` (not on `merge_group` or Mergify queue PRs, where E2E is suppressed), the Kind job SHALL also run the console browser suite concurrently with the Go suite, as [e2e-console-browser-testing.spec.md](e2e-console-browser-testing.spec.md) specifies. The Kind job SHALL install Node, the pinned pnpm dependencies, and Playwright Chromium before the e2e suites and SHALL start both suites through `tests/e2e/run-parallel.sh`, which streams each suite live with a stable `[suite]` prefix while independently capturing its log, then replays the logs in separate collapsible groups when all suites have exited. On a failed Kind job, the workflow SHALL upload those preserved per-suite logs as the `e2e-suite-logs` artifact. The runner SHALL fail if any suite failed. The trace verification runs after both suites. The OpenShift job SHALL NOT run the console suite. The two suites share one cluster and SHALL NOT interfere: they use distinct gateway names (`e2e-gw-*` and `e2e-console-gw-*`), separate browser sessions, and separate temporary files. A Go suite step that stops or restarts the control plane stalls any other suite on the cluster, so `run-parallel.sh` SHALL export `E2E_DISRUPTIVE_GATE_FILE` and create that file only once every suite other than the first has exited, and any such Go suite step SHALL wait for it (up to `E2E_DISRUPTIVE_GATE_TIMEOUT`, default 900 seconds, then warn and continue) before it stops or restarts the control plane. With no runner (a standalone run) the wait SHALL return immediately.
+On `pull_request` and push to `main` (not on `merge_group` or Mergify queue PRs, where E2E is suppressed), the Kind job SHALL also run the console browser suite concurrently with the Go suite, as [e2e-console-browser-testing.spec.md](e2e-console-browser-testing.spec.md) specifies. The Kind job SHALL install Node, the pinned pnpm dependencies, and Playwright Chromium before the e2e suites and SHALL start both suites through `tests/e2e/run-parallel.sh`, which streams each suite live with a stable `[suite]` prefix while independently capturing its log, then replays the logs in separate collapsible groups when all suites have exited. On a failed Kind job, the workflow SHALL upload those preserved per-suite logs as the `e2e-suite-logs` artifact. The runner SHALL fail if any suite failed. The trace verification runs after both suites. The OpenShift job SHALL NOT run the console suite. The two suites share one cluster and SHALL NOT interfere: they use distinct gateway names (`e2e-gw-*` and `e2e-console-gw-*`), separate browser sessions, and separate temporary files. The suites also share the platform's Keycloak realm (`hypershell` on Kind). A Kind integration test that changes that realm's configuration -- its identity providers, or clients and their service-account users that the test creates and deletes -- SHALL NOT run while the console suite runs. Each such test SHALL either finish before `run-parallel.sh` starts the suites, with a failure of the test failing the Kind job, or make its changes in a realm of its own that the platform does not use. This covers the real-Keycloak imported-client test of `platform-service-accounts.spec.md` (PLAT-PSA-18, `make kind-psa-identity-it`) and every later Kind integration test of the same kind. A Go suite step that stops or restarts the control plane stalls any other suite on the cluster, so `run-parallel.sh` SHALL export `E2E_DISRUPTIVE_GATE_FILE` and create that file only once every suite other than the first has exited, and any such Go suite step SHALL wait for it (up to `E2E_DISRUPTIVE_GATE_TIMEOUT`, default 900 seconds, then warn and continue) before it stops or restarts the control plane. With no runner (a standalone run) the wait SHALL return immediately.
 
 #### Scenario: E2E-CORE-25.01 -- PR Triggers Workflow
 
@@ -1332,6 +1349,15 @@ On `pull_request` and push to `main` (not on `merge_group` or Mergify queue PRs,
 - THEN both suites SHALL start at the same time against the same cluster
 - AND any Go suite step that stops or restarts the control plane SHALL wait until the console suite has exited before it does so
 - AND the step SHALL fail if either suite exits non-zero, with each suite's output replayed from its own log and a result line per suite
+
+#### Scenario: E2E-CORE-25.20 -- Realm-changing Kind integration tests do not overlap the console suite
+
+- GIVEN a Kind job that runs the console suite concurrently with the Go suite
+- AND a Kind integration test that creates an identity provider, clients, or service-account users in the platform's Keycloak realm (for example `make kind-psa-identity-it`)
+- WHEN the Kind job runs
+- THEN that test SHALL have finished before `run-parallel.sh` starts the console suite, or it SHALL have made its changes in a realm that the platform does not use
+- AND a failure of that test SHALL fail the Kind job
+- AND no change that test makes in the platform's realm SHALL happen while the console suite runs
 
 #### Scenario: E2E-CORE-25.03 -- OpenShift E2E Needs Deploy OpenShift Environment
 
@@ -1792,7 +1818,9 @@ the short-mode constraints of E2E-CORE-39 (a single identity holding only
 `gateway:creator` and `hypershell-users`, no `platform:admin`, no Kubernetes context,
 and no mutation of shared enforcement settings), so the step is safe in a live
 promotion environment and runs on each cluster the matrix covers
-(E2E-CORE-30):
+(E2E-CORE-30). Run this check after the lifecycle sandboxes are fully
+deleted to free their capacity. Verify the active sandbox count returns to
+zero after canary cleanup.
 
 1. **Bundle applied.** `GET /gateways/{id}/effective_policies` SHALL list
    `e2e-enforcement-canary` with effective mode Enforced and status `Applied` within
@@ -1836,6 +1864,14 @@ SHALL report as skipped, never as passed.
 - GIVEN the canary is disabled by the controller setting in this environment
 - WHEN the short-mode policy check runs
 - THEN it SHALL report skipped, never passed
+
+#### Scenario: E2E-CORE-49.04 -- Capture slow sandbox startup before rollback
+
+- GIVEN the allowed canary sandbox create is still running after 45 seconds
+- WHEN OpenShell may roll back its bootstrap before suite diagnostics run
+- THEN the suite SHALL attempt one read of that sandbox with the same CLI identity and a five-second timeout
+- AND it SHALL log only predefined status values and flags or a fixed unavailable result, never the raw response, messages or command errors
+- AND it SHALL cancel the read when create finishes, preserve every admission and readiness check and never replay create
 
 ---
 
@@ -2274,7 +2310,7 @@ Service, and the Deployment are functional), and exercise a sandbox through the 
 (`sandbox create` then `exec id -u`, whose success proves the runtime). Long mode
 SHALL add every direct kube-level internal-posture assertion -- gateway
 Deployment/Service inspection, TLS secrets, the database credential's
-`sslmode=require`, cert-manager Certificates `Ready`, NetworkPolicy posture, vault
+`sslmode=verify-full`, cert-manager Certificates `Ready`, NetworkPolicy posture, vault
 wiring and no-KEK, the orphan reaper, the control-plane gRPC-auth controller-log
 check, the platform-dependency API groups and deployments, and sandbox pod-level
 waits -- which assert the platform is built correctly and run on the hub or Kind.
@@ -2299,7 +2335,7 @@ Short mode SHALL stay fast enough to run after every scale-up batch. The table b
 | P0.1 Authentication | acquire the admin token via `AcquireOIDCToken`; 401 on an unauthenticated call; the admin token is accepted | BFF PKCE/session contract and the control-plane gRPC-auth check (no `Unauthenticated` controller log lines) |
 | P0.2 Environment readiness | resolve the seeded cluster id | platform-dependency API groups served (Gateway API, cert-manager, agent-sandbox), baseline platform NetworkPolicies, API server and controller Deployments available |
 | P1.1 Provisioning | reuse-or-create the gateway, wait `Running`, confirm the API reports a `route_address` | n/a (both modes need a running gateway) |
-| P1.2 Infrastructure verification | n/a (kube-free; the user-facing route reachability of P1.5 and sandbox `exec` of P2.1 functionally prove Deployment, Service, and route) | gateway Deployment and Service present and healthy, server TLS secret populated, cert-manager CA and server Certificates `Ready`, database credentials pin `sslmode=require`, gateway config ConfigMap present, no managed gateway NetworkPolicies |
+| P1.2 Infrastructure verification | n/a (kube-free; the user-facing route reachability of P1.5 and sandbox `exec` of P2.1 functionally prove Deployment, Service, and route) | gateway Deployment and Service present and healthy, server TLS secret populated, cert-manager CA and server Certificates `Ready`, database credentials pin `sslmode=verify-full`, gateway config ConfigMap present, no managed gateway NetworkPolicies |
 | P1.3 Token + CA trust | fetch the per-gateway token (the driver's, or with `E2E_GATEWAY_AUTH=service_account` a gateway service account's) and CA bundle, establish trusted TLS | per-gateway OAuth device authorization with PKCE (Kind only) |
 | P1.4 Route discovery + CLI registration | discover the endpoint, register the openshell CLI | n/a |
 | P1.5 Connectivity | one route reachability check | n/a |
@@ -2736,7 +2772,12 @@ state, platform workload logs, stand-in PostgreSQL and Keycloak logs when those
 workloads exist, Jaeger and web-console OTEL state, platform events, Gateway /
 GRPCRoute / HTTPRoute status, OpenShift Route status on OpenShift, and managed
 gateway namespace workloads, events, current/previous pod logs, and OpenShell
-console state. Route-readiness failures SHALL also retain the last observed
+console state. Detailed managed namespace collection SHALL select only
+namespaces bearing the controller's managed, managed-by and instance labels
+for the driver's platform namespace. If that identity is unavailable or
+invalid, the suite SHALL skip this collection without listing namespaces.
+The all-cluster pod readiness summary remains available.
+Route-readiness failures SHALL also retain the last observed
 GRPCRoute or parent Gateway condition in the assertion error, and suite-level
 route failures SHALL include management API state and controller logs.
 

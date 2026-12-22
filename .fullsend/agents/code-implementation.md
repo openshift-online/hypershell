@@ -21,9 +21,16 @@ Write exactly one JSON object to `$FULLSEND_OUTPUT_DIR/agent-result.json`:
   "head_sha": "<40-hex head commit you pushed>",
   "comment": "optional markdown to post on the issue",
   "human_review_required": false,
-  "human_review_reason": "required when human_review_required is true"
+  "human_review_reason": "required when human_review_required is true",
+  "human_review_checklist": {
+    "app": [{ "path": "real navigation path", "verify": "concrete observable check" }],
+    "storybook": [{ "story_path": "real story title path", "story_name": "real story name", "verify": "concrete observable check" }]
+  }
 }
 ```
+
+`human_review_checklist` is required when `human_review_required` is true and
+omitted otherwise; see "Determine human UI review" in ui-change-flow.
 
 Use `completed` when the code is pushed and the PR is ready for code review;
 `pr_number` and `head_sha` are then REQUIRED and MUST identify the PR and the
@@ -148,6 +155,21 @@ List other mockup differences from production in your result `comment` under
 **Out-of-scope differences noticed**; do not implement them.
 
 
+### Checkpoint pushes (time budget)
+
+The harness stops this agent after its time budget (`timeout_minutes` in
+`.fullsend/harness/code-implementation.yaml`), and work that is not pushed is
+lost with the sandbox. While you work through Step 4 and Step 5:
+
+- After each completed slice of the work, and at least every 40 minutes, commit
+  and push what you have to `$LINKED_PULL_REQUEST`, even when the gates are not
+  green yet. Prefix the subject with `wip:`; later commits fix it up.
+- Before a long command (a full test suite, `make check`), push first.
+- A work-in-progress push is safe: the item stays in implementation until you
+  write the result, and code review starts only after that.
+- The next attempt continues from the pushed branch: read it first, and do not
+  redo work that is already there.
+
 ### Step 5: Review Changes
 
 Execute the [amber-review skill](../../skills/review/amber-review/SKILL.md) against the implementation produced by Step 4.
@@ -163,6 +185,13 @@ Else:
 - Address any merge conflicts found in Step 2.
 - Commit (if not already) and push code to `$LINKED_PULL_REQUEST`.
 
+**Finish in the foreground.** Run every command in the foreground, including
+`git push`, test suites, and `make check`. Do not start background tasks, and do
+not wait for CI, a check run, or a notification: nothing resumes you after your
+turn ends. When the push has returned, write the result file, then end. A run
+that ends before the result file exists counts as a failure, even when the work
+was pushed.
+
 ### Step 6: Write the Result
 
 Write the result object to `$FULLSEND_OUTPUT_DIR/agent-result.json`:
@@ -177,8 +206,11 @@ completed prerequisite, and verifies the final state.
 
 Set `human_review_required` to `true` only when the work item's process requires
 a human design, pattern, accessibility, or other judgment call. Provide a
-specific `human_review_reason`. The trusted post-script adds
-`agent/human-review-required` and the same review explanation to both the work
-item and its pull request.
+specific `human_review_reason` and a `human_review_checklist` with the exact
+items to verify (see "Determine human UI review" in
+[ui-change-flow](../../skills/web-console/ui-change-flow/SKILL.md)). The trusted
+post-script adds `agent/human-review-required` and the same review explanation
+to both the work item and its pull request, and posts the checklist as a
+dedicated `Human UI review checklist` comment on the pull request.
 Automated code review continues in parallel; Mergify holds the pull request
 until a human manually removes that label from both places.

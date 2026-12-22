@@ -27,6 +27,9 @@ const { checkAccessMock, getPolicyMock, inPageCheckAccessMock } = vi.hoisted(
 const { getPlatformServiceAccountMock } = vi.hoisted(() => ({
   getPlatformServiceAccountMock: vi.fn(),
 }));
+const { getRepositoryRegistrationMock } = vi.hoisted(() => ({
+  getRepositoryRegistrationMock: vi.fn(),
+}));
 const navigateToGatewayLabel = "Navigate to gateway";
 const openPoliciesLabel = "Open policies";
 const policyListHeading = "Policy list";
@@ -42,6 +45,12 @@ vi.mock("../../composition/platform-policy-composition", () => ({
 vi.mock("../../composition/platform-service-account-composition", () => ({
   platformServiceAccountOperations: {
     getPlatformServiceAccount: getPlatformServiceAccountMock,
+  },
+}));
+
+vi.mock("../../composition/repository-registration-composition", () => ({
+  repositoryRegistrationOperations: {
+    getRepositoryRegistration: getRepositoryRegistrationMock,
   },
 }));
 
@@ -138,6 +147,10 @@ describe("ApplicationShell", () => {
       id: "account-1",
       name: "fleet-bot",
     });
+    getRepositoryRegistrationMock.mockResolvedValue({
+      id: "repository-1",
+      name: "app-registration",
+    });
   });
 
   // Verifies: WEB-PSA-01.01
@@ -163,13 +176,98 @@ describe("ApplicationShell", () => {
       .getAllByRole("link")
       .map((link) => link.textContent);
     expect(names.indexOf("Platform service accounts")).toBe(
-      names.indexOf("OpenShell Gateways") + 1,
+      names.indexOf("OpenShell gateways") + 1,
     );
-    expect(names.indexOf("Dashboard")).toBe(
+    expect(names.indexOf("Repositories")).toBe(
       names.indexOf("Platform service accounts") + 1,
     );
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(await within(breadcrumb).findByText("fleet-bot")).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-01.01
+  it("shows repositories to a gateway creator after platform service accounts", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["gateway:creator"],
+    });
+    renderShell("/repositories/repository-1");
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    const primaryNavigation = screen.getByRole("navigation", {
+      name: "Primary navigation",
+    });
+    const entry = await within(primaryNavigation).findByRole("link", {
+      name: "Repositories",
+    });
+    expect(entry.getAttribute("href")).toBe("/repositories");
+    expect(entry.className).toContain("pf-m-current");
+    const names = within(primaryNavigation)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(names.indexOf("Repositories")).toBe(
+      names.indexOf("Platform service accounts") + 1,
+    );
+    expect(names.indexOf("Dashboard")).toBe(names.indexOf("Repositories") + 1);
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumb = await within(breadcrumb).findByText("app-registration");
+    expect(crumb).toBeTruthy();
+    expect(getRepositoryRegistrationMock).toHaveBeenCalledWith(
+      "repository-1",
+      expect.anything(),
+    );
+  });
+
+  // Verifies: WEB-REPO-01
+  it("shows repositories to a platform admin", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["platform:admin"],
+    });
+    renderShell();
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    expect(
+      await screen.findByRole("link", { name: "Repositories" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-01
+  it("shows repositories in no-auth development mode", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: false,
+      authenticated: false,
+      roles: [],
+    });
+    renderShell();
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    expect(
+      await screen.findByRole("link", { name: "Repositories" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-01.02
+  it("hides repositories from a user with neither role", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["dashboard:viewer"],
+    });
+    renderShell("/repositories/repository-1");
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    await waitFor(() => {
+      expect(getSessionMock).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole("link", { name: "Repositories" })).toBeNull();
+    expect(getRepositoryRegistrationMock).not.toHaveBeenCalled();
   });
 
   // Verifies: WEB-PSA-02
@@ -389,7 +487,7 @@ describe("ApplicationShell", () => {
     ).toBeTruthy();
     expect(checkAccessMock).toHaveBeenCalled();
     expect(
-      screen.queryByText("You do not have access to platform policies"),
+      screen.queryByText("You don't have access to platform policies"),
     ).toBeNull();
   });
 
@@ -461,7 +559,7 @@ describe("ApplicationShell", () => {
     ).toBe("/");
     expect(
       within(primaryNavigation)
-        .getByRole("link", { name: "OpenShell Gateways" })
+        .getByRole("link", { name: "OpenShell gateways" })
         .getAttribute("href"),
     ).toBe("/gateways");
     expect(
@@ -485,7 +583,7 @@ describe("ApplicationShell", () => {
       name: "Overview",
     });
     const gatewaysLink = within(primaryNavigation).getByRole("link", {
-      name: "OpenShell Gateways",
+      name: "OpenShell gateways",
     });
 
     expect(overviewLink.className).toContain("pf-m-current");
@@ -509,7 +607,7 @@ describe("ApplicationShell", () => {
     });
     renderShell("/docs/refusals/resource-limits?policy=sandbox-cpu-limit");
 
-    const signIn = await screen.findByRole("link", { name: "Sign in" });
+    const signIn = await screen.findByRole("link", { name: "Log in" });
     expect(signIn.getAttribute("href")).toBe(
       "/auth/login?return_to=%2Fdocs%2Frefusals%2Fresource-limits%3Fpolicy%3Dsandbox-cpu-limit",
     );
@@ -526,7 +624,7 @@ describe("ApplicationShell", () => {
     ).getByRole("link", { name: "Documentation" });
     expect(docsLink.getAttribute("href")).toBe("/docs");
     expect(docsLink.className).toContain("pf-m-current");
-    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
   });
 
   it("uses the gateway name for a gateway deep link", async () => {
@@ -535,7 +633,7 @@ describe("ApplicationShell", () => {
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(
       within(breadcrumb)
-        .getByRole("link", { name: "OpenShell Gateways" })
+        .getByRole("link", { name: "OpenShell gateways" })
         .getAttribute("href"),
     ).toBe("/gateways");
     expect(
@@ -548,7 +646,7 @@ describe("ApplicationShell", () => {
     renderShell("/gateways/new");
 
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(breadcrumb).getByText("OpenShell Gateways")).toBeTruthy();
+    expect(within(breadcrumb).getByText("OpenShell gateways")).toBeTruthy();
     expect(within(breadcrumb).getByText("Provision gateway")).toBeTruthy();
   });
 
@@ -622,7 +720,7 @@ describe("ApplicationShell", () => {
     expect(screen.queryByRole("heading", { name: "/gateways" })).toBeNull();
     expect(checkAccessMock).not.toHaveBeenCalled();
     // SEC-OIDC-16.02: no sign-in is offered while the session is unknown.
-    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -687,6 +785,6 @@ describe("ApplicationShell", () => {
       }),
     ).toBeNull();
     // The docs page renders as signed out, so its masthead keeps the action.
-    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Log in" })).toBeTruthy();
   });
 });

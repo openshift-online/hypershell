@@ -1,5 +1,6 @@
 import {
   Alert,
+  AlertActionLink,
   Button,
   Card,
   CardBody,
@@ -37,20 +38,40 @@ import {
   CodeIcon,
   CompassIcon,
   CubesIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
   HashtagIcon,
   RocketIcon,
   ServerAltIcon,
   TerminalIcon,
 } from "@patternfly/react-icons";
-import { ChartDonut } from "@patternfly/react-charts/victory";
-import { FormattedMessage, useIntl } from "react-intl";
+import {
+  FormattedMessage,
+  useIntl,
+  type IntlShape,
+  type MessageDescriptor,
+} from "react-intl";
 import { Link, useNavigate } from "react-router";
 import { useId, useState } from "react";
 
 import styles from "./homepage.module.css";
-import { externalLinkUrls } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  externalLinkUrls,
+  GatewayStatus,
+} from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  chartStatusColor,
+  gatewayStatusAppearance,
+  StatusIcon,
+  type GatewayStatusAppearance,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
+import {
+  buildSandboxStatusData,
+  buildStatusDonutData,
+  StatusDonutChart,
+  statusDonutDataLabel,
+  statusDonutLegendName,
+  type StatusDonutDatum,
+  type StatusDonutSeries,
+} from "@openshift-online/hypershell-operational-dashboard-ui";
 import type {
   HomepagePlatformOverview,
   HomepageSummary,
@@ -70,12 +91,45 @@ import { isKindQuickCreatePlacement } from "../../application/homepage/quick-cre
 import { useSession } from "../shell/use-session";
 import { hasDashboardViewerRole } from "../../lib/session-roles";
 
-type StatusTone = "success" | "warning" | "danger";
+/** WEB-HOME-06: the Gateway health summary tone. */
+type GatewayHealthTone = Extract<
+  GatewayStatusAppearance,
+  "danger" | "success" | "unknown" | "warning"
+>;
 
-interface StatusDatum {
-  color: string;
-  label: string;
-  value: number;
+interface AvailableGatewayHealth {
+  attention: readonly { status: string }[];
+  attentionCount: number;
+  healthy: number;
+  total: number;
+}
+
+/**
+ * WEB-HOME-06: one tone from the summary, in the `patterns/status-summary.md`
+ * precedence danger > warning > good > unknown. Each attention entry takes its
+ * appearance from the shared status mapping; an attention entry never makes
+ * the tone good.
+ */
+function getGatewayHealthTone(
+  health: AvailableGatewayHealth,
+): GatewayHealthTone {
+  const appearances = health.attention.map((gateway) =>
+    gatewayStatusAppearance(gateway.status),
+  );
+  if (appearances.includes("danger")) {
+    return "danger";
+  }
+  if (appearances.includes("warning")) {
+    return "warning";
+  }
+  if (
+    health.attention.length === 0 &&
+    health.attentionCount === 0 &&
+    health.healthy === health.total
+  ) {
+    return "success";
+  }
+  return "unknown";
 }
 
 const statusDonutTextStyle = {
@@ -86,45 +140,6 @@ const statusDonutTextStyle = {
   "--pf-v6-chart-global--label--Fill":
     "var(--pf-t--global--text--color--regular)",
 } as React.CSSProperties;
-
-const chartColors: Record<string, string> = {
-  Active: "var(--pf-t--global--color--status--success--default)",
-  Degraded: "#f0ab00",
-  Expiring: "#f0ab00",
-  Failed: "#c9190b",
-  Healthy: "var(--pf-t--global--color--status--success--default)",
-  Idle: "#0066cc",
-  Orphaned: "#c9190b",
-  Pending: "#0066cc",
-  Provisioning: "#0066cc",
-  Running: "var(--pf-t--global--color--status--success--default)",
-  active: "var(--pf-t--global--color--status--success--default)",
-  expiring: "#f0ab00",
-  idle: "#0066cc",
-  orphaned: "#c9190b",
-};
-
-function statusTone(status: string): StatusTone {
-  const normalized = status.trim().toLowerCase();
-  if (["failed", "error", "orphaned"].includes(normalized)) {
-    return "danger";
-  }
-  if (["degraded", "expiring", "unavailable", "warning"].includes(normalized)) {
-    return "warning";
-  }
-  return "success";
-}
-
-function StatusIcon({ status }: { status: string }) {
-  const tone = statusTone(status);
-  const IconComponent =
-    tone === "danger" ? ExclamationCircleIcon : ExclamationTriangleIcon;
-  return (
-    <Icon status={tone === "success" ? "success" : tone} title={status}>
-      <IconComponent aria-hidden />
-    </Icon>
-  );
-}
 
 function HomepageCard({
   children,
@@ -146,7 +161,7 @@ function HomepageCard({
         >
           <FlexItem>{icon}</FlexItem>
           <FlexItem>
-            <CardTitle>{title}</CardTitle>
+            <CardTitle component="h2">{title}</CardTitle>
           </FlexItem>
         </Flex>
       </CardHeader>
@@ -156,7 +171,7 @@ function HomepageCard({
   );
 }
 
-function LoadingContent() {
+function LoadingContent({ label }: Readonly<{ label: MessageDescriptor }>) {
   const intl = useIntl();
   return (
     <Flex
@@ -164,25 +179,42 @@ function LoadingContent() {
       gap={{ default: "gapSm" }}
     >
       <FlexItem>
-        <Spinner
-          size="lg"
-          aria-label={intl.formatMessage(messages.homepageLoading)}
-        />
+        <Spinner size="lg" aria-label={intl.formatMessage(label)} />
       </FlexItem>
       <FlexItem>
         <Content>
-          <FormattedMessage {...messages.homepageLoading} />
+          <FormattedMessage {...label} />
         </Content>
       </FlexItem>
     </Flex>
   );
 }
 
-function UnavailableContent({ title }: { title: string }) {
+/**
+ * Unavailable state of one homepage section (WEB-HOME-10): an inline warning
+ * alert whose Retry refetches the query that feeds the section. Retry is
+ * disabled while that query is fetching.
+ */
+function UnavailableContent({
+  isRetrying,
+  onRetry,
+  title,
+}: Readonly<{
+  isRetrying: boolean;
+  onRetry: () => void;
+  title: string;
+}>) {
   return (
-    <Alert isInline title={title} variant="warning">
-      <FormattedMessage {...messages.homepageDataUnavailableBody} />
-    </Alert>
+    <Alert
+      actionLinks={
+        <AlertActionLink isDisabled={isRetrying} onClick={onRetry}>
+          <FormattedMessage {...messages.homepageRetry} />
+        </AlertActionLink>
+      }
+      isInline
+      title={title}
+      variant="warning"
+    />
   );
 }
 
@@ -335,9 +367,13 @@ function WelcomeCard({
 
 function GatewayHealthCard({
   isLoading,
+  isRetrying,
+  onRetry,
   summary,
 }: Readonly<{
   isLoading: boolean;
+  isRetrying: boolean;
+  onRetry: () => void;
   summary?: HomepageSummary;
 }>) {
   const intl = useIntl();
@@ -347,40 +383,64 @@ function GatewayHealthCard({
   const attentionCount = availableHealth?.attentionCount ?? 0;
   const total = availableHealth?.total ?? 0;
   const healthy = availableHealth?.healthy ?? 0;
-  const tone: StatusTone = attentionCount > 0 ? "danger" : "success";
+  // While the summary is loading or unavailable the tone is unknown.
+  const tone: GatewayHealthTone =
+    isLoading || !availableHealth
+      ? "unknown"
+      : getGatewayHealthTone(availableHealth);
+  const statusTitle =
+    attentionCount > 0 ? (
+      <FormattedMessage
+        {...messages.homepageGatewaysNeedAttention}
+        values={{ count: attentionCount }}
+      />
+    ) : healthy === total ? (
+      <FormattedMessage
+        {...messages.homepageAllGatewaysHealthy}
+        values={{ total }}
+      />
+    ) : (
+      <FormattedMessage
+        {...messages.homepageGatewaysPartiallyHealthy}
+        values={{ healthy, total }}
+      />
+    );
 
   return (
     <HomepageCard
-      icon={<CubesIcon />}
+      icon={<StatusIcon appearance={tone} />}
       title={<FormattedMessage {...messages.homepageGatewayHealthTitle} />}
     >
       <Stack hasGutter>
         <StackItem>
           {isLoading ? (
-            <LoadingContent />
+            <LoadingContent label={messages.homepageGatewayHealthLoading} />
           ) : unavailable ? (
             <UnavailableContent
+              isRetrying={isRetrying}
+              onRetry={onRetry}
               title={intl.formatMessage(
                 messages.homepageGatewayHealthUnavailable,
               )}
             />
           ) : (
             <Alert
-              isInline
-              title={
-                attentionCount === 0 ? (
-                  <FormattedMessage
-                    {...messages.homepageAllGatewaysHealthy}
-                    values={{ total }}
-                  />
-                ) : (
-                  <FormattedMessage
-                    {...messages.homepageGatewaysNeedAttention}
-                    values={{ count: attentionCount }}
-                  />
-                )
+              className={
+                tone === "unknown" ? styles.unknownStatusAlert : undefined
               }
-              variant={tone}
+              customIcon={
+                tone === "unknown" ? (
+                  <StatusIcon appearance="unknown" />
+                ) : undefined
+              }
+              isInline
+              title={statusTitle}
+              variant={tone === "unknown" ? "custom" : tone}
+              variantLabel={
+                tone === "unknown"
+                  ? intl.formatMessage(messages.homepageUnknownStatusAlertLabel)
+                  : undefined
+              }
             />
           )}
         </StackItem>
@@ -402,7 +462,7 @@ function GatewayHealthCard({
                 max={total}
                 measureLocation={ProgressMeasureLocation.outside}
                 value={healthy}
-                variant={tone}
+                variant={tone === "unknown" ? undefined : tone}
               />
             </StackItem>
             {attentionCount > 0 ? (
@@ -430,13 +490,7 @@ function GatewayHealthCard({
                           <Content component="small">{gateway.reason}</Content>
                         </FlexItem>
                         <FlexItem>
-                          <Flex
-                            alignItems={{ default: "alignItemsCenter" }}
-                            gap={{ default: "gapXs" }}
-                          >
-                            <StatusIcon status={gateway.status} />
-                            <span>{gateway.status}</span>
-                          </Flex>
+                          <GatewayStatus status={gateway.status} />
                         </FlexItem>
                       </Flex>
                     </ListItem>
@@ -482,53 +536,84 @@ function DashboardCard() {
   );
 }
 
+/**
+ * WEB-HOME-07: the gateway status buckets. Each color comes from the shared
+ * status mapping of the API status, and each legend entry is the localized
+ * status donut legend text.
+ */
+function gatewayStatusSeries(
+  intl: IntlShape,
+  counts: Record<string, number>,
+): StatusDonutSeries {
+  return buildStatusDonutData(
+    Object.entries(counts).map(([status, count]) => ({
+      color: chartStatusColor(gatewayStatusAppearance(status)),
+      count,
+      label: status,
+      legendName: statusDonutLegendName(intl, status, count),
+    })),
+  );
+}
+
+/**
+ * WEB-HOME-07: the active-sandbox buckets through the shared Sandbox status
+ * builder of the operational dashboard (WEB-OPS-16). Expiring, idle, and
+ * orphaned sandboxes are part of the active total, so the `active` segment is
+ * the remainder and the legend sum equals the center total.
+ */
+function sandboxStatusSeries(
+  intl: IntlShape,
+  counts: Record<string, number>,
+  total: number,
+): StatusDonutSeries {
+  return buildSandboxStatusData(intl, {
+    expiringSandboxes: counts.expiring,
+    idleSandboxes: counts.idle,
+    orphanedSandboxes: counts.orphaned,
+    value: String(total),
+  });
+}
+
+/**
+ * WEB-HOME-07: a Platform overview status donut through the shared
+ * `StatusDonutChart` at its compact size. A zero total draws no chart and
+ * shows the localized zero count in text.
+ */
 function StatusDonut({
+  ariaDesc,
   ariaTitle,
-  counts,
+  emptyLabel,
+  series,
   subTitle,
-  title,
+  total,
 }: Readonly<{
+  ariaDesc: string;
   ariaTitle: string;
-  counts: Record<string, number>;
+  emptyLabel: string;
+  series: StatusDonutSeries;
   subTitle: string;
-  title: string;
+  total: number;
 }>) {
-  const data: StatusDatum[] = Object.entries(counts).map(([label, value]) => ({
-    color: chartColors[label] ?? "#8a8d90",
-    label,
-    value,
-  }));
-  const visibleData = data.filter((status) => status.value > 0);
+  const intl = useIntl();
+
+  if (total === 0 || series.data.length === 0) {
+    return <Content component="p">{emptyLabel}</Content>;
+  }
+
   return (
-    <div
-      style={{
-        ...statusDonutTextStyle,
-        height: 120,
-        width: 300,
-      }}
-    >
-      <ChartDonut
-        ariaDesc={`${ariaTitle} by status`}
+    <div style={statusDonutTextStyle}>
+      <StatusDonutChart
+        ariaDesc={ariaDesc}
         ariaTitle={ariaTitle}
-        colorScale={visibleData.map((status) => status.color)}
-        data={visibleData.map((status) => ({
-          x: status.label,
-          y: status.value,
-        }))}
-        height={120}
-        labels={({ datum }: { datum: { x?: string | number; y?: number } }) =>
-          `${String(datum.x ?? "")}:${String(datum.y ?? 0)}`
+        colorScale={series.colorScale}
+        data={series.data}
+        dataLabel={(datum: StatusDonutDatum) =>
+          statusDonutDataLabel(intl, datum.x, datum.y)
         }
-        legendData={visibleData.map((status) => ({
-          name: `${status.label}:${String(status.value)}`,
-        }))}
-        legendOrientation="vertical"
-        legendPosition="right"
-        padding={{ bottom: 8, left: 8, right: 100, top: 8 }}
+        legendData={series.legendData}
+        size="compact"
         subTitle={subTitle}
-        subTitlePosition="bottom"
-        title={title}
-        width={300}
+        title={String(total)}
       />
     </div>
   );
@@ -536,9 +621,13 @@ function StatusDonut({
 
 function PlatformOverviewCard({
   isLoading,
+  isRetrying,
+  onRetry,
   overview,
 }: Readonly<{
   isLoading: boolean;
+  isRetrying: boolean;
+  onRetry: () => void;
   overview?: HomepagePlatformOverview;
 }>) {
   const intl = useIntl();
@@ -564,7 +653,9 @@ function PlatformOverviewCard({
       title={<FormattedMessage {...messages.homepagePlatformOverviewTitle} />}
     >
       <Stack hasGutter>
-        {isLoading ? <LoadingContent /> : null}
+        {isLoading ? (
+          <LoadingContent label={messages.homepagePlatformOverviewLoading} />
+        ) : null}
         {!isLoading && gatewayStatuses?.available ? (
           <>
             <StackItem>
@@ -574,12 +665,19 @@ function PlatformOverviewCard({
             </StackItem>
             <StackItem>
               <StatusDonut
+                ariaDesc={intl.formatMessage(
+                  messages.homepageGatewaysChartDescription,
+                )}
                 ariaTitle={intl.formatMessage(
                   messages.homepageGatewaysChartTitle,
                 )}
-                counts={gatewayStatuses.counts}
+                emptyLabel={intl.formatMessage(
+                  messages.homepageGatewaysZeroCount,
+                  { count: gatewayStatuses.total },
+                )}
+                series={gatewayStatusSeries(intl, gatewayStatuses.counts)}
                 subTitle={intl.formatMessage(messages.homepageGatewaysSubTitle)}
-                title={String(gatewayStatuses.total)}
+                total={gatewayStatuses.total}
               />
             </StackItem>
           </>
@@ -587,6 +685,8 @@ function PlatformOverviewCard({
         {!isLoading && !gatewayStatuses?.available ? (
           <StackItem>
             <UnavailableContent
+              isRetrying={isRetrying}
+              onRetry={onRetry}
               title={intl.formatMessage(
                 messages.homepagePlatformOverviewUnavailable,
               )}
@@ -602,14 +702,25 @@ function PlatformOverviewCard({
             </StackItem>
             <StackItem>
               <StatusDonut
+                ariaDesc={intl.formatMessage(
+                  messages.homepageSandboxesChartDescription,
+                )}
                 ariaTitle={intl.formatMessage(
                   messages.homepageSandboxesChartTitle,
                 )}
-                counts={sandboxStatuses.counts}
+                emptyLabel={intl.formatMessage(
+                  messages.homepageSandboxesZeroCount,
+                  { count: sandboxStatuses.total },
+                )}
+                series={sandboxStatusSeries(
+                  intl,
+                  sandboxStatuses.counts,
+                  sandboxStatuses.total,
+                )}
                 subTitle={intl.formatMessage(
                   messages.homepageSandboxesSubTitle,
                 )}
-                title={String(sandboxStatuses.total)}
+                total={sandboxStatuses.total}
               />
             </StackItem>
           </>
@@ -617,6 +728,8 @@ function PlatformOverviewCard({
         {!isLoading && !sandboxStatuses?.available ? (
           <StackItem>
             <UnavailableContent
+              isRetrying={isRetrying}
+              onRetry={onRetry}
               title={intl.formatMessage(
                 messages.homepagePlatformOverviewUnavailable,
               )}
@@ -660,26 +773,28 @@ function PlatformOverviewCard({
                 >
                   <FlexItem>{cluster.name}</FlexItem>
                   <FlexItem>
-                    <Flex
-                      alignItems={{ default: "alignItemsCenter" }}
-                      gap={{ default: "gapXs" }}
-                    >
-                      <StatusIcon status={cluster.status} />
-                      <span>
+                    {/* The BFF lists only clusters whose heartbeat is stale,
+                        so every entry is unavailable; the API status string
+                        never chooses the icon (WEB-HOME-08). */}
+                    <GatewayStatus
+                      label={
                         <FormattedMessage
                           {...messages.homepageClusterUnavailableStatus}
                         />
-                      </span>
-                    </Flex>
+                      }
+                      status="unavailable"
+                    />
                   </FlexItem>
                 </Flex>
                 <Content component="small">{cluster.reason}</Content>
               </StackItem>
             ))}
           </>
-        ) : (
+        ) : isLoading ? null : (
           <StackItem>
             <UnavailableContent
+              isRetrying={isRetrying}
+              onRetry={onRetry}
               title={intl.formatMessage(
                 messages.homepagePlatformOverviewUnavailable,
               )}
@@ -821,8 +936,11 @@ function SupportCard() {
 export function HomepagePageSurface({
   announcement = homepageAnnouncement,
   isAdmin,
+  onRetryPlatformOverview,
+  onRetrySummary,
   platformOverview,
   platformOverviewIsLoading,
+  platformOverviewIsRetrying,
   quickCreatePlacement,
   quickCreate,
   quickCreateError,
@@ -832,11 +950,15 @@ export function HomepagePageSurface({
   setQuickCreateOpen,
   summary,
   summaryIsLoading,
+  summaryIsRetrying,
 }: Readonly<{
   announcement?: HomepageAnnouncement | null;
   isAdmin: boolean;
+  onRetryPlatformOverview: () => void;
+  onRetrySummary: () => void;
   platformOverview?: HomepagePlatformOverview;
   platformOverviewIsLoading: boolean;
+  platformOverviewIsRetrying: boolean;
   quickCreatePlacement?: HomepageSummary["quickCreate"];
   quickCreate: () => void;
   quickCreateError: boolean;
@@ -846,79 +968,97 @@ export function HomepagePageSurface({
   setQuickCreateOpen: (open: boolean) => void;
   summary?: HomepageSummary;
   summaryIsLoading: boolean;
+  summaryIsRetrying: boolean;
 }>) {
   return (
-    <PageSection
-      hasBodyWrapper={false}
-      isFilled
-      style={{
-        backgroundColor:
-          "var(--pf-t--global--background--color--secondary--default)",
-      }}
-      variant="secondary"
-    >
-      {announcement ? (
-        <Alert
-          className="pf-v6-u-mb-lg"
-          isInline
-          title={<FormattedMessage {...announcement.title} />}
-          variant="info"
-        >
-          <FormattedMessage {...announcement.body} />
-        </Alert>
-      ) : null}
-      <Grid hasGutter>
-        <GridItem xl={8}>
-          <Stack hasGutter>
-            <StackItem>
-              <WelcomeCard
-                onQuickCreate={quickCreate}
-                quickCreatePlacement={quickCreatePlacement}
-                quickCreateError={quickCreateError}
-                quickCreateIsPending={quickCreateIsPending}
-                quickCreateOpen={quickCreateOpen}
-                setQuickCreateOpen={setQuickCreateOpen}
-              />
-            </StackItem>
-            <StackItem>
-              <GatewayHealthCard
-                isLoading={summaryIsLoading}
-                summary={summary}
-              />
-            </StackItem>
-            <StackItem>
-              <SupportCard />
-            </StackItem>
-          </Stack>
-        </GridItem>
-        <GridItem xl={4}>
-          <Stack hasGutter>
-            <StackItem>
-              {sessionIsLoading ? (
-                <HomepageCard
-                  icon={<ChartLineIcon />}
-                  title={
-                    <FormattedMessage {...messages.homepageRoleLoadingTitle} />
-                  }
-                >
-                  <LoadingContent />
-                </HomepageCard>
-              ) : isAdmin ? (
-                <PlatformOverviewCard
-                  isLoading={platformOverviewIsLoading}
-                  overview={platformOverview}
+    <>
+      <PageSection
+        data-page-region="header"
+        hasBodyWrapper={false}
+        variant="default"
+      >
+        <Title headingLevel="h1" size="2xl">
+          <FormattedMessage {...messages.homepageTitle} />
+        </Title>
+        <Content component="p">
+          <FormattedMessage {...messages.homepageMetaDescription} />
+        </Content>
+      </PageSection>
+      <PageSection
+        data-page-region="body"
+        hasBodyWrapper={false}
+        isFilled
+        variant="secondary"
+      >
+        {announcement ? (
+          <Alert
+            className="pf-v6-u-mb-lg"
+            isInline
+            title={<FormattedMessage {...announcement.title} />}
+            variant="info"
+          >
+            <FormattedMessage {...announcement.body} />
+          </Alert>
+        ) : null}
+        <Grid hasGutter>
+          <GridItem xl={8}>
+            <Stack hasGutter>
+              <StackItem>
+                <WelcomeCard
+                  onQuickCreate={quickCreate}
+                  quickCreatePlacement={quickCreatePlacement}
+                  quickCreateError={quickCreateError}
+                  quickCreateIsPending={quickCreateIsPending}
+                  quickCreateOpen={quickCreateOpen}
+                  setQuickCreateOpen={setQuickCreateOpen}
                 />
-              ) : (
-                <DashboardCard />
-              )}
-            </StackItem>
-            <StackItem>
-              <LearnCard />
-            </StackItem>
-          </Stack>
-        </GridItem>
-      </Grid>
-    </PageSection>
+              </StackItem>
+              <StackItem>
+                <GatewayHealthCard
+                  isLoading={summaryIsLoading}
+                  isRetrying={summaryIsRetrying}
+                  onRetry={onRetrySummary}
+                  summary={summary}
+                />
+              </StackItem>
+              <StackItem>
+                <SupportCard />
+              </StackItem>
+            </Stack>
+          </GridItem>
+          <GridItem xl={4}>
+            <Stack hasGutter>
+              <StackItem>
+                {sessionIsLoading ? (
+                  <HomepageCard
+                    icon={<ChartLineIcon />}
+                    title={
+                      <FormattedMessage
+                        {...messages.homepageRoleLoadingTitle}
+                      />
+                    }
+                  >
+                    <LoadingContent label={messages.homepageRoleLoading} />
+                  </HomepageCard>
+                ) : isAdmin ? (
+                  <PlatformOverviewCard
+                    isLoading={platformOverviewIsLoading}
+                    isRetrying={platformOverviewIsRetrying}
+                    onRetry={onRetryPlatformOverview}
+                    overview={platformOverview}
+                  />
+                ) : (
+                  <DashboardCard />
+                )}
+              </StackItem>
+              <StackItem>
+                <LearnCard />
+              </StackItem>
+            </Stack>
+          </GridItem>
+        </Grid>
+      </PageSection>
+    </>
   );
 }
 
@@ -942,8 +1082,21 @@ export function HomepagePage() {
     <HomepagePageSurface
       announcement={homepageAnnouncement}
       isAdmin={hasDashboardViewerRole(sessionQuery.data?.roles ?? [])}
+      onRetryPlatformOverview={() => {
+        void platformOverviewQuery.refetch();
+      }}
+      onRetrySummary={() => {
+        void summaryQuery.refetch();
+      }}
       platformOverview={platformOverviewQuery.data}
-      platformOverviewIsLoading={platformOverviewQuery.isPending}
+      // Only the first request shows the loading state. A Retry refetch resets
+      // a query that has no data to pending, so the unavailable sections stay
+      // on screen, with Retry disabled, until it settles (WEB-HOME-10).
+      platformOverviewIsLoading={
+        platformOverviewQuery.isPending &&
+        platformOverviewQuery.errorUpdateCount === 0
+      }
+      platformOverviewIsRetrying={platformOverviewQuery.isFetching}
       quickCreatePlacement={quickCreatePlacement}
       quickCreate={() => {
         quickCreate.mutate();
@@ -954,7 +1107,10 @@ export function HomepagePage() {
       sessionIsLoading={sessionQuery.isPending}
       setQuickCreateOpen={setQuickCreateOpen}
       summary={summaryQuery.data}
-      summaryIsLoading={summaryQuery.isPending}
+      summaryIsLoading={
+        summaryQuery.isPending && summaryQuery.errorUpdateCount === 0
+      }
+      summaryIsRetrying={summaryQuery.isFetching}
     />
   );
 }

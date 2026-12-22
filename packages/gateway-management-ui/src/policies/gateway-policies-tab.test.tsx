@@ -155,7 +155,18 @@ function renderTab({
       </QueryClientProvider>
     </IntlProvider>,
   );
-  return { read };
+  return { client, read };
+}
+
+function expectPoliciesHeading() {
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Policies" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Platform administrators set these rules for sandboxes on this gateway.",
+    ),
+  ).toBeTruthy();
 }
 
 describe("GatewayPoliciesTab", () => {
@@ -224,15 +235,27 @@ describe("GatewayPoliciesTab", () => {
     ).toBeTruthy();
   });
 
-  // Verifies: WEB-GLIS-26
+  // Verifies: WEB-GLIS-26, WEB-GLIS-29.07
   it("offers a copyable create command built from the fleet defaults", async () => {
+    const user = userEvent.setup();
+    const command =
+      "openshell sandbox create -g payments-gateway --name my-sandbox --cpu 2 --memory 4Gi";
     renderTab();
 
+    // The shared command block shows the command, not a ClipboardCopy field,
+    // and its copy action names the command and the gateway.
+    const copyButton = await screen.findByRole("button", {
+      name: "Copy fitting sandbox command for payments-gateway",
+    });
     expect(
-      await screen.findByDisplayValue(
-        "openshell sandbox create -g payments-gateway --name my-sandbox --cpu 2 --memory 4Gi",
+      screen.getByText(
+        (_content, element) =>
+          element?.textContent === command && element.tagName === "CODE",
       ),
     ).toBeTruthy();
+    expect(screen.queryByDisplayValue(command)).toBeNull();
+    await user.click(copyButton);
+    expect(await navigator.clipboard.readText()).toBe(command);
     expect(
       screen.getByText(
         "OpenShell adds the fleet default requests: 500m CPU and 1Gi memory.",
@@ -243,7 +266,7 @@ describe("GatewayPoliciesTab", () => {
     ).toBe("openshell sandbox create -g gw --name my-sandbox");
   });
 
-  // Verifies: WEB-GLIS-26
+  // Verifies: WEB-GLIS-26, WEB-PADM-11
   it("lists policies with mode, reason, and audit-only rejections", async () => {
     renderTab();
 
@@ -260,7 +283,9 @@ describe("GatewayPoliciesTab", () => {
     const gpuRow = within(table).getByRole("row", { name: /gpu-sandbox-cap/u });
     expect(within(gpuRow).getByText("Enforced")).toBeTruthy();
     expect(within(gpuRow).getByText("Additional rule")).toBeTruthy();
-    expect(within(gpuRow).getByText("-")).toBeTruthy();
+    // An enforced policy has no audit-only count (WEB-PADM-11).
+    expect(within(gpuRow).getByText("Not applicable")).toBeTruthy();
+    expect(within(gpuRow).queryByText("-")).toBeNull();
     expect(screen.getByText("Platform policies (2)")).toBeTruthy();
   });
 
@@ -386,10 +411,8 @@ describe("GatewayPoliciesTab", () => {
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValue(effectivePolicies());
     renderTab({ read });
-    expect(
-      await screen.findByText("Policies could not be loaded"),
-    ).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Couldn't load policies")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Platform policies (2)")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Refresh policies" }));
     await waitFor(() => {
@@ -397,8 +420,80 @@ describe("GatewayPoliciesTab", () => {
     });
   });
 
-  it("reports an unavailable policies service", () => {
+  // Verifies: WEB-GLIS-07
+  it("keeps the heading and description when the policies service is unavailable", () => {
     renderTab({ read: null });
+    expectPoliciesHeading();
     expect(screen.getByText("Policies are unavailable")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Refresh policies" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-07.05
+  it("keeps the heading block while the policies load", () => {
+    renderTab({ read: vi.fn(() => new Promise<never>(() => undefined)) });
+
+    expectPoliciesHeading();
+    expect(
+      screen.getByRole("button", { name: "Refresh policies" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("progressbar", { name: "Loading policies" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-07.05
+  it("keeps the heading block after a load error and retries only the policies query", async () => {
+    const user = userEvent.setup();
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue(effectivePolicies());
+    const { client } = renderTab({ read });
+
+    const alertTitle = await screen.findByText("Couldn't load policies");
+    expectPoliciesHeading();
+    expect(
+      screen.getByRole("button", { name: "Refresh policies" }),
+    ).toBeTruthy();
+    const otherQuery = vi.fn(() => Promise.resolve("gateway"));
+    await client.prefetchQuery({
+      queryFn: otherQuery,
+      queryKey: ["gateways", "payments-gateway"],
+    });
+
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    expect(alertTitle.closest(".pf-v6-c-alert")?.contains(retry)).toBe(true);
+    await user.click(retry);
+
+    expect(await screen.findByText("Platform policies (2)")).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(otherQuery).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Couldn't load policies")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-07.05
+  it("keeps the load error on screen while Retry runs", async () => {
+    const user = userEvent.setup();
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockReturnValue(new Promise<never>(() => undefined));
+    renderTab({ read });
+
+    await screen.findByText("Couldn't load policies");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Couldn't load policies")).toBeTruthy();
+    const alert = screen
+      .getByText("Couldn't load policies")
+      .closest(".pf-v6-c-alert");
+    expect(alert?.querySelector("button")?.disabled).toBe(true);
+    expect(
+      screen.queryByRole("progressbar", { name: "Loading policies" }),
+    ).toBeNull();
   });
 });

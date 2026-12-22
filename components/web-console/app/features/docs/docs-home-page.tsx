@@ -36,7 +36,7 @@ function TaskCard({
 export function DocsHomeSurface() {
   return (
     <DocsArticle
-      showBackLink={false}
+      showBreadcrumb={false}
       subtitle={<FormattedMessage {...docsMessages.pageDescriptionHome} />}
       title={<FormattedMessage {...docsMessages.pageTitleHome} />}
     >
@@ -64,6 +64,11 @@ export function DocsHomeSurface() {
             limitsLink: (
               <Link to={routePaths.docsRefusalResourceLimits}>
                 <FormattedMessage {...docsMessages.homeLimitsLink} />
+              </Link>
+            ),
+            servicesLink: (
+              <Link to={routePaths.docsServicesAuthentication}>
+                <FormattedMessage {...docsMessages.homeServicesLink} />
               </Link>
             ),
           }}
