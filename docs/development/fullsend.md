@@ -435,6 +435,12 @@ The agent reports in its result comment how many images it left out or could
 not read. If `FULLSEND_ISSUE_IMAGES_DIR` is unset (for example, a manual
 `fullsend run`), the agent runs without images.
 
+Before a code-implementation run, the same pre-script also writes the failed
+checks on the pull request head to `ci-failures.md` in that folder
+(SDLC-HOOK-17). The harness copies it to `/tmp/ci-failures/report.md`. Each
+failed check has its link and, when they can be read, its report, annotations,
+and the end of its job log. A detail that cannot be read is stated in the file.
+
 ## Troubleshooting
 
 | Symptom | Next step |

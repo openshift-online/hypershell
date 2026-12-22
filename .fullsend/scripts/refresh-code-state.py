@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Refresh code eligibility from live PR state, usable by any trusted scheduler."""
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,18 @@ def observe(repo, pr):
     library = str(Path(__file__).resolve().parent/'lib/github.sh')
     return json.loads(run('bash', '-c', '. "$1"; gh_pr_code_state "$2" "$3"',
                           'code-state', library, repo, str(pr)))
+
+
+def failed_check_list(repo, sha):
+    """Name the failed checks for the recovery comment (SDLC-HOOK-17)."""
+    try:
+        spec = importlib.util.spec_from_file_location(
+            'ci_failures', Path(__file__).resolve().parent/'lib/ci-failures.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.summary(repo, sha)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        return ''
 
 
 def auto_merge_enabled():
@@ -155,8 +168,11 @@ def refresh(repo, number, pr_number, scope, inspect=False):
     target = transition['add']
     if failed and not conflicted:
         library = str(Path(__file__).resolve().parent/'lib/github.sh')
+        names = failed_check_list(repo, state['head_sha'])
+        listing = f'Failed checks:\n\n{names}\n\n' if names else ''
         body = (f'**Required CI failed - code implementation requested.**\n\n'
-                f'{pr_url} at `{state["head_sha"]}` has failing required checks. '
+                f'{pr_url} at `{state["head_sha"]}` has failing required checks.\n\n'
+                f'{listing}'
                 'Inspect the failing checks, fix the cause or rerun a transient infrastructure failure, '
                 'then return the item for review. Merge approval has been revoked.')
         if target not in current_labels:

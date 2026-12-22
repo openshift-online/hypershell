@@ -192,7 +192,7 @@ _check "pre-lifecycle.sh sources the library and stages best-effort" \
 for h in triage spec-implementation spec-review code-implementation code-review; do
   f="${_here}/../../harness/${h}.yaml"
   _check "${h} harness mounts the manifest and 10 image slots as optional" \
-    '[[ $(grep -c "src: \${FULLSEND_ISSUE_IMAGES_DIR}/" "${f}") == 11 && ! $(grep -c "github-user-images" "${f}") -gt 0 ]]'
+    '[[ $(grep -cE "src: [$][{]FULLSEND_ISSUE_IMAGES_DIR[}]/(manifest\.json|image-[0-9]+)$" "${f}") == 11 && ! $(grep -c "github-user-images" "${f}") -gt 0 ]]'
 done
 
 printf '\n%d passed, %d failed\n' "${PASS}" "${FAIL}"
