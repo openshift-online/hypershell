@@ -64,6 +64,7 @@ const listRequest = {
 function gateway(overrides: Partial<Gateway> = {}): Gateway {
   return {
     active_sandbox_count: 0,
+    additional_ca_bundle: null,
     can_delete: false,
     can_manage_services: false,
     service_discovery_enabled: true,
