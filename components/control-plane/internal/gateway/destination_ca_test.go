@@ -94,8 +94,8 @@ func TestDestinationCAReconciliation(t *testing.T) {
 
 // TestDestinationCAUserBundle covers the per-gateway user tier and its
 // composition with the operator tier: a user bundle alone materializes a
-// content-addressed ConfigMap, the default policy makes the user bundle
-// override operator trust, "merge" opts a hub into concatenating both tiers,
+// content-addressed ConfigMap, the default policy combines both tiers,
+// "user-only" opts a hub into overriding operator trust,
 // invalid user PEM fails closed, and rotating the user bundle produces a new
 // generation name (which rolls the Deployment volume).
 func TestDestinationCAUserBundle(t *testing.T) {
@@ -113,25 +113,14 @@ func TestDestinationCAUserBundle(t *testing.T) {
 		t.Fatalf("user bundle not copied verbatim: %v", err)
 	}
 
-	// Default policy: the user bundle OVERRIDES the operator tier for this
-	// gateway. The gateway owner explicitly declared their trust, so no operator
-	// roots are injected into it.
+	// The default policy composes the user and operator PEMs.
 	operatorCA := testDestinationCA(t)
 	source := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "corporate-ca", Namespace: "cp"}, Data: map[string]string{"ca.crt": operatorCA}}
 	if _, err := client.CoreV1().ConfigMaps("cp").Create(ctx, source, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GATEWAY_ADDITIONAL_CA_CONFIGMAP_NAME", "corporate-ca")
-	overridden, err := reconcileDestinationCABundle(ctx, client, "cp", "tenant", userCA)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if overridden != name {
-		t.Fatalf("default policy must reduce to the user bundle generation: %q vs %q", overridden, name)
-	}
-
-	// merge policy: opting in composes the user and operator PEMs.
-	t.Setenv("GATEWAY_ADDITIONAL_CA_MERGE_MODE", "merge")
+	t.Setenv("GATEWAY_ADDITIONAL_CA_MERGE_MODE", "")
 	merged, err := reconcileDestinationCABundle(ctx, client, "cp", "tenant", userCA)
 	if err != nil {
 		t.Fatal(err)
@@ -149,6 +138,20 @@ func TestDestinationCAUserBundle(t *testing.T) {
 	}
 	if !strings.Contains(cm.Data["ca.crt"], userCA) || !strings.Contains(cm.Data["ca.crt"], operatorCA) {
 		t.Fatal("merged bundle must contain both the user and operator PEMs")
+	}
+
+	// Explicit merge and the unset default produce the same generation.
+	t.Setenv("GATEWAY_ADDITIONAL_CA_MERGE_MODE", "merge")
+	explicitMerge, err := reconcileDestinationCABundle(ctx, client, "cp", "tenant", userCA)
+	if err != nil || explicitMerge != merged {
+		t.Fatalf("explicit merge differs from default: %q vs %q: %v", explicitMerge, merged, err)
+	}
+
+	// Explicit user-only mode keeps only the gateway's user bundle.
+	t.Setenv("GATEWAY_ADDITIONAL_CA_MERGE_MODE", "user-only")
+	overridden, err := reconcileDestinationCABundle(ctx, client, "cp", "tenant", userCA)
+	if err != nil || overridden != name {
+		t.Fatalf("user-only policy must retain the user bundle generation: %q vs %q: %v", overridden, name, err)
 	}
 
 	// A gateway without a user bundle still takes the operator tier unchanged,
@@ -173,7 +176,7 @@ func TestDestinationCAUserBundle(t *testing.T) {
 	// volume reference changes and the gateway rolls.
 	rotated := testDestinationCA(t)
 	next, err := reconcileDestinationCABundle(ctx, client, "cp", "tenant", rotated)
-	if err != nil || next == name {
+	if err != nil || next == merged {
 		t.Fatalf("user rotation did not create a new generation: %q %v", next, err)
 	}
 }

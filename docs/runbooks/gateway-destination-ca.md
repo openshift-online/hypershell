@@ -26,10 +26,10 @@ no private keys, and keep the bundle at or below 256 KiB.
 To remove user-supplied trust, run `hsctl update gateway GATEWAY_ID
 --additional-ca-bundle ''`, wait for reconciliation, then stop and start the
 sandboxes. Any configured operator bundle applies again after user trust is
-cleared. By default a user bundle replaces operator trust; an operator may set
-`GATEWAY_ADDITIONAL_CA_MERGE_MODE=merge` to combine both. Include all required
-user roots during rotation and coordinate with the operator if unsure which
-policy applies.
+cleared. By default the user and operator bundles are combined; an operator may
+set `GATEWAY_ADDITIONAL_CA_MERGE_MODE=user-only` to use only the user bundle.
+Include all required user roots during rotation and coordinate with the
+operator if unsure which policy applies.
 
 If the rollout or connectivity fails, restore the previous PEM bundle with the
 same update command and repeat the sandbox stop/start. The API rejects invalid
