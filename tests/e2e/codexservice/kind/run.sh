@@ -56,9 +56,9 @@ created=true
 kind create cluster --name "$name" --image kindest/node:v1.35.0 --kubeconfig "$KUBECONFIG" --wait 120s
 kind load docker-image --name "$name" "quay.io/opendatahub/odh-openshell-gateway:$tag" \
     "quay.io/opendatahub/odh-openshell-supervisor:$tag" "quay.io/opendatahub/odh-openshell-sandbox:$tag" \
-    registry.k8s.io/agent-sandbox/agent-sandbox-controller:v0.5.6 python:3.13-slim
-curl -fsSL https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v0.5.6/sandbox.yaml -o sandbox.yaml
-echo 'f1127ab655a07de5f65991339fc8cd5200f471652f61d7ceeaa8e7c6cc252581  sandbox.yaml' | sha256sum -c -
+    registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.9 python:3.13-slim
+curl -fsSL https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.9/sandbox.yaml -o sandbox.yaml
+echo '3eeb27fa821659593ba92c5454571f08c84abb07096bb9d372c1c6c750f6d7d2  sandbox.yaml' | sha256sum -c -
 k apply -f sandbox.yaml >/dev/null
 k -n agent-sandbox-system rollout status deploy/agent-sandbox-controller --timeout=120s
 k create ns "$ns"
