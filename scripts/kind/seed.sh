@@ -8,14 +8,12 @@
 # no seeding: the control plane provisions them on the server named by the
 # hypershell-gateway-database-admin Secret that up.sh creates.
 #
-# Split out of up.sh so it can run AFTER the component image swap in CI, against
-# the working-tree image rather than the baseline placeholder image kind-up
-# deploys first. Seeding a request-contract change (e.g. a new/removed required
-# field) against the stale baseline image would 400 and abort; running it here,
-# once the swapped-in images are live, exercises the branch's own contract.
+# Split out of up.sh so it can run in CI after set-component-images.sh starts
+# the components: kind-up holds them at 0 replicas there, and seeding needs a
+# running API server.
 #
 # Local `make kind-up` invokes this inline by default. CI defers it: it sets
-# SKIP_SEED=true on kind-up and runs `make kind-seed` after the swap.
+# SKIP_SEED=true on kind-up and runs `make kind-seed` once they run.
 #
 # Environment:
 #   KIND_SEED_STRICT    when "true", a seeding failure exits non-zero instead of

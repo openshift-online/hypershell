@@ -366,6 +366,14 @@ The system SHALL provide a `make kind-up` target at the repository root that cre
 - AND Kubernetes manifests SHALL be reapplied
 - AND the system SHALL wait for all components to become ready
 
+#### Scenario: DEV-LOC-01.03 -- Held Components
+- GIVEN `KIND_HOLD_COMPONENTS=true` is set
+- WHEN `make kind-up` runs
+- THEN the API server, control plane and web console Deployments SHALL be applied with 0 replicas, so none of their pods starts
+- AND every other part of the environment SHALL come up as usual
+- AND `make kind-up` SHALL NOT restart, wait for or seed through the held components
+- AND the output SHALL say that the components are held and how to start them
+
 ### Requirement: DEV-LOC-02 -- Per-Component Local Swap
 
 The system SHALL provide per-component Make targets that build a single component from the current working tree, load it into the running cluster, and replace that component's deployment. Each invocation SHALL rebuild the image and replace the running state, even if the component is already swapped. This ensures developers can iterate by running the same target repeatedly after making changes.
@@ -909,6 +917,7 @@ A failing test step SHALL NOT stop the run: the report SHALL still be built, SHA
 | `CERT_MANAGER_VERSION` | `v1.21.1` | cert-manager release version |
 | `KIND_NAMESPACE` | `hypershell-system` | Target namespace for all `kind-*` targets |
 | `KIND_COVERAGE` | (unset) | Set to `true` to build coverage-instrumented images and mount the coverage volume (implies `LOCAL_IMAGES=true`); see DEV-LOC-18 |
+| `KIND_HOLD_COMPONENTS` | (unset) | Set to `true` to keep the API server, control plane and web console at 0 replicas until `scripts/kind/set-component-images.sh` starts them; also defers seeding (DEV-LOC-01.03) |
 | `KIND_JAEGER` | (unset) | Set to `true` to deploy Jaeger all-in-one for distributed tracing (OTLP gRPC `4317` + HTTP `4318`) and export web console traces to it |
 
 ## Make Targets Summary

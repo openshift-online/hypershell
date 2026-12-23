@@ -123,6 +123,7 @@ help:
 	@echo "                             LOCAL_IMAGES=true BUILD_SOURCE=baseline: build from origin/main"
 	@echo "                             LOCAL_IMAGES=true KIND_SKIP_BUILD=true: reuse existing local images"
 	@echo "                             KIND_SKIP_SEED=true: defer seeding (run kind-seed later)"
+	@echo "                             KIND_HOLD_COMPONENTS=true: keep API server, control plane and web console at 0 replicas"
 	@echo "                             KIND_COVERAGE=true: coverage-instrumented images (implies LOCAL_IMAGES=true)"
 	@echo "    kind-up-with-oce         HyperShell + OCE from Quay + gpt-6-luna Codex agent (ENMAAS_API_KEY_FILE)"
 	@echo "    kind-teardown            Destroy hypershell-dev and hypershell-oce when present"
@@ -568,7 +569,7 @@ export API_SERVER_IMAGE CONTROL_PLANE_IMAGE WEB_CONSOLE_IMAGE
 export api_server_local control_plane_local web_console_local
 export build_version build_time
 export API_HOSTNAME CONSOLE_HOSTNAME HEALTH_HOSTNAME KEYCLOAK_HOSTNAME METRICS_HOSTNAME KEYCLOAK_OIDC_ISSUER
-export KIND_DNS_PORT
+export KIND_DNS_PORT KIND_HOLD_COMPONENTS
 export OPENSHIFT_NAMESPACE SWAP_REGISTRY SWAP_REPOSITORY SWAP_PLATFORM SWAP_ARCH PULL_SECRET SKIP_SEED SEED_STRICT FORCE
 export GATEWAY_API_GATEWAY_NAME GATEWAY_API_GATEWAY_NAMESPACE GATEWAY_IMAGE
 
