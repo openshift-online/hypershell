@@ -149,11 +149,13 @@ PR opened/updated
     │
     ├── [skip if no e2e-relevant components changed]
     │
-    ├── make kind-up (create Kind cluster with baseline images, overlapping Konflux builds)
+    ├── make kind-up with KIND_HOLD_COMPONENTS=true (create Kind cluster with the
+    │     HyperShell components at 0 replicas, overlapping Konflux builds)
     │
     ├── wait for each changed component's Konflux on-pull-request build to conclude
     │
-    ├── scripts/kind/set-component-images.sh (swap in Konflux-built images by digest)
+    ├── scripts/kind/set-component-images.sh (set the component images, then start API server,
+    │     control plane and web console in that order)
     │
     ├── Kind integration tests that change the platform's Keycloak realm
     │     (make kind-realm-it: kind-psa-identity-it, kind-ci-broker-it) finish first,
@@ -1332,7 +1334,7 @@ On `pull_request` and push to `main` (not on `merge_group` or Mergify queue PRs,
 - GIVEN a pull request is opened or updated
 - AND Konflux has built images for changed components
 - WHEN the `e2e` stage runs
-- THEN it SHALL: check out the repository, use the changed-component flags passed in as inputs, create a Kind cluster via `make kind-up` with baseline images (overlapping cluster creation with the Konflux builds in progress), wait for each changed component's Konflux on-pull-request build to conclude, swap in the Konflux-built image digests via `scripts/kind/set-component-images.sh`, run `go -C tests/e2e test . -run TestE2E` with `E2E_INFRA_DRIVER=kind` concurrently with `tests/e2e/e2e-console.sh` through `tests/e2e/run-parallel.sh`, and report the CI status
+- THEN it SHALL: check out the repository, use the changed-component flags passed in as inputs, create a Kind cluster via `make kind-up` with `KIND_HOLD_COMPONENTS=true` (overlapping cluster creation with the Konflux builds in progress, with no HyperShell component running), wait for each changed component's Konflux on-pull-request build to conclude, set the component images and start the components via `scripts/kind/set-component-images.sh`, run `go -C tests/e2e test . -run TestE2E` with `E2E_INFRA_DRIVER=kind` concurrently with `tests/e2e/e2e-console.sh` through `tests/e2e/run-parallel.sh`, and report the CI status
 
 #### Scenario: E2E-CORE-25.19 -- Konflux Image Status Is Reported Without Delaying E2E
 
@@ -1555,7 +1557,15 @@ The CI workflow SHALL NOT build component images itself. Images are built by Kon
 - WHEN they run `make kind-up` with image overrides (e.g., `IMAGE_TAG=sha256:abc123` or per-component image variables)
 - THEN the Kind cluster SHALL deploy using the specified images
 - AND no local image build or `kind load` step SHALL be required
-- NOTE: the CI workflow does not use this path -- it creates the cluster with baseline images via `make kind-up` and swaps in Konflux-built digests afterward via `scripts/kind/set-component-images.sh`, once each changed component's build has concluded, so cluster creation overlaps the Konflux builds instead of waiting on them first
+- NOTE: the CI workflow does not use this path -- it creates the cluster with the components held at 0 replicas and starts them on their images afterward via `scripts/kind/set-component-images.sh`, once each changed component's build has concluded (E2E-CORE-26.04), so cluster creation overlaps the Konflux builds instead of waiting on them first
+
+#### Scenario: E2E-CORE-26.04 -- No Older Component Image Runs Against New Manifests
+
+- GIVEN the revision under test changes the manifests in a way an older component image does not accept, for example a new command-line flag
+- WHEN the Kind e2e job creates the cluster before the Konflux builds conclude
+- THEN no pod of the API server, control plane or web console SHALL start until its image for this run is set (DEV-LOC-01.03)
+- AND `scripts/kind/set-component-images.sh` SHALL then start the API server, the control plane and the web console in that order, waiting for each rollout before the next
+- AND a held component SHALL be started even when its image variable is empty or its Deployment already names that image
 
 ### Requirement: E2E-CORE-27 -- CI Artifact Collection
 

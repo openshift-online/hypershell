@@ -50,6 +50,27 @@ seed_strict() {
   esac
 }
 
+# KIND_HOLD_COMPONENTS=true makes kind-up bring up everything except the
+# HyperShell components, which stay at 0 replicas until
+# scripts/kind/set-component-images.sh sets their images and starts them.
+hold_components() {
+  case "${KIND_HOLD_COMPONENTS:-}" in
+    true|TRUE|1|yes|YES) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Kustomize `replicas` block that applies the hold with the manifests, so no
+# pod of the manifest's image ever starts. Prints nothing when not held.
+held_replicas_overlay() {
+  hold_components || return 0
+  local component
+  printf 'replicas:\n'
+  for component in api-server control-plane web-console; do
+    printf '  - name: %s\n    count: 0\n' "$(kind_swap_deployment "${component}")"
+  done
+}
+
 # Id of the first HyperShell list item whose name matches. Field order in the
 # list payload is not stable (presenters emit id before name), so callers must
 # not grep "name" then "id" in one object. Empty on missing name or bad JSON.

@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Point Kind deployments at specific container images and wait for rollouts.
+# Point Kind deployments at specific container images, start the ones that
+# kind-up held at 0 replicas, and wait for rollouts.
 #
-# Used by CI after kind-up brings the cluster online with baseline images:
-# Konflux PR images are swapped in once their builds finish.
+# CI runs kind-up with KIND_HOLD_COMPONENTS=true, so no HyperShell component
+# runs while Konflux builds the images. Once the builds finish, this script
+# sets the images and starts API server, controller and web console, in that
+# order: the controller's gRPC watch streams need a running API server.
 #
-# Environment (all optional; only non-empty values are applied):
+# Environment (all optional). An empty image keeps the one in the manifest; a
+# held component is started either way:
 #   API_SERVER_IMAGE
 #   CONTROL_PLANE_IMAGE
 #   WEB_CONSOLE_IMAGE
@@ -20,15 +24,7 @@ source "${SCRIPT_DIR}/lib.sh"
 
 require_cluster
 
-_api_img="${API_SERVER_IMAGE:-}"
-_cp_img="${CONTROL_PLANE_IMAGE:-}"
-_wc_img="${WEB_CONSOLE_IMAGE:-}"
 : "${ROLLOUT_TIMEOUT:=300s}"
-
-if [[ -z "${_api_img}" && -z "${_cp_img}" && -z "${_wc_img}" ]]; then
-  info "No component image overrides set; nothing to swap."
-  exit 0
-fi
 
 deployment_image() {
   local deployment="$1" container="$2"
@@ -36,56 +32,55 @@ deployment_image() {
     -o "jsonpath={.spec.template.spec.containers[?(@.name==\"${container}\")].image}{.spec.template.spec.initContainers[?(@.name==\"${container}\")].image}" 2>/dev/null || true
 }
 
-swap_deployment() {
-  local deployment="$1" component="$2" image="$3"
-  shift 3
-  local containers=("$@")
-
-  [[ -n "${image}" ]] || return 0
-
-  # Idempotent: if every container already runs the target image, skip the
-  # re-apply and its rollout wait. (This does not consult the local-dev
-  # .kind-swaps ledger -- CI never writes it, so the live image is the only
-  # source of truth here.)
-  local current="${image}"
-  for container in "${containers[@]}"; do
-    local running
-    running="$(deployment_image "${deployment}" "${container}")"
-    if [[ "${running}" != "${image}" ]]; then
-      current=""
-      break
-    fi
+# True when every named container of the deployment already has the image. The
+# live image is the only source of truth here: CI never writes the local-dev
+# .kind-swaps ledger.
+has_image() {
+  local deployment="$1" image="$2" container
+  shift 2
+  for container in "$@"; do
+    [[ "$(deployment_image "${deployment}" "${container}")" == "${image}" ]] || return 1
   done
+}
 
-  if [[ -n "${current}" ]]; then
+# roll_component COMPONENT IMAGE: set the image if it differs, start the
+# deployment if it is held at 0 replicas, and wait only when either happened.
+roll_component() {
+  local component="$1" image="$2"
+  local deployment container replicas changed=""
+  local containers=() set_image_args=()
+  deployment="$(kind_swap_deployment "${component}")"
+  read -r -a containers <<<"$(kind_swap_containers "${component}")"
+
+  if [[ -z "${image}" ]]; then
+    info "  ${component}: no image override"
+  elif has_image "${deployment}" "${image}" "${containers[@]}"; then
     info "  ${component} already on ${image}"
-    return 0
+  else
+    info "  ${component} -> ${image}"
+    for container in "${containers[@]}"; do
+      set_image_args+=("${container}=${image}")
+    done
+    kube set image "deployment/${deployment}" "${set_image_args[@]}" -n "${KIND_NAMESPACE}"
+    changed=true
   fi
 
-  info "  ${component} -> ${image}"
-  local set_image_args=()
-  for container in "${containers[@]}"; do
-    set_image_args+=("${container}=${image}")
-  done
-  # shellcheck disable=SC2068
-  kube set image "deployment/${deployment}" ${set_image_args[@]} -n "${KIND_NAMESPACE}"
+  replicas="$(kube get "deployment/${deployment}" -n "${KIND_NAMESPACE}" -o jsonpath='{.spec.replicas}')"
+  # A hot-reload web console is at 0 replicas because it runs on the host.
+  if [[ "${replicas}" == "0" && "$(swap_image "${component}")" != "hot-reload" ]]; then
+    info "  ${component}: starting (was held at 0 replicas)"
+    kube scale "deployment/${deployment}" -n "${KIND_NAMESPACE}" --replicas=1
+    changed=true
+  fi
+
+  [[ -n "${changed}" ]] || return 0
   kube rollout status "deployment/${deployment}" -n "${KIND_NAMESPACE}" --timeout="${ROLLOUT_TIMEOUT}"
 }
 
-swap_control_plane() {
-  [[ -n "${_cp_img}" ]] || return 0
+header "Component Images"
 
-  info "  control-plane -> ${_cp_img}"
-  kube set image deployment/hypershell-controller \
-    "controller=${_cp_img}" -n "${KIND_NAMESPACE}"
-  kube rollout status deployment/hypershell-controller \
-    -n "${KIND_NAMESPACE}" --timeout="${ROLLOUT_TIMEOUT}"
-}
-
-header "Component Image Swap"
-
-swap_deployment "hypershell-api-server" api-server "${_api_img}" api-server migrate
-swap_control_plane
-swap_deployment "hypershell-web-console" web-console "${_wc_img}" web-console
+roll_component api-server "${API_SERVER_IMAGE:-}"
+roll_component control-plane "${CONTROL_PLANE_IMAGE:-}"
+roll_component web-console "${WEB_CONSOLE_IMAGE:-}"
 
 success "Component images ready"
