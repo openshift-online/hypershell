@@ -352,16 +352,13 @@ rather than duplicating it:
    stop/start affected sandboxes to reconcile them to the new generation. The
    gateway roll is automatic (Phase 2 item 5); only the sandbox stop/start is a
    manual/agent-driven step.
-2. CLI ergonomics: the `additional_ca_bundle` properties in
-   `openapi.gateways.yaml` carry `x-file-input: true`, so once the pinned
-   rh-trex-ai cli-generator ships the file-input extension (branch
-   `feat/cli-file-input` in the generator repo) and the pin is bumped, hsctl
-   gains `--additional-ca-bundle-file <path>` on create and update alongside
-   the raw-value switch. The annotation is inert under the current pinned
-   generator (verified: no CLI or TUI drift). Until the pin bump, the
-   ergonomic path is `hsctl create gateway --body request.json`.
+2. CLI ergonomics: `hsctl create gateway` and `hsctl update gateway` accept
+   `--additional-ca-bundle-file` for local PEM files. The browser terminal
+   rejects this local-only flag. The OpenAPI `x-file-input` annotation is
+   reserved for a future generator implementation; the current create command
+   and update extension provide the flag until that implementation is pinned.
 3. Web-console gateway provisioning form exposure of the field is a follow-up
-   (requires a mockup and the ui-build-gate per web-console conventions); the
+   (follows the mandatory UI change flow); the
    API + hsctl surface is the initial cut.
 
 ---
@@ -422,4 +419,5 @@ rather than duplicating it:
 - [x] Phase 2: API field + validation + migration + PLAT-DATA-23 classification (landed)
 - [x] Phase 2: control-plane two-tier composition + values plumbing + inherent roll + tests (landed, unified with main's operator tier)
 - [ ] Phase 3: kind validation, ROKS e2e scenario (user tier + composition + rotation)
-- [ ] Phase 4: rotation runbook; console form exposure (follow-up)
+- [x] Phase 4: rotation runbook (`docs/runbooks/gateway-destination-ca.md`)
+- [ ] Phase 4: console form exposure (follow-up)
