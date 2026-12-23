@@ -57,7 +57,7 @@ CLOUD_PROVIDER_KIND_REF?=08ce4ea4cc10bce8ffbcf4f859a086bb6b292230
 # actually resolved to, so up.sh restarts to pick up a moved branch tip.
 CLOUD_PROVIDER_KIND_BRANCH?=
 CERT_MANAGER_VERSION?=v1.21.1
-AGENT_SANDBOX_VERSION?=v0.5.6
+AGENT_SANDBOX_VERSION?=v1.0.9
 
 # Kind config
 KIND_CONFIG=deploy/kind/kind-config.yaml
