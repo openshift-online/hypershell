@@ -604,6 +604,10 @@ if coverage_enabled; then
   _db_overlay_extra+=$'\n  - ../kind/code-coverage'
 fi
 
+if hold_components; then
+  info "KIND_HOLD_COMPONENTS=true - holding API server, control plane and web console at 0 replicas"
+fi
+
 if [[ "${LOCAL_IMAGES:-}" == "true" ]]; then
   info "Applying Kind manifests with localhost image refs..."
   _kustomize_dir="deploy/.local-images"
@@ -624,6 +628,7 @@ images:
   - name: ${_registry}/hypershell-web-console-main
     newName: ${web_console_local%%:*}
     newTag: ${web_console_local##*:}
+$(held_replicas_overlay)
 EOF
   kustomize build --load-restrictor=LoadRestrictionsNone "${_kustomize_dir}" | kube apply -f -
   rm -rf "${_kustomize_dir}"
@@ -636,6 +641,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../kind${_db_overlay_extra}
+$(held_replicas_overlay)
 EOF
   kustomize build --load-restrictor=LoadRestrictionsNone "${_kustomize_dir}" | kube apply -f -
   rm -rf "${_kustomize_dir}"
@@ -850,9 +856,10 @@ echo ""
 # started before Keycloak was serving keys it is stuck in CrashLoopBackoff;
 # restart it now that Keycloak is ready so a fresh pod (with no backoff delay)
 # comes up on the first try instead of waiting out the backoff timer.
+# Held components have no pods to restart or wait for.
 _api_restarted=""
 _cp_restarted=""
-if ! is_swapped api-server; then
+if ! hold_components && ! is_swapped api-server; then
   info "Restarting API server now that Keycloak serves JWKS..."
   kube rollout restart deployment/hypershell-api-server -n "${KIND_NAMESPACE}"
   _api_restarted=true
@@ -863,11 +870,11 @@ fi
 # is ready, fail the first connection, and sit in a 16s backoff -- missing
 # any gateway events created during that window.  Wait for the API server
 # first, then restart the controller so it connects immediately.
-if ! is_swapped api-server; then
+if ! hold_components && ! is_swapped api-server; then
   info "Waiting for API server..."
   kube wait --for=condition=available deployment/hypershell-api-server -n "${KIND_NAMESPACE}" --timeout=120s
 fi
-if ! is_swapped control-plane; then
+if ! hold_components && ! is_swapped control-plane; then
   info "Restarting control plane to establish watch streams..."
   kube rollout restart deployment/hypershell-controller -n "${KIND_NAMESPACE}"
   _cp_restarted=true
@@ -913,7 +920,7 @@ if [[ -n "${_api_img}" || -n "${_cp_img}" || -n "${_wc_img}" ]]; then
 fi
 
 
-if [[ "${FORCE_ROLLOUT}" == "true" ]]; then
+if [[ "${FORCE_ROLLOUT}" == "true" ]] && ! hold_components; then
   info "Rolling out non-swapped deployments to pick up rebuilt images..."
   for pair in "hypershell-api-server:api-server" \
               "hypershell-controller:control-plane" \
@@ -1049,29 +1056,32 @@ header "Readiness"
 # seed requests would fail with curl (52) "empty reply from server" (HTTP 000).
 # `rollout status` blocks until the new ReplicaSet is fully rolled out and the
 # old pods are gone, so the Service endpoints are stable before we port-forward.
-info "Waiting for API server..."
-kube rollout status deployment/hypershell-api-server -n "${KIND_NAMESPACE}" --timeout=120s
-success "API server ready"
+if hold_components; then
+  info "Components are held at 0 replicas - nothing to wait for"
+else
+  info "Waiting for API server..."
+  kube rollout status deployment/hypershell-api-server -n "${KIND_NAMESPACE}" --timeout=120s
+  success "API server ready"
 
-info "Waiting for control plane..."
-kube rollout status deployment/hypershell-controller -n "${KIND_NAMESPACE}" --timeout=120s
-success "Control plane ready"
+  info "Waiting for control plane..."
+  kube rollout status deployment/hypershell-controller -n "${KIND_NAMESPACE}" --timeout=120s
+  success "Control plane ready"
 
-info "Waiting for web console..."
-kube rollout status deployment/hypershell-web-console -n "${KIND_NAMESPACE}" --timeout=120s
-success "Web console ready"
+  info "Waiting for web console..."
+  kube rollout status deployment/hypershell-web-console -n "${KIND_NAMESPACE}" --timeout=120s
+  success "Web console ready"
+fi
 echo ""
 
 
 # --- Seed platform resources via REST API ---
 # Seeding lives in seed.sh so CI can run it AFTER the component image swap
 # (see scripts/kind/seed.sh). Local runs seed inline by default; CI sets
-# SKIP_SEED=true here and runs `make kind-seed` once the swapped-in
-# working-tree images are live, so the seed exercises the branch's own request
-# contract instead of the baseline placeholder image kind-up deploys first.
-if skip_seed; then
+# SKIP_SEED=true here and runs `make kind-seed` once the components run.
+# Held components also defer it: seeding needs a running API server.
+if skip_seed || hold_components; then
   header "Gateway Provisioning"
-  info "SKIP_SEED=true - deferring platform seeding (run 'make kind-seed')"
+  info "Deferring platform seeding (run 'make kind-seed')"
   echo ""
 else
   "${SCRIPT_DIR}/seed.sh"
@@ -1081,6 +1091,9 @@ fi
 if [[ "${CPK_RUNNING}" == "false" ]]; then
   header "kubectl Port Forwarding"
   start_kubectl_port_forwards
+  if hold_components; then
+    warn "The API server and web console are held; run 'make kind-fix-ports' after starting them"
+  fi
   echo ""
 fi
 
@@ -1098,7 +1111,12 @@ reconcile_keycloak_seed_users
 echo ""
 
 # --- Summary banner ---
-header "HyperShell is running!"
+if hold_components; then
+  header "Environment is ready; HyperShell components are held at 0 replicas"
+  info "Start them with: bash scripts/kind/set-component-images.sh"
+else
+  header "HyperShell is running!"
+fi
 echo ""
 
 if [[ "${CPK_RUNNING}" == "true" ]]; then

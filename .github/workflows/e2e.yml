@@ -353,7 +353,7 @@ jobs:
 
               # Source components changed. The changed component's image ref is
               # deterministic (on-pr-<head_sha>); e2e-kind waits for the matching
-              # Konflux build in parallel with kind-up, then swaps the image in.
+              # Konflux build in parallel with kind-up, then deploys the image.
               # Components the PR did NOT change deploy main's current image for
               # that component (release baseline as the fallback), so their binary
               # matches the overlays and specs this PR merges against -- not the
@@ -519,7 +519,7 @@ jobs:
       # so a build whose check has not been created yet cannot be skipped. Push
       # events select only their on-push check because the same commit can also
       # retain successful merge-queue checks. A non-success conclusion fails the
-      # step instead of letting E2E run against a stale baseline image.
+      # step instead of letting E2E run without the image under test.
       - name: Wait for api-server Konflux build
         id: wait-api-server
         if: needs.plan-images.outputs.wait_api_server == 'true'
@@ -632,7 +632,8 @@ jobs:
     if: needs.plan-images.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     # This job now also absorbs the Konflux build wait that plan-images used to
-    # hold: kind-up runs first and overlaps the remote build, the
+    # hold: kind-up runs first, without the HyperShell components, and
+    # overlaps the remote build, the
     # wait-on-check-action steps then block for whatever build time is left (up
     # to the 900s discovery ceiling plus the build itself), and only then does
     # the browser toolchain is installed (Node, Chromium) and the bash e2e suite
@@ -700,17 +701,14 @@ jobs:
           # Deploy Jaeger and point the web-console BFF at it so the browser
           # trace verification below has a collector to export to (WEB-TRC-10).
           KIND_JAEGER: "true"
-          # Defer platform seeding until after the image swap below. kind-up
-          # deploys the baseline placeholder image first; seeding a request
-          # contract change (e.g. a removed/added required field) against that
-          # stale image would 400 and abort. The "Seed platform resources" step
-          # runs it once the working-tree images are swapped in.
+          # This revision's manifests may not fit the older images they name
+          # by default (a new flag, a removed setting), so keep the HyperShell
+          # components at 0 replicas. The "Set component images and start"
+          # step below starts them once the images are built.
+          KIND_HOLD_COMPONENTS: "true"
+          # Seeding needs a running API server; the "Seed platform resources"
+          # step does it after the components start.
           SKIP_SEED: "true"
-          # kind-up starts the main-branch controller while the PR image builds.
-          # This temporary input satisfies that old binary only; the image-swap
-          # helper removes it before checking the PR controller rollout.
-          KIND_BASELINE_MANAGED_CLUSTER_PROVIDER: "kind"
-          KIND_BASELINE_MANAGED_CLUSTER_VISIBILITY: "public"
         run: make kind-up
 
       - name: Save cloud-provider-kind cache
@@ -725,7 +723,7 @@ jobs:
       # so a build whose check has not been created yet cannot be skipped. Push
       # events select only their on-push check because the same commit can also
       # retain successful merge-queue checks. A non-success conclusion fails the
-      # step instead of letting E2E run against a stale baseline image.
+      # step instead of letting E2E run without the image under test.
       - name: Wait for api-server Konflux build
         id: wait-api-server
         if: needs.plan-images.outputs.wait_api_server == 'true'
@@ -806,7 +804,8 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_controller_image_label.py \
             "${CONTROL_PLANE_IMAGE}"
 
-      - name: Swap component images
+      # Starts every held component, including those this event did not rebuild.
+      - name: Set component images and start
         env:
           API_SERVER_IMAGE: ${{ needs.plan-images.outputs.api_server_image }}
           CONTROL_PLANE_IMAGE: ${{ needs.plan-images.outputs.control_plane_image }}
@@ -817,9 +816,8 @@ jobs:
           make kind-env
           echo "::endgroup::"
 
-      # Seed platform resources now that the working-tree images are live (the
-      # swap above rolled them in). Deferred from kind-up so the seed exercises
-      # this PR's request contract instead of the baseline placeholder image.
+      # Deferred from kind-up, which holds the components: seeding needs the
+      # API server the step above started.
       # SEED_STRICT fails the job here with the real HTTP error if a create
       # is rejected, rather than surfacing later as a confusing discovery miss.
       - name: Seed platform resources

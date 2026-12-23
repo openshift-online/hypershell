@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,12 +18,38 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// logBuffer collects log lines. Reads are safe while another goroutine logs.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// captureLogs replaces the default logger for the test. The default logger is
+// process-wide, so the buffer can also hold lines from unrelated goroutines.
+func captureLogs(t *testing.T) *logBuffer {
+	t.Helper()
+	logs := &logBuffer{}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return logs
+}
+
 // Verifies: OSG-SVCX-31.04
 func TestShadowComparisonDiagnostics(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	logs := captureLogs(t)
 	i := &activeConfirmer{}
 	p := &core.Pod{ObjectMeta: meta.ObjectMeta{Name: "envoy"}}
 	good := replicaResult{state: EnvoyState{Client: true, Routes: map[string]bool{"private-host": true}, Upstreams: map[string]bool{"private-cluster": true}}}
@@ -40,19 +67,29 @@ func TestShadowComparisonDiagnostics(t *testing.T) {
 	report(good, replicaResult{err: errors.New("sensitive-response")})
 	report(good, good)
 	report(other, other)
+	output := logs.String()
 	for _, forbidden := range []string{"private-host", "other-host", "private-cluster", "other-cluster", "sensitive-response"} {
-		if strings.Contains(logs.String(), forbidden) {
+		if strings.Contains(output, forbidden) {
 			t.Fatal("shadow diagnostic exposed sensitive data")
 		}
 	}
-	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
-	expected := []string{"match", "mismatch", "mismatch", "match", "error", "match", "match"}
-	if len(lines) != len(expected) {
-		t.Fatalf("got %d comparison events, want %d", len(lines), len(expected))
-	}
-	for n, line := range lines {
+	// Count only the comparison events; see captureLogs.
+	var events []map[string]any
+	for line := range strings.Lines(output) {
 		var fields map[string]any
-		if json.Unmarshal([]byte(line), &fields) != nil || fields["event"] != "envoy_shadow_"+expected[n] || fields["replica"] != "envoy" {
+		if err := json.Unmarshal([]byte(line), &fields); err != nil {
+			t.Fatalf("log line is not JSON: %v", err)
+		}
+		if event, _ := fields["event"].(string); strings.HasPrefix(event, "envoy_shadow_") {
+			events = append(events, fields)
+		}
+	}
+	expected := []string{"match", "mismatch", "mismatch", "match", "error", "match", "match"}
+	if len(events) != len(expected) {
+		t.Fatalf("got %d comparison events, want %d", len(events), len(expected))
+	}
+	for n, fields := range events {
+		if fields["event"] != "envoy_shadow_"+expected[n] || fields["replica"] != "envoy" {
 			t.Fatalf("wrong event at index %d", n)
 		}
 		switch expected[n] {
@@ -96,10 +133,7 @@ func TestShadowRouteTransitionIsNotRetried(t *testing.T) {
 			upstreamCluster(serviceObjectName(r.Host), r.Gateway.GatewayNamespace, supervisorPort),
 		}}, nil
 	}
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	logs := captureLogs(t)
 	state, err := i.Confirm(t.Context(), cfg)
 	if err != nil || !state.Routes[r.Host] || !i.permits(r, time.Now()) {
 		t.Fatal("shadow transition changed the authoritative response")

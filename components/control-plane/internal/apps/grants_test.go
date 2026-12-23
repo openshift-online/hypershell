@@ -563,6 +563,9 @@ func TestFailingProbeKeepsEndpointGrant(t *testing.T) {
 		}
 		recheckListener(c, p.UID)
 	}
+	// The last pass started a check. Wait for it, so that it does not log
+	// into a later test.
+	waitListener(t, c, p.UID, listenerInvalid)
 	for _, w := range k.writes() {
 		if strings.HasPrefix(w, "delete rolebindings/") {
 			t.Fatalf("grant released while a check is pending: %v", k.writes())

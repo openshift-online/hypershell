@@ -412,6 +412,7 @@ make check-controller-image-label IMAGE=<controller-image-ref>
 | `KIND_NO_SUDO` | (unset) | Set to `true` to skip sudo operations |
 | `KIND_DNS_PORT` | `5553` | Host port for CoreDNS container |
 | `SKIP_SEED` | (unset) | Set to `true` to skip seeding on `make kind-up`. `KIND_SKIP_SEED` is still accepted. |
+| `KIND_HOLD_COMPONENTS` | (unset) | Set to `true` to keep the API server, control plane and web console at 0 replicas on `make kind-up`, and skip seeding. Start them with `bash scripts/kind/set-component-images.sh`, then run `make kind-seed`. CI uses this while it waits for image builds. |
 | `SEED_STRICT` | (unset) | Set to `true` to fail `make kind-up` / `make kind-seed` if seeding is incomplete. `KIND_SEED_STRICT` is still accepted. |
 
 ## OpenShift Development
