@@ -333,7 +333,7 @@ export interface DeliveryEnvNow {
 }
 
 export type NextEventKind =
-  "expecting-bundle" | "renovate" | "restart" | "promote";
+  "expecting-bundle" | "waiting-builds" | "renovate" | "restart" | "promote";
 
 /** The Renovate state of a published bundle not locked yet (FLT-DLV-07). */
 export type RenovateState = "waiting" | "running" | "passed" | "failed";
@@ -346,7 +346,10 @@ export interface DeliveryNextEvent {
   readonly digest: string | null;
   readonly envs: readonly string[];
   readonly after: readonly string[];
-  /** The changes that ride the expected bundle (expecting-bundle). */
+  /**
+   * The changes that ride the expected bundle (expecting-bundle), or whose
+   * builds have not started (waiting-builds).
+   */
   readonly changes: readonly DeliveryCommitRef[];
   /** The bundle's Renovate state and pull request (renovate). */
   readonly state: RenovateState | null;

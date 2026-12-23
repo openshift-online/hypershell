@@ -17,6 +17,7 @@ const trainLimit = 10
 // Next event kinds (FLT-DLV-23). The UI owns the wording.
 const (
 	nextExpecting = "expecting-bundle"
+	nextBuilds    = "waiting-builds"
 	nextRenovate  = "renovate"
 	nextRestart   = "restart"
 	nextPromote   = "promote"
@@ -154,7 +155,7 @@ type DeliveryNextEvent struct {
 	// After names the environments whose gates must pass first (promote).
 	After []string `json:"after,omitempty"`
 	// Changes are the changes that will ride the expected bundle
-	// (expecting-bundle).
+	// (expecting-bundle), or whose builds have not started (waiting-builds).
 	Changes []DeliveryCommitRef `json:"changes,omitempty"`
 	// State is the Renovate state of the bundle, and PR its pull request when
 	// one proposes it (renovate).
@@ -638,6 +639,7 @@ func buildNow(in deliveryInput, pl placement, groups []envGroup, est map[string]
 
 	// Next events, in order (FLT-DLV-23).
 	now.Next = append(now.Next, expectingBundles(in, changes)...)
+	now.Next = append(now.Next, waitingBuilds(changes)...)
 	now.Next = append(now.Next, renovateEvents(in, train, est)...)
 	for _, key := range in.promo.OrderOrNil() {
 		if l, ok := rs[key]; ok {
@@ -829,6 +831,23 @@ func expectingBundles(in deliveryInput, changes []DeliveryChange) []DeliveryNext
 		out = append(out, ev)
 	}
 	return out
+}
+
+// waitingBuilds is one event for the changes whose builds have not started yet,
+// oldest first, or none (FLT-DLV-23.07).
+func waitingBuilds(changes []DeliveryChange) []DeliveryNextEvent {
+	ev := DeliveryNextEvent{Kind: nextBuilds}
+	for _, ch := range slices.Backward(changes) {
+		for _, s := range ch.Stages {
+			if s.Key == stageBuild && s.Reason == reasonWaitingBuilds {
+				ev.Changes = append(ev.Changes, DeliveryCommitRef{SHA: ch.SHA, ShortSHA: ch.ShortSHA, PR: ch.PR})
+			}
+		}
+	}
+	if len(ev.Changes) == 0 {
+		return nil
+	}
+	return []DeliveryNextEvent{ev}
 }
 
 // remainingToBundle is when the stages up to Release are expected to finish:

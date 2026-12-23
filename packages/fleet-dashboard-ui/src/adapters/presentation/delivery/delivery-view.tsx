@@ -42,7 +42,7 @@ import {
   SyncAltIcon,
 } from "@patternfly/react-icons";
 import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MessageDescriptor } from "react-intl";
 import { useIntl, type IntlShape } from "react-intl";
 
@@ -162,6 +162,8 @@ function stageDetail(intl: IntlShape, stage: DeliveryStage): string {
       return intl.formatMessage(m.reasonNoComponentChanged);
     case "build-replaced":
       return intl.formatMessage(m.reasonBuildReplaced);
+    case "waiting-builds":
+      return intl.formatMessage(m.reasonWaitingBuilds);
     case "waiting-policy":
       return intl.formatMessage(m.reasonWaitingPolicy);
     case "next-bundle":
@@ -966,6 +968,9 @@ function nowText(
       typical,
     });
   }
+  if (stage.reason === "waiting-builds") {
+    return intl.formatMessage(m.nowWaitingBuilds, { elapsed });
+  }
   if (stage.key === "build" && stage.state === "failed") {
     const at = formatClock(intl, stage.finishedAt, nowMs);
     return intl.formatMessage(m.nowBuildFailed, {
@@ -1486,7 +1491,13 @@ function PanelDetails({
           {intl.formatMessage(m.drawerChecks)}
         </Title>
         {components.length === 0 ? (
-          <Content component="p">{intl.formatMessage(m.noChecks)}</Content>
+          <Content component="p">
+            {intl.formatMessage(
+              change.stages.some((s) => s.reason === "waiting-builds")
+                ? m.reasonWaitingBuilds
+                : m.noChecks,
+            )}
+          </Content>
         ) : (
           <DescriptionList isCompact>
             {components.map((component) => {
@@ -1832,6 +1843,34 @@ function ChangeStrip({
   readonly onNavigate: (action: NavAction) => void;
 }) {
   const intl = useIntl();
+  const ref = useRef<HTMLOListElement>(null);
+  // The user's scroll position before the panels change.
+  const left = useRef(0);
+  const { changes } = data;
+  const firstSha = changes[0]?.sha ?? null;
+  const previousFirst = useRef(firstSha);
+  // FLT-DLV-03.04: keeps the strip in place when a refresh adds newer changes
+  // at its start. At the start it stays there, so the new panel is in view:
+  // scroll snapping would otherwise hold the previous first panel and leave
+  // the new one out of view. Scrolled away, the panels being read stay put.
+  useLayoutEffect(() => {
+    const previous = previousFirst.current;
+    previousFirst.current = firstSha;
+    const strip = ref.current;
+    if (strip === null || previous === null || previous === firstSha) {
+      return;
+    }
+    if (left.current <= 1) {
+      strip.scrollLeft = 0;
+      return;
+    }
+    const panels = Array.from(strip.children) as HTMLElement[];
+    const first = panels[0];
+    const moved = panels[changes.findIndex((c) => c.sha === previous)];
+    if (first !== undefined && moved !== undefined) {
+      strip.scrollLeft = left.current + moved.offsetLeft - first.offsetLeft;
+    }
+  }, [firstSha, changes]);
   return (
     <Card id="delivery-changes">
       <CardHeader>
@@ -1854,6 +1893,10 @@ function ChangeStrip({
             <ol
               aria-label={intl.formatMessage(m.stripLabel)}
               className={styles.strip}
+              ref={ref}
+              onScroll={(event) => {
+                left.current = event.currentTarget.scrollLeft;
+              }}
               // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrollable region must be reachable by keyboard (FLT-DLV-03).
               tabIndex={0}
             >

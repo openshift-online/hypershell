@@ -770,6 +770,61 @@ func TestDeliveryWaitsForBuildsOnNewChange(t *testing.T) {
 	}
 }
 
+func TestDeliveryJustMergedWaitsForBuilds(t *testing.T) {
+	// Verifies: FLT-DLV-05.06, FLT-DLV-23.07
+	f := newFixture(t)
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	f.refresh(t)
+	// The merge queue created the commit long before it reached main: longer
+	// than buildStartGrace, so its own date alone would settle it at once.
+	const sha = "fresh"
+	f.gh.commits = append([]UpstreamCommit{{SHA: sha, Message: "Fresh (#77)", MergedAt: start.Add(-90 * time.Minute).Format(time.RFC3339)}}, f.gh.commits...)
+	at := func(after time.Duration) DeliveryPayload {
+		f.d.now = func() time.Time { return start.Add(after) }
+		return f.refresh(t)
+	}
+	waiting := func(p DeliveryPayload) []DeliveryCommitRef {
+		for _, e := range p.Now.Next {
+			if e.Kind == nextBuilds {
+				return e.Changes
+			}
+		}
+		return nil
+	}
+
+	seen := start.Add(time.Minute)
+	for _, after := range []time.Duration{time.Minute, 2 * time.Minute} {
+		p := at(after)
+		c := change(t, p, sha)
+		if b := stage(t, c, stageBuild); b.State != StageWaiting || b.Reason != reasonWaitingBuilds || b.StartedAt != fmtTime(seen) {
+			t.Errorf("after %s build = %+v, want waiting for builds since first listed", after, b)
+		}
+		for _, key := range []string{stagePolicy, stageRelease} {
+			if s := stage(t, c, key); s.State != StageNotStarted {
+				t.Errorf("after %s %s = %s, want not started", after, key, s.State)
+			}
+		}
+		if w := waiting(p); len(w) != 1 || w[0].PR != 77 {
+			t.Errorf("after %s next waiting for builds = %+v, want only #77", after, w)
+		}
+	}
+
+	// No build after the wait: no component changed.
+	p := at(4 * time.Minute)
+	if b := stage(t, change(t, p, sha), stageBuild); b.State != StageNotNeeded || b.Reason != reasonNoComponentChanged {
+		t.Errorf("after the wait build = %+v, want no component changed", b)
+	}
+	if w := waiting(p); w != nil {
+		t.Errorf("after the wait next still waits for builds: %+v", w)
+	}
+
+	// A late build still shows, because the change is not settled yet.
+	f.gh.checks[sha] = []CheckRun{konflux("api-on-push", "in_progress", "")}
+	if b := stage(t, change(t, at(5*time.Minute), sha), stageBuild); b.State != StageRunning {
+		t.Errorf("late build = %+v, want running", b)
+	}
+}
+
 func TestDeliveryRestartLoading(t *testing.T) {
 	// Verifies: FLT-DLV-13.04
 	f := newFixture(t)

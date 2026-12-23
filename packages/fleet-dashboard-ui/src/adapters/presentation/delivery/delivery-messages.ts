@@ -305,6 +305,12 @@ export const deliveryMessages = defineMessages({
     defaultMessage: "Replaced by a newer build",
     description: "The build was cancelled because a newer push replaced it.",
   },
+  reasonWaitingBuilds: {
+    id: "fleet.delivery.reason.waitingBuilds",
+    defaultMessage: "Waiting for builds to start",
+    description:
+      "The change just merged and has no build check run yet (FLT-DLV-05.06).",
+  },
   reasonWaitingPolicy: {
     id: "fleet.delivery.reason.waitingPolicy",
     defaultMessage: "Waiting for the policy check to start",
@@ -473,6 +479,11 @@ export const deliveryMessages = defineMessages({
     id: "fleet.delivery.nowNext.building",
     defaultMessage: "Building {components}{elapsed}{typical}",
     description: "Now text while components build (FLT-DLV-10.01).",
+  },
+  nowWaitingBuilds: {
+    id: "fleet.delivery.nowNext.waitingBuilds",
+    defaultMessage: "Waiting for builds to start{elapsed}",
+    description: "Now text before the builds start (FLT-DLV-05.06).",
   },
   nowBuildFailed: {
     id: "fleet.delivery.nowNext.buildFailed",
@@ -1226,6 +1237,12 @@ export const deliveryMessages = defineMessages({
     defaultMessage: "Expecting bundle for {changes}",
     description:
       "Pipeline now Next: changes merged whose bundle is not published yet.",
+  },
+  nextBuilds: {
+    id: "fleet.delivery.now.nextBuilds",
+    defaultMessage: "Waiting for builds to start for {changes}",
+    description:
+      "Pipeline now Next: changes just merged whose builds have not started (FLT-DLV-23.07).",
   },
   nextRenovate: {
     id: "fleet.delivery.now.nextRenovate",

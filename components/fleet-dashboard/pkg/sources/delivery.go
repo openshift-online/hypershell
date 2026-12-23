@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -44,6 +45,7 @@ const (
 	reasonNoComponentChanged = "no-component-changed"
 	reasonBuildReplaced      = "build-replaced"
 	reasonWaitingPolicy      = "waiting-policy"
+	reasonWaitingBuilds      = "waiting-builds"
 	reasonInferredRelease    = "inferred-release"
 	reasonNextBundle         = "next-bundle"
 	reasonWaitingBundlePR    = "waiting-bundle-pr"
@@ -301,6 +303,9 @@ type Delivery struct {
 	// Last good data per source, so a failing source serves stale (FLT-DLV-13).
 	commits   []UpstreamCommit
 	commitsAt time.Time
+	// seen is when a refresh first listed each commit; the commits of the first
+	// refresh have no entry, because they may be old (FLT-DLV-05).
+	seen      map[string]time.Time
 	commitErr string
 	tags      []RegistryBundle
 	tagsAt    time.Time
@@ -403,11 +408,13 @@ func (d *Delivery) Delivery(ctx context.Context) (any, error) {
 	commits, err := d.gh.Commits(ctx, commitsReadLimit)
 	d.mu.Lock()
 	if err == nil {
+		d.noteNewCommits(commits, now)
 		d.commits, d.commitsAt, d.commitErr = commits, now, ""
 	} else {
 		d.commitErr = err.Error()
 	}
 	commits = d.commits
+	seen := maps.Clone(d.seen)
 	sources[srcUpstream] = status(d.commitsAt, d.commitErr)
 	d.mu.Unlock()
 
@@ -481,6 +488,7 @@ func (d *Delivery) Delivery(ctx context.Context) (any, error) {
 		gitopsRepo:   d.gitopsRepo,
 		htmlBase:     d.htmlBase,
 		commits:      commits,
+		seen:         seen,
 		bundles:      orderBundles(all),
 		windows:      windows,
 		lockedSet:    digestSet(locked),
@@ -665,7 +673,7 @@ func (d *Delivery) readChecks(ctx context.Context, listed []listedChange, in del
 		d.mu.Lock()
 		prev, had := d.checks[sha]
 		d.mu.Unlock()
-		if had && checksSettled(prev, l.commit.MergedAt, l.delivered, in.now) {
+		if had && checksSettled(prev, reachedMain(in, l.commit), l.delivered, in.now) {
 			out[sha] = prev
 			continue
 		}
@@ -701,13 +709,53 @@ func (d *Delivery) readChecks(ctx context.Context, listed []listedChange, in del
 // may still get one. Konflux creates build check runs within minutes.
 const buildStartGrace = time.Hour
 
+// buildStartWait is how long a change with no build check run reads "Waiting
+// for builds to start" before it reads "No component changed". Konflux creates
+// the check runs within seconds; the rest covers a slow refresh (FLT-DLV-05).
+const buildStartWait = 2 * time.Minute
+
+// noteNewCommits records when a refresh first lists a commit. The caller holds
+// d.mu.
+func (d *Delivery) noteNewCommits(commits []UpstreamCommit, now time.Time) {
+	if d.commitsAt.IsZero() {
+		return
+	}
+	known := make(map[string]bool, len(d.commits))
+	for _, c := range d.commits {
+		known[c.SHA] = true
+	}
+	seen := map[string]time.Time{}
+	for _, c := range commits {
+		if t, ok := d.seen[c.SHA]; ok {
+			seen[c.SHA] = t
+		} else if !known[c.SHA] {
+			seen[c.SHA] = now
+		}
+	}
+	d.seen = seen
+}
+
+// reachedMain is the best known time a commit reached main: its own date, or
+// the refresh that first listed it when that is later. A merge queue creates
+// the commit minutes before it reaches main. Zero when neither is known.
+func reachedMain(in deliveryInput, c UpstreamCommit) time.Time {
+	return maxTime(mustTime(c.MergedAt), in.seen[c.SHA])
+}
+
+// buildsMayStart reports whether a change with no build check run may still get
+// one (FLT-DLV-05).
+func buildsMayStart(in deliveryInput, c UpstreamCommit) bool {
+	t := reachedMain(in, c)
+	return !t.IsZero() && in.now.Sub(t) < buildStartWait
+}
+
 // checksSettled reports whether a change's check runs (already filtered to the
 // check app) can no longer change what the Delivery tab shows, so they need not
 // be read again. It looks only at the runs the stages use: component builds and
 // the policy checks of built components. A failed run is never settled, because
 // Konflux can finish the same check run later with another conclusion. A
 // delivered change settles once nothing failed, even with a stuck policy check.
-func checksSettled(runs []CheckRun, mergedAt string, delivered bool, now time.Time) bool {
+func checksSettled(runs []CheckRun, reached time.Time, delivered bool, now time.Time) bool {
 	builds, policies := classifyChecks(runs)
 	built := map[string]bool{}
 	for _, b := range builds {
@@ -738,8 +786,7 @@ func checksSettled(runs []CheckRun, mergedAt string, delivered bool, now time.Ti
 	}
 	if len(builds) == 0 {
 		// No build yet: settled only once a build would have started.
-		t, err := time.Parse(time.RFC3339, mergedAt)
-		return err == nil && now.Sub(t) > buildStartGrace
+		return !reached.IsZero() && now.Sub(reached) > buildStartGrace
 	}
 	for _, r := range relevant {
 		if r.Status != "completed" {
@@ -833,6 +880,9 @@ type deliveryInput struct {
 	gitopsRepo   string
 	htmlBase     string
 	commits      []UpstreamCommit // newest first
+	// seen is when a refresh first listed each commit that arrived after the
+	// first refresh (FLT-DLV-05).
+	seen map[string]time.Time
 	// bundles is every known bundle (locked and pending), oldest first.
 	bundles     []*Release
 	windows     []BundleWindow
@@ -1309,6 +1359,10 @@ func buildChange(in deliveryInput, pl placement, groups []envGroup, l listedChan
 	switch {
 	case !known:
 		build.State, policy.State = StageUnknown, StageUnknown
+	case len(builds) == 0 && l.first < 0 && buildsMayStart(in, c):
+		build.State, build.Reason = StageWaiting, reasonWaitingBuilds
+		build.StartedAt = fmtTime(reachedMain(in, c))
+		policy.State = StageNotStarted
 	case len(builds) == 0:
 		build.State, build.Reason = StageNotNeeded, reasonNoComponentChanged
 		policy.State, policy.Reason = StageNotNeeded, reasonNoComponentChanged

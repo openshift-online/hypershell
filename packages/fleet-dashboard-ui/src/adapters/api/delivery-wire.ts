@@ -475,6 +475,7 @@ function mapTrainBundle(raw: WireTrainBundle): DeliveryTrainBundle {
 
 const NEXT_KINDS: readonly NextEventKind[] = [
   "expecting-bundle",
+  "waiting-builds",
   "renovate",
   "restart",
   "promote",

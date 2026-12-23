@@ -298,7 +298,8 @@ func (g *GitHubDelivery) GateRuns(ctx context.Context, sha string) ([]CheckRun, 
 }
 
 type deliveryCheckRuns struct {
-	CheckRuns []struct {
+	TotalCount int `json:"total_count"`
+	CheckRuns  []struct {
 		ID          int64  `json:"id"`
 		Name        string `json:"name"`
 		Status      string `json:"status"`
@@ -323,21 +324,46 @@ func (g *GitHubDelivery) CheckRuns(ctx context.Context, sha string) ([]CheckRun,
 	return g.readCheckRuns(ctx, g.upstreamRepo, g.upstreamTokenFile, sha, "latest")
 }
 
+// Check runs are read in pages of checkRunsPerPage, the most GitHub returns at
+// once, up to checkRunsMaxPages pages.
+const (
+	checkRunsPerPage  = 100
+	checkRunsMaxPages = 10
+)
+
+// readCheckRuns reads every check run of a commit. GitHub lists the newest
+// first, so the builds, which start first, are on the last page of a commit
+// with more than one. A failed page fails the read: a partial list would read
+// as a commit that built nothing (FLT-DLV-12.03).
 func (g *GitHubDelivery) readCheckRuns(ctx context.Context, repo, tokenFile, sha, filter string) ([]CheckRun, error) {
-	var resp deliveryCheckRuns
-	u := fmt.Sprintf("%s/repos/%s/commits/%s/check-runs?per_page=100&filter=%s", g.base, repo, sha, filter)
-	if !getGitHubJSON(ctx, g.client, tokenFile, g.logger, u, &resp) {
-		return nil, fmt.Errorf("list check runs failed")
+	var out []CheckRun
+	// A run created between two page reads shifts the list, so the next page
+	// can repeat a run.
+	seen := map[int64]bool{}
+	read := 0
+	for page := 1; page <= checkRunsMaxPages; page++ {
+		var resp deliveryCheckRuns
+		u := fmt.Sprintf("%s/repos/%s/commits/%s/check-runs?per_page=%d&filter=%s&page=%d", g.base, repo, sha, checkRunsPerPage, filter, page)
+		if !getGitHubJSON(ctx, g.client, tokenFile, g.logger, u, &resp) {
+			return nil, fmt.Errorf("list check runs failed (page %d)", page)
+		}
+		for _, r := range resp.CheckRuns {
+			if seen[r.ID] {
+				continue
+			}
+			seen[r.ID] = true
+			out = append(out, CheckRun{
+				ID: r.ID, Name: r.Name, App: r.App.Slug, Status: r.Status, Conclusion: r.Conclusion,
+				StartedAt: r.StartedAt, CompletedAt: r.CompletedAt, URL: r.HTMLURL, Summary: r.Output.Summary,
+				Title: r.Output.Title,
+			})
+		}
+		read += len(resp.CheckRuns)
+		if len(resp.CheckRuns) < checkRunsPerPage || read >= resp.TotalCount {
+			return out, nil
+		}
 	}
-	out := make([]CheckRun, 0, len(resp.CheckRuns))
-	for _, r := range resp.CheckRuns {
-		out = append(out, CheckRun{
-			ID: r.ID, Name: r.Name, App: r.App.Slug, Status: r.Status, Conclusion: r.Conclusion,
-			StartedAt: r.StartedAt, CompletedAt: r.CompletedAt, URL: r.HTMLURL, Summary: r.Output.Summary,
-			Title: r.Output.Title,
-		})
-	}
-	return out, nil
+	return nil, fmt.Errorf("list check runs failed: more than %d", checkRunsPerPage*checkRunsMaxPages)
 }
 
 // OpenPullRequests implements DeliveryGitHub. One page of 100 holds every open
