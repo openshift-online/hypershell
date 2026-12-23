@@ -320,14 +320,19 @@ function nextLine(
   let text: string;
   switch (e.kind) {
     case "expecting-bundle":
-      // FLT-DLV-23.04: changes riding one expected bundle share the line.
-      text = intl.formatMessage(m.nextExpecting, {
-        changes: intl.formatList(
-          e.changes.map((c) =>
-            c.pr !== null ? `#${String(c.pr)}` : c.shortSha,
+    case "waiting-builds":
+      // FLT-DLV-23.04, FLT-DLV-23.07: changes riding one expected bundle, or
+      // whose builds have not started, share the line.
+      text = intl.formatMessage(
+        e.kind === "expecting-bundle" ? m.nextExpecting : m.nextBuilds,
+        {
+          changes: intl.formatList(
+            e.changes.map((c) =>
+              c.pr !== null ? `#${String(c.pr)}` : c.shortSha,
+            ),
           ),
-        ),
-      });
+        },
+      );
       break;
     case "renovate": {
       // FLT-DLV-23.05: a published bundle waiting on Renovate.

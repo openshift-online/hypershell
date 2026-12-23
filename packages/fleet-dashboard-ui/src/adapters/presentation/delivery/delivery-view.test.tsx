@@ -831,3 +831,120 @@ describe("DeliveryView loading and refresh (FLT-DLV-13, FLT-DLV-01)", () => {
     expect(button.getAttribute("aria-busy")).toBe("false");
   });
 });
+
+const FRESH_SHA = "998af8c".padEnd(40, "0");
+
+/** Changes just merged, newest first, the first with no build yet. */
+function freshView(shas: readonly string[]) {
+  const data = mapDelivery({
+    enabled: true,
+    stages: [
+      { key: "merged", kind: "pipeline" },
+      { key: "build", kind: "pipeline" },
+      { key: "policy", kind: "pipeline" },
+    ],
+    changes: shas.map((sha, i) => ({
+      sha,
+      shortSha: sha.slice(0, 7),
+      pr: 1593 - i,
+      mergedAt: "2026-11-25T19:10:00Z",
+      title: "Change",
+      stages: [
+        { key: "merged", state: "passed", finishedAt: "2026-11-25T19:10:00Z" },
+        {
+          key: "build",
+          state: "waiting",
+          reason: "waiting-builds",
+          startedAt: "2026-11-25T19:11:00Z",
+        },
+        { key: "policy", state: "not-started" },
+      ],
+    })),
+    now: {
+      next: [
+        {
+          kind: "waiting-builds",
+          changes: [{ sha: FRESH_SHA, shortSha: "998af8c", pr: 1593 }],
+        },
+      ],
+    },
+  });
+  return (
+    <IntlProvider locale="en" defaultLocale="en" timeZone="UTC">
+      <DeliveryView
+        state={{
+          status: "ready",
+          plane: {
+            data,
+            generatedAt: "2026-11-25T19:12:00Z",
+            stale: false,
+            error: null,
+          },
+        }}
+        selectedSha={null}
+        nowMs={Date.parse("2026-11-25T19:12:00Z")}
+        onNavigate={() => undefined}
+        onRefresh={() => undefined}
+      />
+    </IntlProvider>
+  );
+}
+
+describe("DeliveryView just after a merge (FLT-DLV-05)", () => {
+  // Verifies: FLT-DLV-05.06, FLT-DLV-23.07
+  it("waits for builds to start instead of saying no component changed", () => {
+    render(freshView([FRESH_SHA]));
+    const panel = panelOf("998af8c (#1593)").textContent.replace(/\s+/g, " ");
+    expect(panel).toContain("NowWaiting for builds to start - 1 min");
+    expect(panel).not.toContain("No component changed");
+    expect(panel).not.toContain("No component was built");
+    expect(
+      screen.getByText("Waiting for builds to start for #1593"),
+    ).toBeTruthy();
+  });
+});
+
+describe("DeliveryView strip position (FLT-DLV-03)", () => {
+  const PANEL_WIDTH = 400;
+
+  /** Lays the panels out side by side, which jsdom does not do. */
+  function stripOf(): HTMLElement {
+    const strip = screen.getByRole("list", {
+      name: "Changes on main, newest first",
+    });
+    Object.defineProperty(HTMLElement.prototype, "offsetLeft", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.parentElement === strip
+          ? Array.from(strip.children).indexOf(this) * PANEL_WIDTH
+          : 0;
+      },
+    });
+    return strip;
+  }
+
+  // Verifies: FLT-DLV-03.04
+  it.each([
+    { name: "stays at the start", before: 0, after: 0 },
+    { name: "keeps an older change in place", before: 400, after: 800 },
+  ])("$name when a newer change arrives", ({ before, after }) => {
+    const original = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetLeft",
+    );
+    try {
+      const { rerender } = render(freshView([NEW_SHA, OLD_SHA]));
+      const strip = stripOf();
+      strip.scrollLeft = before;
+      fireEvent.scroll(strip);
+      // The browser's scroll snapping holds the previous first panel.
+      strip.scrollLeft = before + PANEL_WIDTH;
+      rerender(freshView([FRESH_SHA, NEW_SHA, OLD_SHA]));
+      expect(strip.scrollLeft).toBe(after);
+    } finally {
+      if (original) {
+        Object.defineProperty(HTMLElement.prototype, "offsetLeft", original);
+      }
+    }
+  });
+});

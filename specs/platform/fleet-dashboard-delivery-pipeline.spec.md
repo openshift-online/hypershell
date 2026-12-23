@@ -171,6 +171,11 @@ Only the strip scrolls sideways; the page SHALL NOT. The strip SHALL be
 reachable and scrollable by keyboard, and SHALL show that more panels exist
 past each edge.
 
+When a refresh adds a newer change while the strip is at its start, the strip
+SHALL stay at its start, so the new change's panel is in view. When the user has
+scrolled to older changes, a refresh SHALL NOT move the panels they are
+looking at.
+
 The sideways strip is an approved departure from the web console
 `responsive-behavior` foundation, which avoids horizontal scrolling
 (`specs/web-console/patterns/foundations/responsive-behavior.md`). The panels
@@ -207,6 +212,13 @@ may be conveyed only by a graphic.
 - THEN the newest change's panel SHALL be first, at the left
 - AND the strip SHALL scroll sideways to the oldest change
 - AND the page SHALL NOT scroll sideways
+
+#### Scenario: FLT-DLV-03.04 -- A new change arrives on an open page
+
+- GIVEN the strip is at its start
+- WHEN a refresh lists a newer change
+- THEN the new change's panel SHALL be in view, first at the left
+- AND when the user had scrolled to an older change instead, that change's panel SHALL stay in place
 
 ### Requirement: FLT-DLV-04 -- Stage state vocabulary
 
@@ -276,7 +288,21 @@ ignored, because a newer run replaced it. When every build on a commit was
 replaced this way, Build and Policy check SHALL be Not needed with the reason
 "Build replaced". When a change has no component build check run, Build and
 Policy check SHALL be Not needed with the reason "No component changed", and
-the change SHALL ride with its first bundle.
+the change SHALL ride with its first bundle, except while its builds may still
+start.
+
+**Builds not started yet.** Konflux creates the build check runs a few seconds
+after the commit reaches `main`, so a commit with no build check run is not yet
+known to have changed no component. For 2 minutes after the commit reached
+`main`, while it has no component build check run and no bundle contains it,
+its Build stage SHALL be Waiting with the reason "Waiting for builds to start",
+and its Policy check and Release stages SHALL be Not started. The change
+panel SHALL NOT say meanwhile that no component changed or was built. A commit's own
+date can be many minutes earlier than its arrival on `main`, because a merge
+queue creates the commit before it checks it. The BFF SHALL therefore count the
+2 minutes from the later of the commit's date and the refresh that first listed
+the commit. For the commits its first refresh lists, it SHALL use the commit's
+date alone. It SHALL make no extra call for this.
 
 **Group policy check.** Konflux also runs one policy check on the commit's
 group Snapshot, the Snapshot a release is cut from. Its check run's last name
@@ -321,6 +347,15 @@ extra call for them.
 - WHEN the row renders
 - THEN Build and Policy check SHALL read Not needed with "No component changed"
 - AND the Release stage SHALL follow the change's first bundle
+
+#### Scenario: FLT-DLV-05.06 -- Just merged, builds not started
+
+- GIVEN a commit the merge queue created 9 minutes ago, which a refresh listed for the first time 30 seconds ago
+- AND the commit has no `on-push` check run and no bundle contains it
+- WHEN the change's panel renders
+- THEN Build SHALL read Waiting with "Waiting for builds to start"
+- AND it SHALL NOT read "No component changed"
+- AND once 2 minutes have passed with no `on-push` check run, Build SHALL read Not needed with "No component changed"
 
 #### Scenario: FLT-DLV-05.03 -- Failed build
 
@@ -907,6 +942,14 @@ bundle source's cache with no extra call. Completed check runs and pending
 bundle contents SHALL be cached by full SHA or digest, because they are
 immutable. Pending-bundle compare results SHALL use the shared compare cache.
 
+GitHub returns at most 100 check runs per call, newest first, so a commit's
+builds can be past the first 100. Each check-runs read above that lists a
+commit's runs SHALL read every run: one call, plus one call per further 100
+runs, up to 10 calls. When any of those calls fails, or the commit has more
+runs than that, the whole read SHALL count as failed, and the BFF SHALL keep the
+check runs of the last good read. It SHALL NOT use a partial list, which would
+show a change that built components as "No component changed".
+
 | Setting | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `FD_DELIVERY_BUNDLE_REPOSITORY` | yes, to enable the plane | none | Registry repository that holds `release-bundle-*` tags. When unset, `/api/delivery` returns `enabled: false`. |
@@ -949,6 +992,13 @@ Other check runs on the commit SHALL NOT affect settling.
 - WHEN the BFF refreshes again
 - THEN it SHALL read C's check runs again
 - AND C's Build stage SHALL read Passed
+
+#### Scenario: FLT-DLV-12.03 -- A commit with more than 100 check runs
+
+- GIVEN change C has 110 check runs, and its api-server build is among the 10 oldest
+- WHEN the BFF reads C's check runs
+- THEN it SHALL make two calls and C's Build stage SHALL follow the api-server build
+- AND when the second call fails, C SHALL keep its last good check runs, or read Unknown when it has none
 
 ### Requirement: FLT-DLV-13 -- Per-source degradation
 
@@ -1416,6 +1466,9 @@ It SHALL answer three questions:
      #<pr> - about <time>". The time is the merge time plus the remaining
      Build, Policy check, and Release estimates. Changes that will ride the
      same bundle SHALL share one line.
+   - **Waiting for builds**, for the changes whose builds have not started yet
+     (FLT-DLV-05): "Waiting for builds to start for #<pr>", on one line for all
+     of them, with no expected time.
    - **Waiting on Renovate**, for each published bundle that is not locked
      yet: its identicon and alias, and "Waiting for Renovate", "PR #n open,
      checks running", "PR #n checks passed", or "PR #n checks failed"
@@ -1484,6 +1537,12 @@ Unknown (FLT-DLV-13), the panel SHALL say which answer it cannot give.
 - WHEN the panel renders
 - THEN the GitOps head SHALL read "Same as <B1 alias> - no new code"
 - AND a GitOps head whose bundle changed any component revision SHALL NOT read it
+
+#### Scenario: FLT-DLV-23.07 -- Builds not started yet
+
+- GIVEN #1593 reached `main` 30 seconds ago and has no build check run yet
+- WHEN the panel renders
+- THEN Next SHALL read "Waiting for builds to start for #1593"
 
 ### Requirement: FLT-DLV-24 -- Times and bundle identity
 
