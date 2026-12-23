@@ -120,8 +120,8 @@
     "sha256": "f1af6af336fa54cf683b06a6d19d7b88f76a8d0a6046ffc720142bb28325b32b"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/aarch64/Packages/l/libattr-2.6.0-9.1.hum1.aarch64.rpm",
-    "sha256": "56c33544020f0edd97ea632bae120665385d6ff5fc6f3182b7ad9eba2ecc6355"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/aarch64/Packages/l/libattr-2.6.0-2.2.hum1.aarch64.rpm",
+    "sha256": "c6831ee836f62a2136993e9c96bf5e4cd3055b615227bbce33a9fece49393104"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/aarch64/Packages/l/libbrotli-1.2.1-1.hum1.aarch64.rpm",

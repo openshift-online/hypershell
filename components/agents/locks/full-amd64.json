@@ -308,8 +308,8 @@
     "sha256": "048bc8f06d4f4cc988cb56b76fe7be90e9ebb811e125089f8a4cee2e37a2714d"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libattr-2.6.0-9.1.hum1.x86_64.rpm",
-    "sha256": "6e3c2be2eaca96854af4c96ea846d0af9bd7e45fc0d736ddfa79943783d22238"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libattr-2.6.0-2.2.hum1.x86_64.rpm",
+    "sha256": "b42d53c7bba8b62ecd1c3c1be76164f704517d44f67a198297cd6ed9a25ef0a0"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libblkid-2.42.4-2.1.hum1.x86_64.rpm",
