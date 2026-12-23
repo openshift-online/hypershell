@@ -29,7 +29,7 @@ func TestSummaryNamesEveryRoutingRecord(t *testing.T) {
 		{Gateway{WorkspaceMode: "managed", Routing: &legacy}, "Service routing: legacy"},
 		{Gateway{WorkspaceMode: "managed", Routing: &disabled}, "Service routing: direct"},
 		{Gateway{WorkspaceMode: "managed"}, "Service routing: not recorded"},
-		{Gateway{WorkspaceMode: "operator"}, "Service routing: not applicable"},
+		{Gateway{WorkspaceMode: "shared"}, "Service routing: not applicable"},
 		{Gateway{WorkspaceMode: "managed", Routing: &disabled, CutoverPhase: "switching", CutoverReason: "image_digest_changed"}, "Service routing cutover: switching (image_digest_changed. HyperShell cannot prove"},
 	}
 	for _, c := range cases {

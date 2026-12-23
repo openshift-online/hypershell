@@ -234,17 +234,18 @@ func TestValidateGatewayConfig_SandboxRuntimeImage(t *testing.T) {
 
 // TestValidateGatewayConfigWorkspaceMode covers the reconcile-time vocabulary
 // check for the OpenShell workspace mode (openshell-gateway.spec.md, "Gateway
-// Workspace Mode"): the three chart-supported values pass, and anything else
-// fails, including an empty mode, which must never fall back to the chart
+// Workspace Mode"): shared and managed pass, and anything else fails,
+// including the chart's operator mode, which HyperShell never provisions, and an
+// empty mode, which must never fall back to the chart
 // default.
 // Verifies: OSG-CORE-18.03, OSG-CORE-18.09
 func TestValidateGatewayConfigWorkspaceMode(t *testing.T) {
-	for _, mode := range []string{"shared", "managed", "operator"} {
+	for _, mode := range []string{"shared", "managed"} {
 		if err := ValidateGatewayConfig(GatewayConfig{WorkspaceMode: mode}); err != nil {
 			t.Errorf("ValidateGatewayConfig(workspaceMode=%q) error = %v, want nil", mode, err)
 		}
 	}
-	for _, mode := range []string{"combined", "Managed", ""} {
+	for _, mode := range []string{"operator", "combined", "Managed", ""} {
 		err := ValidateGatewayConfig(GatewayConfig{WorkspaceMode: mode})
 		if err == nil {
 			t.Errorf("ValidateGatewayConfig(workspaceMode=%q) = nil, want error", mode)

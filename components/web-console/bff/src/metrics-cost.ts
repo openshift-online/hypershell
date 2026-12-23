@@ -169,7 +169,7 @@ const namespaceName = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/u;
 /**
  * PromQL regex for a gateway set: `openshell-<id>` for every gateway plus
  * `openshell-<id>-<workspace>` for managed-mode gateways (WEB-COST-04
- * "Gateway namespaces"). Operator-mode workspace namespaces are excluded.
+ * "Gateway namespaces"). Shared-mode workspace namespaces are excluded.
  */
 export function gatewayNamespaceRegex(
   gateways: readonly CostGateway[],

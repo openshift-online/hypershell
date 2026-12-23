@@ -24,9 +24,9 @@ func TestValuesBuilderRendersTheManagedRoutingDecision(t *testing.T) {
 		{managedWorkspaceModeValue, &off, false},
 		// A legacy gateway renders its routing on explicitly.
 		{managedWorkspaceModeValue, &on, true},
-		// Shared and operator gateways keep gateway-mediated routing.
+		// Shared gateways keep gateway-mediated routing.
 		{"shared", nil, true},
-		{"operator", &off, true},
+		{"shared", &off, true},
 	} {
 		b := &ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: tc.mode, GatewayServiceRouting: tc.decision}}
 		if got := b.gatewayServiceRouting(); got != tc.want {
