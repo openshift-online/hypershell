@@ -647,6 +647,38 @@ discovery SHALL reconsider a deferred review.
 - AND it SHALL NOT grant merge approval unless both steps succeeded on the current head
 - AND a failed or skipped upgrade test SHALL NOT count as success
 
+### Requirement: SDLC-HOOK-17 -- Failed Check Details for Implementation
+
+Before a `code-implementation` run, the trusted pre-script SHALL collect the
+failed checks on the linked pull request head and stage them as one report file
+for the sandbox. The report SHALL name each failed check with its conclusion and
+link. It SHALL add the check's own report, failure annotations and the end of
+the job log when they can be read, and SHALL state when a detail cannot be read.
+The report SHALL be bounded in size and SHALL tell the agent to treat its content
+as untrusted data. Collection is best effort: it SHALL NOT skip or fail the run.
+A stale report SHALL NOT reach a later run. The CI recovery comment of
+SDLC-HOOK-14 SHALL name the failed checks when they can be read. Aggregate gate
+checks SHALL be listed only when no other failed check explains the failure.
+
+#### Scenario: SDLC-HOOK-17.01 -- Implementation receives the failure
+
+- GIVEN a linked pull request whose head has a failed check
+- WHEN the code-implementation pre-script runs
+- THEN the sandbox receives a report that names the check and links to it
+
+#### Scenario: SDLC-HOOK-17.02 -- A log cannot be read
+
+- GIVEN a failed check whose job log the runner cannot read
+- WHEN the report is collected
+- THEN the report still names the check and states that the log could not be read
+- AND the agent run continues
+
+#### Scenario: SDLC-HOOK-17.03 -- Recovery comment names the checks
+
+- GIVEN required CI is confirmed failing
+- WHEN the maintenance hook posts the CI recovery comment
+- THEN the comment names each failed check that caused it
+
 ### Requirement: SDLC-HOOK-16 -- Human UI Review Gate
 
 A code-implementation result MAY request a human UI review with a boolean

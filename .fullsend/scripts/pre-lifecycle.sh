@@ -182,6 +182,18 @@ fi
 # list so set -e cannot abort inside it.
 stage_issue_images || echo "pre-lifecycle: issue image staging failed; continuing without images" >&2
 
+# Stage the failed checks for the implementation agent (SDLC-HOOK-17). It shares
+# the per-run host staging directory of the issue images, so hosted and local
+# runners need no extra variable. Best-effort, like the images.
+if [[ -n "${FULLSEND_ISSUE_IMAGES_DIR:-}" ]]; then
+  ci_report="${FULLSEND_ISSUE_IMAGES_DIR}/ci-failures.md"
+  rm -f "${ci_report}"
+  if [[ "${PHASE}" == code-implementation && -n "${recorded_pr_head_sha}" ]]; then
+    python3 -I "${_dir}/lib/ci-failures.py" "${REPO}" "${recorded_pr_head_sha}" "${ci_report}" \
+      || echo "pre-lifecycle: could not collect failed checks; continuing without them" >&2
+  fi
+fi
+
 _relay skipped false
 
 echo "pre-lifecycle: ${PHASE} prerequisites satisfied for ${REPO}#${NUMBER}" >&2

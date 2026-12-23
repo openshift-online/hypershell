@@ -12,6 +12,10 @@ providers:
   - providers/hypershell-quay-tags.yaml
   - providers/hypershell-vertex.yaml
 host_files:
+  # Failed checks on the linked PR head, staged by the pre-script (SDLC-HOOK-17).
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/ci-failures.md
+    dest: /tmp/ci-failures/report.md
+    optional: true
   # Authorized issue images staged by scripts/lib/issue-images.sh (pre-script).
   # Keep in sync with ISSUE_IMAGES_MAX there.
   - src: ${FULLSEND_ISSUE_IMAGES_DIR}/manifest.json
