@@ -66,6 +66,14 @@ func (noopEvents) FindByIDs(ctx context.Context, ids []string) (api.EventList, *
 func (noopEvents) FindUnreconciled(ctx context.Context, olderThan time.Duration) (api.EventList, *errors.ServiceError) {
 	return nil, nil
 }
+
+func (noopEvents) DeleteReconciledBefore(context.Context, time.Time, int) (int64, *errors.ServiceError) {
+	return 0, nil
+}
+
+func (noopEvents) DeleteCreatedBefore(context.Context, time.Time, int) (int64, *errors.ServiceError) {
+	return 0, nil
+}
 func (noopEvents) FindBySourceAndType(ctx context.Context, source string, eventType api.EventType) (api.EventList, *errors.ServiceError) {
 	return nil, nil
 }

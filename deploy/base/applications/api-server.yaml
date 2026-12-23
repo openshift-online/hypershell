@@ -82,6 +82,12 @@ spec:
             # Absolute path: the framework default is relative to the cwd (/tmp
             # in the image). If the file is unreadable the server exits.
             - --db-rootcert=/secrets/db.rootcert
+            # Delete events table rows after one day. The max age covers events no
+            # handler reconciled. It must not be shorter than the period (default
+            # 168h) or the server refuses to start, so set both. Go durations have
+            # no day unit: use 24h, not 1d.
+            - --event-retention-period=24h
+            - --event-retention-max-age=24h
           ports:
             - containerPort: 8000
               name: http

@@ -104,6 +104,14 @@ func (e *ivEvents) FindByIDs(context.Context, []string) (api.EventList, *errors.
 func (e *ivEvents) FindUnreconciled(context.Context, time.Duration) (api.EventList, *errors.ServiceError) {
 	return nil, nil
 }
+
+func (e *ivEvents) DeleteReconciledBefore(context.Context, time.Time, int) (int64, *errors.ServiceError) {
+	return 0, nil
+}
+
+func (e *ivEvents) DeleteCreatedBefore(context.Context, time.Time, int) (int64, *errors.ServiceError) {
+	return 0, nil
+}
 func (e *ivEvents) FindBySourceAndType(context.Context, string, api.EventType) (api.EventList, *errors.ServiceError) {
 	return nil, nil
 }
