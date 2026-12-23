@@ -38,6 +38,14 @@ func (f *fakeEventService) FindByIDs(ctx context.Context, ids []string) (api.Eve
 func (f *fakeEventService) FindUnreconciled(ctx context.Context, olderThan time.Duration) (api.EventList, *errors.ServiceError) {
 	return api.EventList{}, nil
 }
+
+func (f *fakeEventService) DeleteReconciledBefore(context.Context, time.Time, int) (int64, *errors.ServiceError) {
+	return 0, nil
+}
+
+func (f *fakeEventService) DeleteCreatedBefore(context.Context, time.Time, int) (int64, *errors.ServiceError) {
+	return 0, nil
+}
 func (f *fakeEventService) FindBySourceAndType(ctx context.Context, source string, eventType api.EventType) (api.EventList, *errors.ServiceError) {
 	return api.EventList{}, nil
 }

@@ -512,6 +512,14 @@ func (e *vfEvents) FindByIDs(context.Context, []string) (api.EventList, *errors.
 func (e *vfEvents) FindUnreconciled(context.Context, time.Duration) (api.EventList, *errors.ServiceError) {
 	return nil, nil
 }
+
+func (e *vfEvents) DeleteReconciledBefore(context.Context, time.Time, int) (int64, *errors.ServiceError) {
+	return 0, nil
+}
+
+func (e *vfEvents) DeleteCreatedBefore(context.Context, time.Time, int) (int64, *errors.ServiceError) {
+	return 0, nil
+}
 func (e *vfEvents) FindBySourceAndType(context.Context, string, api.EventType) (api.EventList, *errors.ServiceError) {
 	return nil, nil
 }

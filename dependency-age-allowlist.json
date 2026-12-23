@@ -65,9 +65,9 @@
   {
     "kind": "go",
     "name": "github.com/openshift-online/rh-trex-ai/components/api-server",
-    "version": "v0.1.1-0.20261218003049-b3fb380d0f18",
-    "reason": "Adopt upstream main merge b3fb380d0f18700238f0d215349ec342483060bf (rh-trex-ai#89): TransactionMiddleware drops a buffered body the status or method cannot carry (1xx, 204, 304, HEAD) instead of logging \"Could not write response after commit\" at ERROR. After rh-trex-ai#85 reached hyp0, every successful gateway and service-account DELETE (204 with a body) logged that error; client responses were unaffected. Only components/api-server moves. The module has no release tags. Remove this age exception after 2026-12-31 or when a newer pin replaces it.",
-    "compensatingVerification": "Full-SHA pin, checksum-locked Go modules, API build, vet, and the full API test suite against the new pin. Upstream adds a unit test for the status/method rule and an integration test that reproduces the production log line without the fix and passes with it."
+    "version": "v0.1.1-0.20261223101426-6fdcc79133d5",
+    "reason": "Adopt upstream main merge 6fdcc79133d5e173b7aac7d65ad17456d1b93ec7 (rh-trex-ai#83 and #90): background retention job for the events table, which nothing else prunes (4.9M rows on hyp0 on 2026-12-23), and the startup fix without which that job and the sync job never run. Only components/api-server moves. The module has no release tags. Remove this age exception after 2027-01-06 or when a newer pin replaces it.",
+    "compensatingVerification": "Full-SHA pin, checksum-locked Go modules, API build, vet, and the API test suite against the new pin. The migration and the retention flags were also run against a throwaway PostgreSQL."
   },
   {
     "kind": "go",
