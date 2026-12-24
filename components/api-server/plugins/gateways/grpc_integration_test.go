@@ -44,7 +44,7 @@ func TestGRPCGatewayCRUD(t *testing.T) {
 	// additional_ca_bundle.
 	grpcClient, clusterID := newControlPlaneGatewayClient(t, h)
 	ctx := context.Background()
-	additionalCABundle := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+	additionalCABundle := gateways.TestAdditionalCACertificate
 
 	createReq := &pb.CreateGatewayRequest{
 		Name:               "TestName",

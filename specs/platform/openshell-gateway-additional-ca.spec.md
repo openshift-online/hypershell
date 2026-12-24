@@ -148,7 +148,8 @@ in depth behind the API boundary).
 
 - GIVEN a Gateway create or update request with `additional_ca_bundle` that is
   not one or more PEM certificate blocks (empty after trim, DER bytes, private
-  key blocks, non-PEM text) or exceeds the API size bound (256 KiB)
+  key blocks, non-PEM text), contains a block that does not parse as an X.509
+  certificate, or exceeds the API size bound (256 KiB)
 - WHEN the request is submitted
 - THEN the API server SHALL reject it with a validation error naming the field
   and the reason, WITHOUT persisting the gateway change
@@ -297,7 +298,8 @@ rather than duplicating it:
    `migrationAddAdditionalCABundle`, presenters, and the PLAT-DATA-23
    field-policy classification (user-writable, the allowlist amendment).
 2. **API validation** (`additional_ca_bundle_validation.go`): PEM CERTIFICATE
-   blocks only, no `PRIVATE KEY`, no other `BEGIN` block types, at most 256 KiB
+   blocks only, each a parseable X.509 certificate, no `PRIVATE KEY`, no other
+   `BEGIN` block types, at most 256 KiB
    (comfortably under the upstream ~1 MiB ConfigMap bound). Field-naming
    validation errors that never echo contents; REST PATCH distinguishes omitted
    from explicit null (both null and empty string clear).
