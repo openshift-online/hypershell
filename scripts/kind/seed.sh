@@ -35,6 +35,13 @@ require_cluster
 
 # --- Seed Gateway via REST API ---
 header "Gateway Provisioning"
+# After Docker restarts the node can be Ready while the API migration init
+# container is still waiting for PostgreSQL. A forward to that pod exits at once.
+if ! kube rollout status deployment/hypershell-api-server -n "${KIND_NAMESPACE}" --timeout=5m; then
+  warn "API server rollout failed; skipping gateway seeding"
+  if seed_strict; then exit 1; fi
+  exit 0
+fi
 SEED_TMP_DIR="$(mktemp -d -t hypershell-kind-seed.XXXXXX)"
 PF_LOG="${SEED_TMP_DIR}/port-forward.log"
 PF_PID=""
@@ -88,8 +95,10 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 if [[ -z "${api_reachable}" ]]; then
-  warn "API server did not answer through the port-forward; seeding may fail"
+  warn "API server did not answer through the port-forward; skipping gateway seeding"
   warn "port-forward log: $(cat "${PF_LOG}" 2>/dev/null)"
+  if seed_strict; then exit 1; fi
+  exit 0
 fi
 
 # Keycloak --import-realm does not update existing users when keycloak.yaml
@@ -100,8 +109,8 @@ reconcile_keycloak_seed_users
 # Obtain a Bearer token from Keycloak for API calls.
 API_AUTH_HEADER=""
 info "Obtaining API token from Keycloak..."
-# Use the Gateway-routed Keycloak URL instead of port-forwarding.
-# Keycloak is accessible via HTTPRoute at keycloak.hypershell.localhost.
+# Reuse the origin selected by reconcile_keycloak_seed_users, including
+# KIND_KEYCLOAK_URL when the caller supplies a local Keycloak forward.
 #
 # Seed with the admin resource-owner (password) token, NOT the control-plane
 # client-credentials token. The kind overlay runs with JWT authentication on
@@ -123,7 +132,7 @@ info "Obtaining API token from Keycloak..."
 # only because everything is warm by then. Retry until Keycloak answers with a
 # token (or we time out) so the first run seeds successfully. Mirrors the
 # API-server port-forward readiness loop above.
-KC_TOKEN_URL="https://${KEYCLOAK_HOSTNAME}/realms/hypershell/protocol/openid-connect/token"
+KC_TOKEN_URL="${KEYCLOAK_BASE_URL}/realms/hypershell/protocol/openid-connect/token"
 API_TOKEN=""
 TOKEN_RESP=""
 for _ in $(seq 1 30); do

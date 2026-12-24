@@ -4,9 +4,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "${SCRIPT_DIR}/lib.sh"
+# shellcheck source=cloud-provider.sh
+source "${SCRIPT_DIR}/cloud-provider.sh"
 
 header "Cluster"
-if ! kube cluster-info 2>/dev/null; then
+if ! use_kind_kubeconfig 2>/dev/null || ! kube cluster-info 2>/dev/null; then
   warn "Cluster '${KIND_CLUSTER_NAME}' is not running"
   exit 0
 fi
@@ -112,19 +114,15 @@ esac
 echo ""
 
 PORT_SUFFIX=""
-HTTP_PORT_SUFFIX=""
-if [[ -z "${PF_ACTIVE}" ]]; then
-  PROXY_CONTAINER=$(${CONTAINER_ENGINE} ps -q --filter "name=kindccm-gw" 2>/dev/null | head -1)
-  if [[ -n "${PROXY_CONTAINER}" ]]; then
-    GW_PORT=$(${CONTAINER_ENGINE} port "${PROXY_CONTAINER}" 443 2>/dev/null | head -1 | cut -d: -f2)
-    if [[ -n "${GW_PORT}" ]]; then
-      PORT_SUFFIX=":${GW_PORT}"
-    fi
-    KC_HTTP_PORT=$(${CONTAINER_ENGINE} port "${PROXY_CONTAINER}" 8080 2>/dev/null | head -1 | cut -d: -f2)
-    if [[ -n "${KC_HTTP_PORT:-}" ]]; then
-      HTTP_PORT_SUFFIX=":${KC_HTTP_PORT}"
-    fi
+PROXY_CONTAINER=$(gateway_proxy)
+if [[ -n $PROXY_CONTAINER ]]; then
+  GW_PORT=$(gateway_port "$PROXY_CONTAINER" 2>/dev/null || true)
+  if [[ -n $GW_PORT && -n $PF_ACTIVE ]] &&
+     ! grep -Eq "(port |redir ports )${GW_PORT}([^0-9]|$)" <<< "${PF_RULES:-}${IPT_RULES:-}"; then
+    warn "Host forwarding does not point to ${KIND_CLUSTER_NAME} - run make kind-fix-ports for this cluster"
+    PF_ACTIVE=""
   fi
+  if [[ -n $GW_PORT && -z $PF_ACTIVE ]]; then PORT_SUFFIX=":${GW_PORT}"; fi
 fi
 
 header "Access"

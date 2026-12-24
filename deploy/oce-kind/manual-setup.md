@@ -10,8 +10,8 @@ for the Makefile command.
 
 ## Prerequisites and source
 
-Use Linux with Docker, kind 0.31.0, kubectl, Helm 3, kustomize, Go, Node.js, jq, curl with HTTP/2,
-OpenSSL, flock (from util-linux), Python 3.11 or newer with PyYAML, and registry/GitHub access. This run
+Use Linux or macOS with Docker, kind 0.31.0, kubectl, kustomize, Go, Node.js, jq, curl with HTTP/2,
+OpenSSL, Python 3.11 or newer with PyYAML, and registry/GitHub access. This run
 uses Kubernetes 1.35.0, Envoy Gateway 1.6.7, and the HyperShell versions in
 [`OPENSHELL_VERSION`](../../OPENSHELL_VERSION) and [`Makefile`](../../Makefile).
 Allow about 16 GiB of RAM for the running stack and additional RAM and disk for
@@ -44,7 +44,9 @@ export OCE_REPO=/absolute/path/to/openclaw-enterprise  # change this
 export OCE_KIND_STATE="$HOME/.local/state/oce-hypershell-kind"  # choose a new path for a new cluster
 export KUBECONFIG="$OCE_KIND_STATE/kubeconfig"
 export CONTAINER_ENGINE=docker KIND_EXPERIMENTAL_PROVIDER=docker
-export KIND_CLUSTER_NAME=hypershell-oce KIND_NO_SUDO=true
+export KIND_CLUSTER_NAME=hypershell-oce
+# cloud-provider-kind needs root on macOS; elsewhere leave host networking untouched.
+if [[ $(uname -s) != Darwin ]]; then export KIND_NO_SUDO=true; fi
 export KIND_HOT_RELOAD=false LOCAL_IMAGES=true
 export CPK_LOG="$OCE_KIND_STATE/cpk.log"
 # This Docker host exposes the development gateway on IPv4.
@@ -239,16 +241,16 @@ controller and Agent runtime references remain immutable.
 
 ## Install OCE and connect it to OpenShell
 
-OCE's installation CLI requires Helm 3. If the host has Helm 4, extract the
-pinned Helm 3.14 binary from the HyperShell controller image built above. Isolate
-plugins so host Helm 4 plugins cannot interfere:
+OCE's installation CLI requires Helm 3. Build a host-native Helm 3 from the
+pinned module the HyperShell controller image also uses, so this works on Linux
+and macOS even when the host has Helm 4. Isolate plugins so host Helm 4 plugins
+cannot interfere:
 
 ```bash
 if bash -euo pipefail <<'PREPARE_HELM'
 mkdir -p "$OCE_KIND_STATE/bin" "$OCE_KIND_STATE/helm-plugins"
-container=$(docker create localhost/hypershell-controller:dev)
-docker cp "$container:/usr/local/bin/helm" "$OCE_KIND_STATE/bin/helm"
-docker rm "$container"
+go -C "$HYPERSHELL_REPO/components/control-plane/tools/helm" build -trimpath \
+  -o "$OCE_KIND_STATE/bin/helm" helm.sh/helm/v3/cmd/helm
 export PATH="$OCE_KIND_STATE/bin:$PATH"
 export HELM_PLUGINS="$OCE_KIND_STATE/helm-plugins"
 helm version --short

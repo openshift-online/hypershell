@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Render the existing OCE OpenShell profile for this HyperShell-owned gateway."""
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -58,11 +59,42 @@ api_addresses = sorted({address for item in endpoints["items"] for endpoint in i
 api_ports = {port["port"] for item in endpoints["items"] for port in item["ports"]}
 assert len(api_ports) == 1, "expected one Kubernetes API backend port"
 database_addresses = [database["spec"]["clusterIP"], *[pod["status"]["podIP"] for pod in database_pods["items"]]]
+
+
+def cluster_ranges():
+    """Return the Pod, Service and node ranges OCE Compute must protect (network.excludedCidrs).
+
+    Mirrors OCE's own discovery in scripts/setup-channel-egress, but stops on an
+    incomplete inventory instead of warning: this setup owns the whole cluster.
+    """
+    ranges = set()
+    nodes = get("get", "nodes")["items"]
+    services = get("get", "servicecidrs")["items"]
+    if not nodes or not services:
+        raise SystemExit("Cluster range discovery found no nodes or ServiceCIDRs.")
+    for node in nodes:
+        pod_cidrs = node.get("spec", {}).get("podCIDRs", [])
+        if not pod_cidrs:
+            raise SystemExit(f"Node {node['metadata']['name']} has no Pod CIDR.")
+        ranges.update(ipaddress.ip_network(cidr, strict=True) for cidr in pod_cidrs)
+        for address in node.get("status", {}).get("addresses", []):
+            if address.get("type") in ("InternalIP", "ExternalIP"):
+                ip = ipaddress.ip_address(address["address"])
+                ranges.add(ipaddress.ip_network(f"{ip}/{ip.max_prefixlen}"))
+    for item in services:
+        cidrs = item.get("spec", {}).get("cidrs", [])
+        if not cidrs:
+            raise SystemExit(f"ServiceCIDR {item['metadata']['name']} has no ranges.")
+        ranges.update(ipaddress.ip_network(cidr, strict=True) for cidr in cidrs)
+    return [str(network) for network in sorted(ranges, key=lambda n: (n.version, n))]
+
+
 hostname = "occ-gateway-362888b35fce.envoy-gateway-system.svc.cluster.local"
+# Older OCE templates ignore the unused excludedCidrs argument.
 installation = render("installation.jq", {
     "cluster": "hypershell-oce", "runtime": images["runtime"], "storageClass": "standard",
     "hostname": hostname, "openshellIP": service["spec"]["clusterIP"],
-}, {"proxyCidrs": ["127.0.0.1/32"]})
+}, {"proxyCidrs": ["127.0.0.1/32"], "excludedCidrs": cluster_ranges()})
 backend = installation["backend"][0]["configuration"]
 backend["endpoint"] = f"https://openshell-gateway.{gateway_namespace}.svc:8080"
 # The chart mounts the CA bundle and client secret named in values.json at these paths.

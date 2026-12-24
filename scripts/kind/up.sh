@@ -4,6 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "${SCRIPT_DIR}/lib.sh"
+# shellcheck source=cloud-provider.sh
+source "${SCRIPT_DIR}/cloud-provider.sh"
 
 header "HyperShell Local Development Environment"
 echo ""
@@ -101,43 +103,7 @@ cpk_healthy() {
   return 0
 }
 
-start_cpk() {
-  # Remove orphaned proxy containers before launching. A fresh daemon binds its
-  # xDS server to a new port; proxies left over from a prior daemon keep
-  # pointing at the dead xDS port and serve stale config (e.g. old Service
-  # ClusterIPs), which surfaces as 503s through the Gateway. Deleting them forces
-  # a clean rebuild against the current cluster.
-  local stale
-  stale=$(${CONTAINER_ENGINE} ps -aq --filter "name=kindccm" 2>/dev/null || true)
-  if [[ -n "${stale}" ]]; then
-    info "Removing stale cloud-provider-kind proxy containers..."
-    # shellcheck disable=SC2086
-    ${CONTAINER_ENGINE} rm -f ${stale} >/dev/null 2>&1 || true
-  fi
-
-  info "Starting cloud-provider-kind..."
-  if nohup cloud-provider-kind --enable-lb-port-mapping >"${CPK_LOG}" 2>&1 &
-     sleep 2 && pgrep -f "cloud-provider-kind" >/dev/null 2>&1; then
-    CPK_RUNNING=true
-    record_cpk_sha "$(cpk_expected_sha)"
-    success "cloud-provider-kind started (without sudo)"
-  elif [[ "${HAVE_SUDO}" == "true" ]]; then
-    info "Retrying with sudo..."
-    sudo -E nohup cloud-provider-kind --enable-lb-port-mapping >"${CPK_LOG}" 2>&1 &
-    sleep 2
-    if pgrep -f "cloud-provider-kind" >/dev/null 2>&1; then
-      CPK_RUNNING=true
-      record_cpk_sha "$(cpk_expected_sha)"
-      success "cloud-provider-kind started (with sudo)"
-    else
-      error "cloud-provider-kind failed to start - check ${CPK_LOG}"
-      exit 1
-    fi
-  else
-    warn "cloud-provider-kind requires sudo on this system - will use kubectl port-forward instead"
-  fi
-}
-
+CPK_PID=$(cpk_pid)
 if ! command -v cloud-provider-kind >/dev/null 2>&1; then
   if [[ "${HAVE_SUDO}" == "true" ]]; then
     error "cloud-provider-kind not found in PATH"
@@ -146,24 +112,27 @@ if ! command -v cloud-provider-kind >/dev/null 2>&1; then
   else
     warn "cloud-provider-kind not found - will use kubectl port-forward instead"
   fi
-elif pgrep -f "cloud-provider-kind" >/dev/null 2>&1; then
+elif [[ -n $CPK_PID ]]; then
   # A cloud-provider-kind is already running. Restarting it republishes the
   # gateway LoadBalancer on NEW random host ports (docker `--publish 443/tcp`
   # with no fixed host port), which invalidates the pfctl rules, cluster
   # CoreDNS, and in-cluster DNAT pinned to the old ports and breaks access on
   # https://localhost:443. So restart only when we must: the pinned build has
   # changed (the running commit differs from the SHA `make kind-prereqs` just
-  # built), the daemon is wedged (cannot list clusters), or the user forces it
+  # built), the daemon cannot list clusters or serve xDS, or the user forces it
   # with KIND_RESTART_CPK=true. Otherwise reuse the instance and keep its ports
   # stable. A missing/unknown running-marker counts as a mismatch, biasing
   # toward a restart so the pinned build is guaranteed.
   EXPECTED_SHA="$(cpk_expected_sha)"
   RUNNING_SHA="$(cpk_running_sha)"
+  PROXY_CONTAINER=$(gateway_proxy)
   needs_restart=true
   if [[ "${KIND_RESTART_CPK:-}" == "true" ]]; then
     info "KIND_RESTART_CPK=true - restarting cloud-provider-kind..."
   elif [[ "${RUNNING_SHA}" != "${EXPECTED_SHA}" ]]; then
     info "cloud-provider-kind is ${RUNNING_SHA:-unknown}, pinned build is ${EXPECTED_SHA:-unknown} - restarting to pick it up..."
+  elif cpk_stale_listener "$PROXY_CONTAINER"; then
+    info "Restarting cloud-provider-kind on the current host address..."
   elif ! cpk_healthy; then
     warn "cloud-provider-kind already running but unhealthy (cannot list clusters) - restarting"
     info "  See ${CPK_LOG} for the underlying error"
@@ -171,10 +140,7 @@ elif pgrep -f "cloud-provider-kind" >/dev/null 2>&1; then
     needs_restart=false
   fi
   if [[ "${needs_restart}" == "true" ]]; then
-    pkill -f "cloud-provider-kind" 2>/dev/null || true
-    [[ "${HAVE_SUDO}" == "true" ]] && sudo pkill -f "cloud-provider-kind" 2>/dev/null || true
-    sleep 2
-    start_cpk
+    start_cpk "$CPK_PID"
   else
     info "Reusing cloud-provider-kind (rev ${RUNNING_SHA:-unknown}) - up to date, keeps LB ports stable"
     info "Set KIND_RESTART_CPK=true to force a restart."
@@ -272,6 +238,12 @@ preload_sandbox_image() (
   if ${CONTAINER_ENGINE} save "${sandbox_image}" -o "${archive}" && \
     kind load image-archive "${archive}" --name "${KIND_CLUSTER_NAME}"; then
     success "Sandbox image loaded into Kind"
+  # Docker's containerd image store saves a multi-platform index without the
+  # other platforms' content, which kind's --all-platforms import rejects.
+  # Pulling through the node's CRI fetches only the node's platform.
+  elif info "Archive import failed - pulling the sandbox image inside the Kind node..." && \
+    ${CONTAINER_ENGINE} exec "${KIND_CLUSTER_NAME}-control-plane" crictl pull "${sandbox_image}"; then
+    success "Sandbox image pulled inside Kind"
   else
     warn "Sandbox image preload failed - continuing; sandbox pods can pull at runtime"
   fi
@@ -963,10 +935,10 @@ if [[ "${CPK_RUNNING}" == "true" ]]; then
     # On macOS the container IPs are not routable, so --enable-lb-port-mapping
     # publishes an ephemeral host port.  Discover it for the banner URLs.
     info "Discovering Gateway proxy port..."
-    for j in $(seq 1 15); do
-      PROXY_CONTAINER=$(${CONTAINER_ENGINE} ps -q --filter "name=kindccm-gw" 2>/dev/null | head -1)
+    for _ in {1..15}; do
+      PROXY_CONTAINER=$(gateway_proxy)
       if [[ -n "${PROXY_CONTAINER}" ]]; then
-        GATEWAY_PORT=$(${CONTAINER_ENGINE} port "${PROXY_CONTAINER}" 443 2>/dev/null | head -1 | cut -d: -f2)
+        GATEWAY_PORT=$(gateway_port "${PROXY_CONTAINER}" 2>/dev/null || true)
         if [[ -n "${GATEWAY_PORT}" ]]; then break; fi
       fi
       sleep 2
@@ -981,7 +953,7 @@ if [[ "${CPK_RUNNING}" == "true" ]]; then
       stop_port_forward
       start_port_forward "${GATEWAY_PORT}"
     else
-      warn "Could not discover Gateway proxy port - check '${CONTAINER_ENGINE} ps --filter name=kindccm-gw'"
+      warn "Could not discover the HTTPS port for ${KIND_CLUSTER_NAME}/${KIND_NAMESPACE}/hypershell-gw"
     fi
   else
     warn "Gateway has no address after 60s - cloud-provider-kind is not assigning addresses"
