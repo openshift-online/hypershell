@@ -47,9 +47,9 @@ func inMembershipRequest(fn func(ctx context.Context)) {
 	fn(ctx)
 }
 
-// storedAccount stores a ready openshell-user account on gatewayID, and the
-// gateway and creator rows its foreign keys need.
-func storedAccount(gatewayID string) *OpenShellGatewayServiceAccount {
+// storedGateway stores the gateway and creator rows that the foreign keys of a
+// service account need.
+func storedGateway(gatewayID string) {
 	Expect(membershipSession().Exec(
 		`INSERT INTO users (id, username, created_at, updated_at)
 		VALUES ('creator', 'creator', now(), now()) ON CONFLICT (id) DO NOTHING`,
@@ -58,6 +58,12 @@ func storedAccount(gatewayID string) *OpenShellGatewayServiceAccount {
 		`INSERT INTO gateways (id, name, workspace_mode, created_at, updated_at)
 		VALUES (?, ?, 'managed', now(), now()) ON CONFLICT (id) DO NOTHING`, gatewayID, gatewayID,
 	).Error).NotTo(HaveOccurred())
+}
+
+// storedAccount stores a ready openshell-user account on gatewayID, and the
+// rows its foreign keys need.
+func storedAccount(gatewayID string) *OpenShellGatewayServiceAccount {
+	storedGateway(gatewayID)
 	id := api.NewID()
 	account := &OpenShellGatewayServiceAccount{
 		GatewayID: gatewayID, Name: "bot-" + id, CredentialType: CredentialTypeClientSecret,

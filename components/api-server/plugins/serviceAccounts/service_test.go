@@ -987,7 +987,8 @@ func TestOrphanCleanupRequiresLocalResourceOwnership(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			dao := newMemoryDAO()
 			kc := &fakeKeycloak{configured: true, managedClients: []ManagedClient{{UUID: "foreign-client", GatewayID: "foreign-gateway", ServiceAccountID: "foreign-account"}}}
-			service := newTestServiceWith(dao, kc, testBindings("creator", "gateway:viewer"), time.Now().UTC(), test.gateway, &countingLockFactory{})
+			locks := &countingLockFactory{}
+			service := newTestServiceWith(dao, kc, testBindings("creator", "gateway:viewer"), time.Now().UTC(), test.gateway, locks)
 			err := service.ReconcileOnce(t.Context())
 			if (err != nil) != test.wantError {
 				t.Fatalf("ReconcileOnce() error = %v, wantError %v", err, test.wantError)
@@ -998,6 +999,7 @@ func TestOrphanCleanupRequiresLocalResourceOwnership(t *testing.T) {
 			if len(kc.deletedUUIDs) != 0 || kc.disableCalls != 0 || kc.deleteManagedCalls != 0 {
 				t.Fatal("cleanup changed a client without local ownership evidence")
 			}
+			assertBalancedLock(t, locks, 0)
 		})
 	}
 }
@@ -1228,6 +1230,17 @@ func TestLifecycleMutationsSerializeThroughThePerGatewayLock(t *testing.T) {
 		seedReady(dao)
 		if err := svc.CleanupGateway(t.Context(), "gateway-id", nil); err != nil {
 			t.Fatalf("CleanupGateway() error = %v", err)
+		}
+		assertBalancedLock(t, locks, 1)
+	})
+	t.Run("orphan cleanup acquires and releases the lock", func(t *testing.T) {
+		_, kc, locks, svc := newLockedService()
+		kc.managedClients = []ManagedClient{{UUID: "orphan-uuid", GatewayID: "gateway-id", ServiceAccountID: "missing-account"}}
+		if err := svc.ReconcileOnce(t.Context()); err != nil {
+			t.Fatalf("ReconcileOnce() error = %v", err)
+		}
+		if len(kc.deletedUUIDs) != 1 || kc.deletedUUIDs[0] != "orphan-uuid" {
+			t.Fatalf("deleted UUIDs = %v", kc.deletedUUIDs)
 		}
 		assertBalancedLock(t, locks, 1)
 	})
