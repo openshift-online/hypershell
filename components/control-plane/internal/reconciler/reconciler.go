@@ -203,6 +203,9 @@ type GatewayReconciler struct {
 	// and dials grpcConn; tests inject a fake without standing up a gRPC server.
 	gatewayClientOverride pb.GatewayServiceClient
 	bootstrapAdmin        BootstrapAdminProvisioner
+	// trustClientOverride, when non-nil, replaces clientset for the
+	// converged-gateway destination trust refresh. Production leaves it nil.
+	trustClientOverride kubernetes.Interface
 	// serviceRoutingHelmOverride, when non-nil, replaces helmClient for the
 	// service routing record and cutover (OSG-SVXT-01, OSG-SVXT-02); tests
 	// inject a fake.
@@ -222,6 +225,15 @@ type GatewayReconciler struct {
 	// exposureCompatibilityOverride, when non-nil, reads a gateway's
 	// service exposure capabilities (OSG-SVCX-01). Nil fails closed.
 	exposureCompatibilityOverride func(ctx context.Context, namespace string) (servicerouting.Compatibility, error)
+}
+
+// trustClient returns the Kubernetes client for the converged-gateway trust
+// refresh. Tests inject trustClientOverride to drive it with a fake clientset.
+func (r *GatewayReconciler) trustClient() kubernetes.Interface {
+	if r.trustClientOverride != nil {
+		return r.trustClientOverride
+	}
+	return r.clientset
 }
 
 // gatewayServiceClient returns the GatewayServiceClient used for direct gRPC
@@ -742,11 +754,14 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 				return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 			}
 		}
-		needsTrustUpdate, err := gateway.DestinationCATrustNeedsUpdate(ctx, r.clientset, r.controlPlaneNamespace, gw.GetNamespace(), gw.GetAdditionalCaBundle())
+		// Destination trust converges in place: a trust change on a converged
+		// gateway never runs Helm, so it cannot roll the gateway onto the
+		// controller's current images or chart (OSG-TLS-07.03).
+		trust, err := gateway.RefreshDestinationCATrust(ctx, r.trustClient(), r.controlPlaneNamespace, gw.GetNamespace(), gw.GetAdditionalCaBundle())
 		if err != nil {
 			outcome = cpotel.OutcomeRetryable
 			reason = cpotel.ReasonDependencyNotReady
-			reconcileErr = fmt.Errorf("check destination TLS trust: %w", err)
+			reconcileErr = fmt.Errorf("refresh destination TLS trust: %w", err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
 		// A gateway provisioned before verify-full has no verified uri Secret:
@@ -779,10 +794,25 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// converged generation behind a Failed outcome. Re-run provisioning until
 		// a pass succeeds, or the failure is reported forever (OSG-HLTH-03.08).
 		lastPassFailed := lastProvisioningPassFailed(gw)
-		// Service exposure drift never reopens full provisioning: a
-		// provisioning pass can carry changed controller defaults or images
-		// into an existing gateway (OSG-SVCX-03.03).
-		if !needsTrustUpdate && !needsDefaultsUpdate && !needsDBMigration && !lastPassFailed {
+		switch trust {
+		case gateway.DestinationCATrustRotated:
+			slog.InfoContext(ctx, "Destination TLS trust rotated in place on converged gateway", "gateway_id", event.ResourceID, "namespace", gw.GetNamespace())
+			outcome = cpotel.OutcomeSuccess
+		case gateway.DestinationCATrustDeferred:
+			slog.WarnContext(ctx, "Destination TLS trust cannot be added to a converged gateway in place; it applies on the gateway's next spec reconciliation", "gateway_id", event.ResourceID, "namespace", gw.GetNamespace())
+			outcome = cpotel.OutcomeNoop
+		default:
+			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
+			outcome = cpotel.OutcomeNoop
+		}
+		// The in-place trust refresh is the only work a converged gateway needs.
+		// A fleet-defaults change, a database migration or an earlier failed pass
+		// still needs full provisioning, so those fall through instead of
+		// returning here.
+		if !needsDefaultsUpdate && !needsDBMigration && !lastPassFailed {
+			// Service exposure drift never reopens full provisioning: a
+			// provisioning pass can carry changed controller defaults or images
+			// into an existing gateway (OSG-SVCX-03.03).
 			// Establish the routing record of an existing managed gateway
 			// without rendering anything (OSG-SVXT-01).
 			if err := r.establishServiceRouting(ctx, event.ResourceID, gw, gw.GetNamespace()); err != nil {
@@ -806,8 +836,6 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 				reconcileErr = routingErr
 				return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(routingErr), reason)
 			}
-			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
-			outcome = cpotel.OutcomeNoop
 			return nil
 		}
 		if needsDefaultsUpdate {
