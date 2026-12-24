@@ -4,7 +4,7 @@ agent: agents/release-verification.md
 description: "Verify a pending release and record a verdict"
 role: review
 slug: fullsend-release-verification
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:e6d56a29df82ff861682a38812f49f4c4352beb5d37bde6a6b2684476a28e748
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:0da1875e9a9b8fd048082e1b00507a3cfda13978a7a496efb8c5b0ccaf7cebfe
 policy: policies/base.yaml
 providers:
   - github
