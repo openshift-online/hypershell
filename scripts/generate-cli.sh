@@ -44,9 +44,11 @@ HAND_MAINTAINED=(
   # (CLI-EXT-07, hsctl-extension-commands.spec.md).
   cmd/hsctl/get/gateway/cmd.go
   # The generator's default list columns are name, id, then the first four
-  # other fields in alphabetical order, then created_at. can_manage_services
-  # (OSG-SVCX-17) would push cluster_id out of the gateway list, so the list
-  # keeps its columns by hand until the generator accepts a column override.
+  # other fields in alphabetical order, then created_at. additional_ca_bundle
+  # (OSG-ACA-01) would print a multi-line PEM in the table, and it and
+  # can_manage_services (OSG-SVCX-17) would push cluster_id out of the gateway
+  # list, so the list keeps its columns by hand until the generator accepts a
+  # column override.
   cmd/hsctl/list/gateways/cmd.go
 )
 

@@ -6,24 +6,15 @@ import (
 	"testing"
 )
 
+// testAdditionalCACertificate is a real self-signed CA; its key was discarded.
 const testAdditionalCACertificate = `-----BEGIN CERTIFICATE-----
-MIIDATCCAemgAwIBAgIUYj2DnFBGhdltTJY8x3LhI3wKRIAwDQYJKoZIhvcNAQEL
-BQAwEDEOMAwGA1UEAwwFdGVzdENBMB4XDTI2MDgyNTAwMDAwMFoXDTI2MDgyNjAw
-MDAwMFowEDEOMAwGA1UEAwwFdGVzdENBMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A
-MIIBCgKCAQEAu31KUYP2SmkNs3KR/WNmf4EPmD7lA8aZP05pYW5TcvJZz44iL7xh
-w8WwsFO1Ml0cuSB9yODa7PQdLS19qc1zntgM1YebRz+7g6K8K8fO2wdTpw8rSLO1
-OKs7CkTTRFIIWiQLYf3Dh0cKQtRz1r1t2p6/03TzATZSuIbmo1vMpPzV9iH4DOko
-CbDLRk0Mx5qmGgEMkzAq3sWfe0qCE62ag00jJLc6tB9slQZSJ6q2VP+Crq7vJLSV
-wqvZs8l7RnwqhTBxqcpSYI9wTKlKYbz7u9MEoWrFxIQBsdRfDPzz+OoBkx6NSx20
-Bt5sqY/lIdFWyCzBc4OqLG9Sl+iNYzz5cwIDAQABo1MwUTAdBgNVHQ4EFgQUxEzp
-0r1qJzLmlOB29QKrRXfCUMgwHwYDVR0jBBgwFoAUxEzp0r1qJzLmlOB29QKrRXfC
-UMgwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAJCG94k6MsfFX
-uDJ9Wf1H6eYiC4E4BR7DLPk5go85JXKT2vN/hXO5MTFY6sUNVAsNjwZJd0uDQo/B
-CNFhNqE0aUTKq4QF+kiREpBIsz1On4VGCIwbPS0YHnxiBzaJSXCySa/BI0AHDYl1
-NUmoiwLxkXyOf2N+WLOpyXD33YHJa6O5MWyDJTTZgZi3M/WlwdlK6waFiR80qlyp
-mbJhh9gHLoP9YRQnlQPFBlMF1uUmDBQ95m2WhMgsWVnMkFRpGquB6Uq0sZrL6wDd
-UvuUpdtkTEv+uQXKN9L1Z1oKsTf6Wzgk2sBiyocLh5OhA42XkEfPt7Hegw2JkE7j
-TuOT0WoZNw==
+MIIBKjCB0gIJAJtBqmEfPb1DMAoGCCqGSM49BAMCMB0xGzAZBgNVBAMMEmh5cGVy
+c2hlbGwtdGVzdC1jYTAgFw0yNjEyMjQwODEyMTZaGA8yMTI2MTEzMDA4MTIxNlow
+HTEbMBkGA1UEAwwSaHlwZXJzaGVsbC10ZXN0LWNhMFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEMqqObpd68I0v+jVeCmR6FOjzVOvQD+olLHdusApdUMyKsJQw9d+9
+ye0YRy4aPCmzOmXXzevH604CTHqQmKynajAKBggqhkjOPQQDAgNHADBEAiAQDeAd
+8nIkCdako95TFX5Jh/P6PooKtA/g1msuY9UesQIgWqsH2sCR+aN3t3saYTjda0lQ
+nMPDjNFQ3UCT4vmOylM=
 -----END CERTIFICATE-----`
 
 func TestGatewayPatchRequestAdditionalCABundleNullClearsBundle(t *testing.T) {
@@ -48,6 +39,7 @@ func TestGatewayPatchRequestAdditionalCABundleNullClearsBundle(t *testing.T) {
 
 func TestValidateAdditionalCABundle(t *testing.T) {
 	tooLarge := testAdditionalCACertificate + strings.Repeat("x", maxAdditionalCABundleBytes)
+	notACertificate := certificateBeginMarker + "\nbm90LWEtY2VydA==\n-----END CERTIFICATE-----"
 	privateKey := "-----BEGIN PRIVATE KEY-----\nnot-a-key\n-----END PRIVATE KEY-----"
 
 	tests := []struct {
@@ -62,6 +54,13 @@ func TestValidateAdditionalCABundle(t *testing.T) {
 		{name: "DER without PEM", bundle: "0\x82\x03\x010\x82", wantReason: "must contain complete PEM certificate blocks"},
 		{name: "private key", bundle: testAdditionalCACertificate + "\n" + privateKey, wantReason: "must not contain private key material"},
 		{name: "mixed PEM blocks", bundle: testAdditionalCACertificate + "\n-----BEGIN PUBLIC KEY-----\ndata\n-----END PUBLIC KEY-----", wantReason: "may contain only CERTIFICATE PEM blocks"},
+		{name: "Windows line endings", bundle: strings.ReplaceAll(testAdditionalCACertificate, "\n", "\r\n")},
+		{name: "comments around certificates", bundle: "# corporate root\n" + testAdditionalCACertificate + "\n# end\n"},
+		{name: "base64 that is not a certificate", bundle: notACertificate, wantReason: "certificate 1 is not a valid X.509 certificate"},
+		{name: "valid certificate then invalid one", bundle: testAdditionalCACertificate + "\n" + notACertificate, wantReason: "certificate 2 is not a valid X.509 certificate"},
+		{name: "block that is not base64", bundle: testAdditionalCACertificate + "\n" + certificateBeginMarker + "\n!!!!\n-----END CERTIFICATE-----\n", wantReason: "must contain complete PEM certificate blocks"},
+		{name: "certificate without end marker", bundle: testAdditionalCACertificate + "\n" + certificateBeginMarker + "\nbm90LWEtY2VydA==\n", wantReason: "must contain complete PEM certificate blocks"},
+		{name: "PEM headers", bundle: strings.Replace(testAdditionalCACertificate, certificateBeginMarker+"\n", certificateBeginMarker+"\nComment: x\n\n", 1), wantReason: "certificate 1 must not have PEM headers"},
 		{name: "too large", bundle: tooLarge, wantReason: "must not exceed 256 KiB"},
 	}
 
@@ -81,7 +80,7 @@ func TestValidateAdditionalCABundle(t *testing.T) {
 			if !strings.Contains(err.Error(), "additional_ca_bundle") || !strings.Contains(err.Error(), tc.wantReason) {
 				t.Errorf("validation error = %q, want field and reason %q", err.Error(), tc.wantReason)
 			}
-			if strings.Contains(err.Error(), tc.bundle) || strings.Contains(err.Error(), "not-a-key") {
+			if strings.Contains(err.Error(), tc.bundle) || strings.Contains(err.Error(), "not-a-key") || strings.Contains(err.Error(), "bm90LWEtY2VydA") {
 				t.Errorf("validation error must not echo bundle contents: %q", err.Error())
 			}
 		})
