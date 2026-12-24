@@ -75,6 +75,26 @@ class GitOpsManifestTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(render(path, legacy=True))
 
+    def test_controller_strategy_is_explicit_and_valid(self):
+        # Server-side apply can later switch the controller to Recreate only if
+        # the rollingUpdate values were set by the manifest, not defaulted.
+        key = ("apps", "Deployment", "hypershell-system", "hypershell-controller")
+        rolling = {
+            "type": "RollingUpdate",
+            "rollingUpdate": {"maxSurge": "25%", "maxUnavailable": "25%"},
+        }
+        rendered = {
+            "gitops/platform": (self.platform, rolling),
+            "hub": (self.hub, rolling),
+            "base": (render("base", legacy=True), rolling),
+            "kind": (render("kind", legacy=True), rolling),
+            # Recreate with a leftover rollingUpdate is rejected by the API server.
+            "openshift": (render("openshift", legacy=True), {"type": "Recreate"}),
+        }
+        for path, (resources, strategy) in rendered.items():
+            with self.subTest(path=path):
+                self.assertEqual(resources[key]["spec"].get("strategy"), strategy)
+
     def test_only_web_console_mounts_session_database_secret(self):
         # SEC-OIDC-14.03 (oidc-integration.spec.md) and naming-multitenancy.spec.md:
         # only the web console Deployment mounts hypershell-web-console-session-db,

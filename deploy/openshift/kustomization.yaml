@@ -261,6 +261,8 @@ patches:
       spec:
         strategy:
           type: Recreate
+          # Drop the values deploy/base sets: Recreate does not allow them.
+          rollingUpdate: null
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
