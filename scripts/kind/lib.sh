@@ -21,9 +21,12 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../cluster/console-session
 if [[ -d "${REPO_ROOT}/bin" ]]; then
   export PATH="${REPO_ROOT}/bin:${PATH}"
 fi
-if [[ "$(basename "${CONTAINER_ENGINE}")" == "podman" ]]; then
-  export KIND_EXPERIMENTAL_PROVIDER=podman
-fi
+# Keep Kind on the same engine as the proxy lookup, even when the user's
+# shell exports a different default provider.
+case "$(basename "${CONTAINER_ENGINE}")" in
+  docker) export KIND_EXPERIMENTAL_PROVIDER=docker ;;
+  podman) export KIND_EXPERIMENTAL_PROVIDER=podman ;;
+esac
 # shellcheck source=../../OPENSHELL_VERSION
 source "${REPO_ROOT}/OPENSHELL_VERSION"
 : "${GATEWAY_IMAGE:=${OPENSHELL_GATEWAY_IMAGE}:${OPENSHELL_TAG}}"
@@ -140,6 +143,30 @@ kctx() {
 
 kube() {
   kubectl --context "$(kctx)" "$@"
+}
+
+# OCE stores its context privately. A recreated cluster's existing context
+# can also point at an obsolete API port. Use Kind's live config for the
+# duration of the command without changing the user's current context.
+# Callers must not install their own EXIT trap afterwards; it would replace
+# this cleanup. An existing EXIT trap is refused rather than silently dropped.
+use_kind_kubeconfig() {
+  local config
+  if kube --request-timeout=3s get --raw=/readyz >/dev/null 2>&1; then return 0; fi
+  if [[ -n "$(trap -p EXIT)" ]]; then
+    error "use_kind_kubeconfig would replace the caller's EXIT trap"
+    return 1
+  fi
+  config=$(mktemp "${TMPDIR:-/tmp}/hypershell-kind-kubeconfig.XXXXXX") || {
+    error "Could not create a temporary kubeconfig"
+    return 1
+  }
+  export KUBECONFIG=$config
+  trap 'rm -f "$KUBECONFIG"' EXIT
+  kind get kubeconfig --name "${KIND_CLUSTER_NAME}" > "$KUBECONFIG" || {
+    error "Could not read the kubeconfig for Kind cluster ${KIND_CLUSTER_NAME}"
+    return 1
+  }
 }
 
 # --- Swap tracking (.kind-swaps) ---
@@ -575,6 +602,32 @@ stop_kubectl_port_forwards() {
 PF_ANCHOR="com.hypershell/${KIND_CLUSTER_NAME}"
 IPTABLES_CHAIN="HS-${KIND_CLUSTER_NAME}"
 
+# Rules are kept per cluster, but only one cluster can own 127.0.0.1:443:
+# pf picks the first matching child anchor (alphabetical) and iptables the
+# first OUTPUT jump. Drop every other cluster's rule so the caller takes over.
+release_other_port_forwards() {
+  local other
+  case "$(uname -s)" in
+    Darwin)
+      while read -r other; do
+        [[ -n "${other}" && "${other}" != "${PF_ANCHOR}" ]] || continue
+        info "Releasing host port 443 from ${other#com.hypershell/}..."
+        sudo pfctl -a "${other}" -F all 2>/dev/null || warn "Could not flush pf anchor ${other}"
+      done < <(sudo pfctl -a com.hypershell -s Anchors 2>/dev/null || true)
+      ;;
+    Linux)
+      while read -r other; do
+        [[ -n "${other}" && "${other}" != "${IPTABLES_CHAIN}" ]] || continue
+        info "Releasing host port 443 from ${other#HS-}..."
+        sudo iptables -t nat -D OUTPUT -j "${other}" 2>/dev/null || warn "Could not remove iptables jump to ${other}"
+        sudo iptables -t nat -F "${other}" 2>/dev/null || true
+        sudo iptables -t nat -X "${other}" 2>/dev/null || true
+      done < <(sudo iptables -t nat -S OUTPUT 2>/dev/null |
+                 awk '$1 == "-A" && $2 == "OUTPUT" && $3 == "-j" && $4 ~ /^HS-/ && NF == 4 {print $4}' || true)
+      ;;
+  esac
+}
+
 start_port_forward() {
   local ephemeral_port="$1"
   PORT_FORWARD_ACTIVE=""
@@ -582,6 +635,7 @@ start_port_forward() {
     warn "Skipping port forwarding (no sudo) - use port ${ephemeral_port} directly"
     return
   fi
+  release_other_port_forwards
   case "$(uname -s)" in
     Darwin)
       info "Setting up port forwarding: 443 -> ${ephemeral_port} (pfctl)..."

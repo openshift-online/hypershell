@@ -10,8 +10,10 @@ export PLATFORM_NS=oce-system RELEASE=oce
 export OCE_CHART="$OCE_REPO/deploy/helm/openclaw-enterprise"
 export INSTALLATION_FILE="$RUN_DIR/installation.json" VALUES_FILE="$RUN_DIR/values.json"
 export OCC_SERVICE_KEY_FILE="$RUN_DIR/initial-admin-service-key.json"
+# shellcheck source=lock.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lock.sh"
 exec 9>"$RUN_DIR/seed-agent.lock"
-flock -n 9 || { echo 'Another Codex seed is running.' >&2; exit 1; }
+try_lock 9 || { echo 'Another Codex seed is running.' >&2; exit 1; }
 assets="$OCE_REPO/docs/snippets/openshell-quickstart"
 cp "$assets/request.mts" "$RUN_DIR/request.mts"
 # The upstream helper allows only Namespace paths; the EnMaaS Static Template is created at /connection-templates.

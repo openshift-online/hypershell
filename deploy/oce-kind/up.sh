@@ -8,9 +8,14 @@ HYPERSHELL_REPO=$(cd "$here/../.." && pwd)
 cd "$HYPERSHELL_REPO"
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
+# shellcheck source=lock.sh
+source "$here/lock.sh"
 : "${ENMAAS_API_KEY_FILE:?Set ENMAAS_API_KEY_FILE to a file containing the EnMaaS API key}"
-[[ $(uname -s) == Linux ]] || fail 'The OCE kind setup currently requires Linux and Docker.'
-for tool in docker kind kubectl kustomize git go node jq openssl flock python3 curl make; do
+case $(uname -s) in
+  Linux|Darwin) ;;
+  *) fail 'The OCE kind setup requires Linux or macOS with Docker.' ;;
+esac
+for tool in docker kind kubectl kustomize git go node jq openssl python3 curl make; do
   command -v "$tool" >/dev/null || fail "Required tool missing: $tool (see deploy/oce-kind/README.md)"
 done
 python3 -c 'import tomllib, yaml' || fail 'Python 3.11+ with PyYAML is required.'
@@ -24,12 +29,18 @@ if not key or any(c.isspace() or ord(c) < 33 for c in key):
     raise SystemExit('ENMAAS_API_KEY_FILE must contain one nonempty API key.')
 PY
 docker info >/dev/null
+if [[ $(uname -s) == Darwin ]]; then
+  # cloud-provider-kind refuses to run without root on macOS, and the HyperShell
+  # bring-up also uses sudo for the macOS DNS resolver and 443 port forwarding.
+  printf 'macOS setup requires sudo for cloud-provider-kind, DNS, and port forwarding.\n'
+  sudo -v || fail 'sudo is required on macOS.'
+fi
 
 state_home=${XDG_STATE_HOME:-$HOME/.local/state}
 mkdir -p "$state_home"
 # Lock before choosing a directory so concurrent fresh runs cannot select separate installations.
 exec 8>"$state_home/oce-hypershell-kind.lock"
-flock -n 8 || fail 'Another hypershell-oce setup is running.'
+try_lock 8 || fail 'Another hypershell-oce setup is running.'
 export CONTAINER_ENGINE=docker KIND_EXPERIMENTAL_PROVIDER=docker
 export OCE_KIND_STATE
 OCE_KIND_STATE=$(python3 "$here/select-state.py" "$state_home")
@@ -38,7 +49,9 @@ chmod 700 "$OCE_KIND_STATE"
 OCE_KIND_STATE=$(cd "$OCE_KIND_STATE" && pwd)
 export OCE_REPO="${OCE_REPO:-$OCE_KIND_STATE/oce-source}"
 export KUBECONFIG="$OCE_KIND_STATE/kubeconfig" CONTEXT=kind-hypershell-oce
-export KIND_CLUSTER_NAME=hypershell-oce KIND_NAMESPACE=hypershell-system KIND_NO_SUDO=true
+export KIND_CLUSTER_NAME=hypershell-oce KIND_NAMESPACE=hypershell-system
+# On macOS, sudo is required (checked above) and kind-up uses it as usual.
+[[ $(uname -s) == Darwin ]] || export KIND_NO_SUDO=true
 export KIND_HOT_RELOAD=false
 export CPK_LOG="$OCE_KIND_STATE/cpk.log" CURL_HOME="$OCE_KIND_STATE/curl"
 mkdir -p "$CURL_HOME"
@@ -71,7 +84,9 @@ PY
 fi
 [[ $(kubectl config current-context) == "$CONTEXT" ]] || fail 'Saved kubeconfig has the wrong current context.'
 ln -sfn "$OCE_KIND_STATE" "$state_home/oce-hypershell-kind-current.next"
-mv -Tf "$state_home/oce-hypershell-kind-current.next" "$state_home/oce-hypershell-kind-current"
+# Replace the link itself, not the directory it points to (portable mv -T).
+python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' \
+  "$state_home/oce-hypershell-kind-current.next" "$state_home/oce-hypershell-kind-current"
 kubectl -n kube-system rollout status daemonset/kindnet --timeout=5m
 kubectl wait node --all --for=condition=Ready --timeout=3m
 
@@ -81,6 +96,12 @@ if [[ ! -e $OCE_KIND_STATE/hypershell-ready && ! -e $OCE_KIND_STATE/install-rece
   make kind-up SKIP_SEED=true KIND_CLUSTER_NAME=hypershell-oce KIND_NAMESPACE=hypershell-system \
     CONTAINER_ENGINE=docker KIND_HOT_RELOAD=false KIND_KEYCLOAK_URL= 8>&-
   touch "$OCE_KIND_STATE/hypershell-ready"
+elif [[ $(uname -s) == Darwin ]]; then
+  # Resumes skip kind-up. Reclaim 443 from other clusters and recover from
+  # host IP changes before seeding reaches Keycloak through the gateway.
+  stage='gateway networking'
+  make kind-fix-ports KIND_CLUSTER_NAME=hypershell-oce KIND_NAMESPACE=hypershell-system \
+    CONTAINER_ENGINE=docker 8>&-
 fi
 stage='gateway prerequisites'
 bash "$here/prepare-oce.sh"
@@ -128,15 +149,10 @@ python3 "$OCE_REPO/docs/snippets/openshell-quickstart/kubernetes/service-policie
 stage='Helm preparation'
 mkdir -p "$OCE_KIND_STATE/bin" "$OCE_KIND_STATE/helm-plugins"
 if [[ ! -x $OCE_KIND_STATE/bin/helm ]]; then
-  # The HyperShell controller ships the Helm 3 required by OCC, even on Helm 4 hosts.
-  controller_image=$(kubectl -n "$KIND_NAMESPACE" get deployment/hypershell-controller \
-    -o 'jsonpath={.spec.template.spec.containers[?(@.name=="controller")].image}')
-  container=$(docker create "$controller_image")
-  if ! docker cp "$container:/usr/local/bin/helm" "$OCE_KIND_STATE/bin/helm"; then
-    docker rm "$container"
-    fail 'Could not extract Helm 3 from the HyperShell controller image.'
-  fi
-  docker rm "$container"
+  # OCC requires Helm 3, even on Helm 4 hosts. Build a host-native binary from the
+  # pinned module the HyperShell controller image also builds its Helm from.
+  go -C "$HYPERSHELL_REPO/components/control-plane/tools/helm" build -trimpath \
+    -o "$OCE_KIND_STATE/bin/helm" helm.sh/helm/v3/cmd/helm
 fi
 export PATH="$OCE_KIND_STATE/bin:$PATH" HELM_PLUGINS="$OCE_KIND_STATE/helm-plugins"
 for stage in install-oce activate-oce browser-access seed-agent; do

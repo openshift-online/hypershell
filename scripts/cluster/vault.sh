@@ -544,7 +544,12 @@ done
 # Vault; released by the EXIT trap.
 acquire_vault_lock
 
-if vx vault status 2>/dev/null | grep -q "Initialized.*true"; then
+# A sealed Vault exits 2 even when initialized. Read one snapshot under the
+# lock and handle that status before parsing, since pipefail propagates it.
+vault_status=$(vx vault status) || {
+  [ "$?" -eq 2 ] || { error "Could not read Vault status under the reconcile lock"; exit 1; }
+}
+if grep -Eq '^Initialized[[:space:]]+true$' <<< "$vault_status"; then
   # Already initialized (e.g. a shared cluster across PR environments). Reconcile the config
   # non-destructively so a policy change in this repo always takes effect: the previous run
   # revoked root, so re-derive one from the stashed unseal key via generate-root, re-apply
@@ -552,7 +557,7 @@ if vx vault status 2>/dev/null | grep -q "Initialized.*true"; then
   info "Vault already initialized - reconciling config (idempotent)..."
   UNSEAL_KEY="$(vkube get secret "${VAULT_UNSEAL_SECRET}" -n "${VAULT_NS}" -o jsonpath='{.data.unseal-key}' 2>/dev/null | base64 -d 2>/dev/null)"
   [ -n "${UNSEAL_KEY}" ] || { error "no stashed unseal key in Secret ${VAULT_UNSEAL_SECRET}; cannot reconcile"; exit 1; }
-  if vx vault status 2>/dev/null | grep -q "Sealed.*true"; then
+  if grep -Eq '^Sealed[[:space:]]+true$' <<< "$vault_status"; then
     vx vault operator unseal "${UNSEAL_KEY}" >/dev/null
   fi
   RT="$(gen_root_token "${UNSEAL_KEY}")"
@@ -565,6 +570,10 @@ if vx vault status 2>/dev/null | grep -q "Initialized.*true"; then
   exit 0
 fi
 
+grep -Eq '^Initialized[[:space:]]+false$' <<< "$vault_status" || {
+  error "Cannot determine whether Vault is initialized"
+  exit 1
+}
 info "Initializing + unsealing Vault (Shamir 1/1)..."
 INIT_JSON="$(vx vault operator init -key-shares=1 -key-threshold=1 -format=json)"
 UNSEAL_KEY="$(printf '%s' "${INIT_JSON}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["unseal_keys_b64"][0])')"

@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+# Resolve symlinked temporary directories, such as /var on macOS, so path assertions match.
+tempfile.tempdir = os.path.realpath(tempfile.gettempdir())
 
 helpers = Path(sys.argv.pop()).resolve().parent
 readme = (helpers / 'manual-setup.md').read_text()
@@ -219,7 +221,7 @@ printf '%s\\n' keycloak.localhost:8443 > "$OCE_KIND_STATE/keycloak-host"'''
             env = dict(os.environ, OCE_KIND_STATE=directory)
             result = subprocess.run(['bash', '--noprofile', '--norc', '-ic',
                                      'set -euo pipefail\n' + script +
-                                     '\nprintenv GATEWAY_NAMESPACE keycloak_host'],
+                                     '\nprintenv GATEWAY_NAMESPACE; printenv keycloak_host'],
                                     env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, 'openshell-0123456789abcdef\nkeycloak.localhost:8443\n')

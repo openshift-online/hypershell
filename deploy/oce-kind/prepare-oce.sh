@@ -5,7 +5,12 @@ umask 077
 export KUBECONFIG="$OCE_KIND_STATE/kubeconfig"
 [[ $(kubectl config current-context) == kind-hypershell-oce ]]
 curl -fsSL https://github.com/envoyproxy/gateway/releases/download/v1.6.7/install.yaml -o "$OCE_KIND_STATE/envoy.yaml"
-printf '%s  %s\n' 9a250c698d78b92c670d9d2bd6bd54615f1dee41ddd520ece9704edf63088df8 "$OCE_KIND_STATE/envoy.yaml" | sha256sum --check
+python3 - "$OCE_KIND_STATE/envoy.yaml" 9a250c698d78b92c670d9d2bd6bd54615f1dee41ddd520ece9704edf63088df8 <<'PY'
+import hashlib, sys
+from pathlib import Path
+if hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest() != sys.argv[2]:
+    raise SystemExit(f'{sys.argv[1]}: SHA-256 mismatch')
+PY
 # HyperShell owns the shared Gateway API CRDs. Install only Envoy's resources.
 python3 - <<'PY'
 import os, yaml

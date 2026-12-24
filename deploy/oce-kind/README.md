@@ -44,25 +44,35 @@ make kind-up-with-oce \
 
 This is the only required configuration input. **You do not need to set
 `OCE_KIND_STATE`**, choose image tags, install Helm on the host, or run the manual
-setup steps. The command uses Docker and does not prompt for sudo. Each
+setup steps. The command uses Docker. On Linux it does not prompt for sudo; on
+macOS it requires sudo, because cloud-provider-kind refuses to run without root
+there, and the HyperShell bring-up then also configures the macOS DNS resolver
+and forwards `127.0.0.1:443` to the cluster as `make kind-up` does. That
+forward follows the most recent bring-up, so it moves from `hypershell-dev` to
+`hypershell-oce` if both run. Each
 successful run includes a small inference request charged to your EnMaaS key.
 
 ### Prerequisites
 
-Use a Linux host with Docker running and the following tools on `PATH`:
+Use a Linux or macOS host with Docker running and the following tools on `PATH`:
 
 - kind 0.31.0, kubectl, and kustomize.
-- Git, Go, and Node.js for the OCE CLI and operator helpers.
-- jq, curl with HTTP/2 support, OpenSSL, and `flock` from util-linux.
+- Git, Go, and Node.js for the OCE CLI, Helm, and operator helpers.
+- jq, curl with HTTP/2 support, and OpenSSL.
 - Python 3.11 or newer with PyYAML, plus GNU Make.
 
 Allow about 16 GiB of RAM for the running stack, with additional memory and disk
-space for image builds. Builds need access to GitHub, container registries, and
+space for image builds. On macOS, give the Docker Desktop VM that memory and keep
+the repository and `${XDG_STATE_HOME:-$HOME/.local/state}` under a Docker file
+sharing path (the default `/Users` share covers both); kind mounts files from
+each. OCE images are published for `linux/amd64` and `linux/arm64`, so Apple
+silicon runs them natively. Builds need access to GitHub, container registries, and
 package registries; the model check needs access to EnMaaS. The setup uses
 Kubernetes 1.35.0 and HyperShell's normal release defaults from
 [`OPENSHELL_VERSION`](../../OPENSHELL_VERSION) and the [Makefile](../../Makefile).
-Helm 3 is extracted automatically from the deployed HyperShell controller's image,
-which Docker pulls if it is not already available locally.
+A host-native Helm 3 is built automatically with Go from the pinned module in
+[`components/control-plane/tools/helm`](../../components/control-plane/tools/helm),
+the same source the HyperShell controller image uses.
 
 OCE images come from `quay.io/aipcc/base-images/agentic/oce-controller:latest`
 and `quay.io/aipcc/base-images/agentic/oce-runtime:latest`. A new installation
@@ -189,6 +199,10 @@ receipts under `${XDG_STATE_HOME:-$HOME/.local/state}`. The symlink
 contain secrets: keep them private and outside version control.
 
 On a rerun, setup matches saved state to the live cluster's Kubernetes identity.
+On macOS, it runs `make kind-fix-ports` for `hypershell-oce` before seeding
+Keycloak. This directs localhost port 443 to OCE. If the proxy still uses a
+former host address and HTTPS fails, the repair restarts the shared provider
+and briefly interrupts all local Kind gateways.
 It resumes incomplete work, reuses completed builds, and restores the OCE
 forward if needed. It does not create another test Agent for that installation.
 After cluster deletion, the next run allocates a fresh directory and fresh

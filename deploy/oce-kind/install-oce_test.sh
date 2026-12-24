@@ -18,6 +18,9 @@ import json, os, sys
 from pathlib import Path
 name, args = Path(sys.argv[0]).name, sys.argv[1:]
 state = Path(os.environ['OCE_KIND_STATE'])
+if name == 'python3' and args[:1] == ['-c']:
+    # Inline helpers, such as the installer lock, are not initialization steps.
+    os.execv(sys.executable, [sys.executable, *args])
 with open(state / 'calls', 'a') as log:
     log.write(json.dumps([name, *args]) + '\n')
 if name == 'helm':

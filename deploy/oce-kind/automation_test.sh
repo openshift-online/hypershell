@@ -42,9 +42,6 @@ elif name == 'kubectl':
     elif 'keycloak' in args and 'get' in args:
         print(json.dumps({'spec': {'template': {'spec': {'containers': [{'env': [
             {'name': 'KC_HOSTNAME', 'value': 'https://keycloak.hypershell.localhost:32443'}]}]}}}}))
-    elif 'deployment/hypershell-controller' in args and 'get' in args:
-        if os.environ.get('TEST_FAIL') == 'controller-image': sys.exit(42)
-        print(os.environ.get('TEST_CONTROLLER_IMAGE', 'registry.example.com/controller:latest'))
     elif 'openshell-gateway' in args and 'grpcroute' in args:
         print('{"spec":{"hostnames":["gw-openshell-0123456789abcdef.hypershell.localhost"]}}')
     elif 'hypershell-gw' in args:
@@ -60,18 +57,25 @@ elif name == 'kubectl':
         print('{"spec":{"provider":{"kubernetes":{"envoyDeployment":{"container":{"image":"envoy:pinned"}}}}}}')
     elif 'port-forward' in args: sys.exit('unexpected port forward')
 elif name == 'docker':
-    if args[0] == 'create': print('temporary-container')
-    elif args[0] == 'cp':
-        target = Path(args[-1]); target.write_text('#!/bin/sh\necho v3.14.0\n'); target.chmod(0o700)
+    assert args == ['info'], args
+elif name == 'go':
+    assert args[0] == '-C' and args[1].endswith('/components/control-plane/tools/helm'), args
+    assert args[2] == 'build' and args[-1] == 'helm.sh/helm/v3/cmd/helm', args
+    if os.environ.get('TEST_FAIL') == 'helm-build': sys.exit(42)
+    target = Path(args[args.index('-o') + 1]); target.write_text('#!/bin/sh\necho v3.14.0\n'); target.chmod(0o700)
 elif name == 'make':
     assert os.environ['KUBECONFIG'] == str(state / 'kubeconfig')
-    assert os.environ['KIND_NO_SUDO'] == 'true'
+    # macOS bring-ups need sudo for cloud-provider-kind; Linux runs without it.
+    assert os.environ.get('KIND_NO_SUDO') == (None if sys.platform == 'darwin' else 'true')
     if args[0] == 'kind-up':
         assert 'SKIP_SEED=true' in args
         settings = dict(os.environ)
         settings.update(arg.split('=', 1) for arg in args[1:] if '=' in arg)
         for key in ('LOCAL_IMAGES', 'BUILD_SOURCE', 'KIND_SKIP_BUILD', 'KIND_COVERAGE'):
             assert settings.get(key, '') == os.environ.get('TEST_EXPECT_' + key, ''), key
+    elif args[0] == 'kind-fix-ports':
+        assert sys.platform == 'darwin'
+        assert 'KIND_CLUSTER_NAME=hypershell-oce' in args and 'CONTAINER_ENGINE=docker' in args
     elif args[0] == 'kind-seed':
         assert 'SEED_STRICT=true' in args
         assert not any(arg.startswith('SEED_OPERATOR') for arg in args), args
@@ -91,6 +95,8 @@ elif name == 'curl':
         Path(args[args.index('--dump-header') + 1]).write_text('HTTP/2 200\r\ngrpc-status: ' + ('14' if os.environ.get('TEST_FAIL') == 'health' else '0') + '\r\n')
     print('{"data":null}')
 elif name == 'sleep': pass
+elif name == 'sudo':
+    assert sys.platform == 'darwin' and args == ['-v'], args
 else:
     raise AssertionError([name, args])
 '''
@@ -160,7 +166,8 @@ class AutomationTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        # Resolve symlinked temporary directories, such as /var on macOS.
+        self.root = Path(self.temp.name).resolve()
         self.repo, self.oce, self.state, self.bin = [self.root / p for p in
                                                     ('HyperShell repo', 'OCE repo', 'private state', 'bin')]
         for path in (self.repo, self.oce, self.state, self.bin): path.mkdir()
@@ -177,7 +184,7 @@ class AutomationTest(unittest.TestCase):
         for name in ('GATEWAY_NAMESPACE', 'MAKEFLAGS', 'MFLAGS', 'MAKEOVERRIDES',
                      'LOCAL_IMAGES', 'BUILD_SOURCE', 'KIND_SKIP_BUILD', 'KIND_COVERAGE', 'CONTROL_PLANE_IMAGE'):
             self.env.pop(name, None)
-        for tool in ('kind', 'kubectl', 'docker', 'make', 'sleep', 'curl'):
+        for tool in ('kind', 'kubectl', 'docker', 'go', 'make', 'sleep', 'curl', 'sudo'):
             stub = self.bin / tool; stub.write_text(TOOLS); stub.chmod(0o700)
         self.assets = self.oce / 'docs/snippets/openshell-quickstart'
         (self.assets / 'kubernetes').mkdir(parents=True)
@@ -192,7 +199,7 @@ class AutomationTest(unittest.TestCase):
 
     def prepare_up(self):
         target = self.repo / 'deploy/oce-kind'; target.mkdir(parents=True)
-        for file in ('up.sh', 'select-state.py', 'kind.yaml', 'pod-security.yaml', 'hypershell-controller.yaml'):
+        for file in ('up.sh', 'lock.sh', 'select-state.py', 'kind.yaml', 'pod-security.yaml', 'hypershell-controller.yaml'):
             shutil.copyfile(helpers / file, target / file)
         for file in ('cmd/occ/main.go', 'deploy/helm/openclaw-enterprise/Chart.yaml', 'docs/snippets/openshell-quickstart/chat.mts',
                      'apps/controller/src/gateway/native-admin-host.mjs',
@@ -271,13 +278,23 @@ turn() {
             self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls()
         self.assertEqual(sum(c[:2] == ['make', 'kind-up'] for c in calls), 1)
+        repairs = [i for i, c in enumerate(calls) if c[:2] == ['make', 'kind-fix-ports']]
+        if sys.platform == 'darwin':
+            seeds = [i for i, c in enumerate(calls) if c[:2] == ['make', 'kind-seed']]
+            self.assertEqual(len(repairs), 1)
+            self.assertLess(seeds[0], repairs[0])
+            self.assertLess(repairs[0], seeds[1])
+        else:
+            self.assertEqual(repairs, [])
         self.assertEqual(sum(c == ['pull-oce'] for c in calls), 1)
         self.assertEqual(sum(c[:3] == ['kind', 'create', 'cluster'] for c in calls), 1)
         stages = [c[0] for c in calls if len(c) == 1]
         expected = ['prepare-oce', 'gateway-identity', 'install-oce', 'activate-oce', 'browser-access', 'seed-agent', 'access']
         self.assertEqual(stages, [*expected[:2], 'pull-oce', *expected[2:], *expected])
         self.assertEqual(self.state.stat().st_mode & 0o777, 0o700)
-        self.assertIn(str(self.repo), (self.state / 'kind.yaml').read_text())
+        import yaml
+        mounts = yaml.safe_load((self.state / 'kind.yaml').read_text())['nodes'][0]['extraMounts']
+        self.assertEqual(mounts[0]['hostPath'], str(self.repo))
 
     def test_make_without_oce_checkout_fetches_assets_and_resumes(self):
         self.prepare_up()
@@ -292,25 +309,23 @@ turn() {
         self.assertTrue((self.state / 'oce-source/deploy/helm/openclaw-enterprise/Chart.yaml').exists())
         self.assertEqual(self.calls().count(['pull-oce']), 1)
 
-    def test_make_preserves_image_build_settings_and_extracts_helm_from_deployed_image(self):
+    def test_make_preserves_image_build_settings_and_builds_host_helm(self):
         self.prepare_up()
         for file in ('Makefile', 'OPENSHELL_VERSION'):
             shutil.copyfile(helpers.parents[1] / file, self.repo / file)
-        for settings, controller_image in (
-            ({}, 'registry.example.com/controller:latest'),
-            ({'LOCAL_IMAGES': 'false'}, 'registry.example.com/controller:latest'),
-            ({'LOCAL_IMAGES': 'true', 'BUILD_SOURCE': 'baseline', 'KIND_SKIP_BUILD': 'true'},
-             'localhost/hypershell-controller:dev'),
-            ({'KIND_COVERAGE': 'true'}, 'localhost/hypershell-controller:dev'),
-            ({'CONTROL_PLANE_IMAGE': 'registry.example.com/controller:custom'},
-             'registry.example.com/controller:custom'),
+        for settings in (
+            {},
+            {'LOCAL_IMAGES': 'false'},
+            {'LOCAL_IMAGES': 'true', 'BUILD_SOURCE': 'baseline', 'KIND_SKIP_BUILD': 'true'},
+            {'KIND_COVERAGE': 'true'},
+            {'CONTROL_PLANE_IMAGE': 'registry.example.com/controller:custom'},
         ):
             for source in ('environment', 'arguments'):
                 with self.subTest(settings=settings, source=source):
                     (self.state / 'hypershell-ready').unlink(missing_ok=True)
                     (self.state / 'bin/helm').unlink(missing_ok=True)
-                    env = dict(self.env, TEST_CONTROLLER_IMAGE=controller_image,
-                               **{'TEST_EXPECT_' + key: value for key, value in settings.items()})
+                    (self.infra / 'calls').unlink(missing_ok=True)
+                    env = dict(self.env, **{'TEST_EXPECT_' + key: value for key, value in settings.items()})
                     arguments = []
                     if source == 'environment':
                         env.update(settings)
@@ -320,15 +335,15 @@ turn() {
                                              'kind-up-with-oce', *arguments], cwd=self.repo,
                                             env=env, capture_output=True, text=True, timeout=20)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    creates = [c for c in self.calls() if c[:2] == ['docker', 'create']]
-                    self.assertEqual(creates[-1], ['docker', 'create', controller_image])
+                    builds = [c for c in self.calls() if c[0] == 'go']
+                    self.assertEqual(len(builds), 1, builds)
+                    self.assertEqual(builds[0][-3:], ['-o', str(self.state / 'bin/helm'), 'helm.sh/helm/v3/cmd/helm'])
 
-    def test_up_stops_if_controller_image_cannot_be_read(self):
+    def test_up_stops_if_helm_cannot_be_built(self):
         script = self.prepare_up()
-        result = self.run_script(script, TEST_FAIL='controller-image')
+        result = self.run_script(script, TEST_FAIL='helm-build')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Helm preparation', result.stderr)
-        self.assertFalse(any(c[:2] == ['docker', 'create'] for c in self.calls()))
         self.assertNotIn(['install-oce'], self.calls())
 
     def test_up_rejects_unrecorded_or_replaced_cluster_and_missing_inputs(self):

@@ -101,7 +101,7 @@ reapplies manifests and waits for readiness. Swapped components are preserved.
 | `make kind-seed` | Re-run Gateway seeding. The `local-kind` ManagedCluster is not seeded: the control plane registers it itself, and seeding waits for that record (`SEED_CLUSTER_WAIT_SECONDS`, default 240) and uses its id. Reuses the existing named seed resource (`dev-gateway`) instead of creating duplicates. `kind-up` already seeds unless `SKIP_SEED=true`. |
 | `make kind-prereqs` | Build the pinned `cloud-provider-kind` binary into `bin/`. `kind-up` runs this; use it alone when the binary is missing. |
 | `make kind-env` | Print `export` statements for the current Kind make variables. |
-| `make kind-fix-ports` | Re-establish host port 443 forwarding to the Gateway's ephemeral port. |
+| `make kind-fix-ports` | Repair host port 443 and cluster DNS for the selected Gateway. |
 | `make kind-gateway-trust` | Write the cluster CA to `bin/hypershell-ca.crt` and print `export SSL_CERT_FILE=...` for the openshell CLI. Run `eval "$(make kind-gateway-trust)"`. |
 | `make kind-openshell ARGS="-g <name> ..."` | Run the openshell CLI in a container on Kind's own podman network instead of installing it on the host. Needed when the deployed gateway's build has no native CLI release to install (a downstream image tag, e.g. `v0.0.116-rhaiv.6`) - the matching CLI is Linux-only, so this is the way to use it from macOS. `<name>` must already be a registered gateway (`~/.config/openshell/gateways/<name>/`). |
 | `make kind-grpc-tls-smoke` | Enable gRPC TLS on the Kind api-server with a cluster-CA certificate, point the controller at it through an external-looking name, and verify the TLS dial end to end (certificate chain, h2, plaintext refused, registration and gateway watch over TLS). Reverts to plaintext afterwards; `KEEP=true` keeps TLS on and `ARGS=revert` restores plaintext. |
@@ -232,8 +232,22 @@ re-establish it with:
 make kind-fix-ports
 ```
 
-Verify the OIDC discovery endpoint (the cert is self-signed, hence `--cacert`
-or `-k`):
+With multiple clusters, select the one that should receive traffic on host
+port 443. For the Docker-based OCE cluster, run
+
+```bash
+make kind-fix-ports KIND_CLUSTER_NAME=hypershell-oce CONTAINER_ENGINE=docker
+```
+
+The target reads the selected cluster's Gateway and refreshes its CoreDNS
+mapping. On macOS, if the proxy points to a former host IP and fails the
+HTTPS probe, the target also restarts `cloud-provider-kind`. This requires
+sudo and briefly interrupts all local Kind gateways because they share the
+provider. The target waits for the replacement proxy to serve HTTPS and
+match the Gateway address before updating forwarding. Only one cluster at
+a time can receive traffic on localhost port 443.
+
+For the default `hypershell-dev` cluster, verify OIDC discovery with its local CA.
 
 ```bash
 curl --cacert <(kubectl --context kind-hypershell-dev get secret hypershell-https-tls \
@@ -410,6 +424,7 @@ make check-controller-image-label IMAGE=<controller-image-ref>
 | `CERT_MANAGER_VERSION` | `v1.21.1` | cert-manager version |
 | `KIND_DB_IMAGE` | `registry.access.redhat.com/hi/postgresql:18.4@sha256:9b19...` | Database image for Gateway; override for OSS dev |
 | `KIND_NO_SUDO` | (unset) | Set to `true` to skip sudo operations |
+| `KIND_RESTART_CPK` | (unset) | Set to `true` to force a shared provider restart during `kind-up` or `kind-fix-ports` |
 | `KIND_DNS_PORT` | `5553` | Host port for CoreDNS container |
 | `SKIP_SEED` | (unset) | Set to `true` to skip seeding on `make kind-up`. `KIND_SKIP_SEED` is still accepted. |
 | `KIND_HOLD_COMPONENTS` | (unset) | Set to `true` to keep the API server, control plane and web console at 0 replicas on `make kind-up`, and skip seeding. Start them with `bash scripts/kind/set-component-images.sh`, then run `make kind-seed`. CI uses this while it waits for image builds. |

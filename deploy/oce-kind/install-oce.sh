@@ -9,8 +9,10 @@ export KUBECONFIG="$OCE_KIND_STATE/kubeconfig"
 k=(kubectl --kubeconfig "$KUBECONFIG" --context kind-hypershell-oce)
 [[ $("${k[@]}" config current-context) == kind-hypershell-oce ]]
 # Serialize installation attempts that share credentials and checkpoints.
+# shellcheck source=lock.sh
+source "$here/lock.sh"
 exec 9>"$OCE_KIND_STATE/install.lock"
-flock -n 9 || { echo 'Another OCE installer is using this state directory.' >&2; exit 1; }
+try_lock 9 || { echo 'Another OCE installer is using this state directory.' >&2; exit 1; }
 
 print_state_recovery() {
   printf '\nSelected OCE_KIND_STATE: %s\nSelected kubeconfig: %s\n' "$OCE_KIND_STATE" "$KUBECONFIG" >&2
