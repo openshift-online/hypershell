@@ -858,6 +858,9 @@ func (s *service) reconcileLocked(ctx context.Context, gatewayID, id string) err
 	return nil
 }
 
+// cleanupOrphanedClients deletes managed Keycloak clients that no local account
+// owns. The first check is only a filter, so clients that are in use never take
+// the per-gateway lock; removeOrphanedClient makes the decision.
 func (s *service) cleanupOrphanedClients(ctx context.Context) error {
 	clients, err := s.provisioner.ListManagedClients(ctx, "")
 	if err != nil {
@@ -868,42 +871,59 @@ func (s *service) cleanupOrphanedClients(ctx context.Context) error {
 		if client.ServiceAccountID == defaultWorkspaceBootstrapAdminServiceAccountID {
 			continue
 		}
-		account, getErr := s.dao.Get(ctx, client.GatewayID, client.ServiceAccountID)
-		orphaned := errors.Is(getErr, gorm.ErrRecordNotFound)
-		if getErr != nil && !orphaned {
-			cleanupErrors = append(cleanupErrors, getErr)
-			continue
+		orphaned, err := s.isOrphanedClient(ctx, client)
+		if err == nil && orphaned {
+			err = s.removeOrphanedClient(ctx, client)
 		}
-		if orphaned {
-			// A shared realm can contain clients owned by another HyperShell
-			// database. Missing local records do not establish ownership. Require
-			// a local gateway before removing an account with no local record.
-			if _, gatewayErr := s.gateways.Get(ctx, client.GatewayID); gatewayErr != nil {
-				if gatewayErr.HttpCode != http.StatusNotFound {
-					cleanupErrors = append(cleanupErrors, fmt.Errorf("check orphan client gateway ownership for gateway %s: %w", client.GatewayID, gatewayErr))
-				}
-				continue
-			}
-		}
-		if account != nil {
-			if account.KeycloakClientUUID != "" && account.KeycloakClientUUID != client.UUID {
-				orphaned = true
-			} else if _, gatewayErr := s.gateways.Get(ctx, client.GatewayID); gatewayErr != nil {
-				if gatewayErr.HttpCode == http.StatusNotFound {
-					orphaned = true
-				} else {
-					cleanupErrors = append(cleanupErrors, errors.New("check managed client gateway"))
-					continue
-				}
-			}
-		}
-		if orphaned {
-			if deleteErr := s.provisioner.DeleteServiceAccount(ctx, client.UUID, client.GatewayID, client.ServiceAccountID); deleteErr != nil {
-				cleanupErrors = append(cleanupErrors, deleteErr)
-			}
+		if err != nil {
+			cleanupErrors = append(cleanupErrors, err)
 		}
 	}
 	return errors.Join(cleanupErrors...)
+}
+
+// removeOrphanedClient deletes a client only if it is still orphaned under the
+// per-gateway lock. Create provisions the client while its account row is
+// uncommitted, so a missing row alone does not prove an orphan. Create takes the
+// lock inside its request transaction, and PostgreSQL holds it until that
+// transaction ends. Once this lock is acquired, the row is either visible or
+// rolled back.
+func (s *service) removeOrphanedClient(ctx context.Context, client ManagedClient) error {
+	unlock, err := s.acquireGatewayLock(ctx, client.GatewayID)
+	if err != nil {
+		return fmt.Errorf("lock gateway %s for orphan client cleanup: %w", client.GatewayID, err)
+	}
+	defer unlock()
+	orphaned, err := s.isOrphanedClient(ctx, client)
+	if err != nil || !orphaned {
+		return err
+	}
+	return s.provisioner.DeleteServiceAccount(ctx, client.UUID, client.GatewayID, client.ServiceAccountID)
+}
+
+// isOrphanedClient reports whether the committed local records show that a
+// managed client has no owner.
+func (s *service) isOrphanedClient(ctx context.Context, client ManagedClient) (bool, error) {
+	account, err := s.dao.Get(ctx, client.GatewayID, client.ServiceAccountID)
+	missing := errors.Is(err, gorm.ErrRecordNotFound)
+	if err != nil && !missing {
+		return false, err
+	}
+	if !missing && account.KeycloakClientUUID != "" && account.KeycloakClientUUID != client.UUID {
+		return true, nil
+	}
+	_, gatewayErr := s.gateways.Get(ctx, client.GatewayID)
+	if gatewayErr != nil && gatewayErr.HttpCode != http.StatusNotFound {
+		return false, fmt.Errorf("check orphan client gateway ownership for gateway %s: %w", client.GatewayID, gatewayErr)
+	}
+	gatewayExists := gatewayErr == nil
+	if missing {
+		// A shared realm can contain clients owned by another HyperShell
+		// database. Missing local records do not establish ownership. Require
+		// a local gateway before removing an account with no local record.
+		return gatewayExists, nil
+	}
+	return !gatewayExists, nil
 }
 
 // reconcileOne converges a single account. It must be called under the per-gateway

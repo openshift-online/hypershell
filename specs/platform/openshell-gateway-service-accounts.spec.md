@@ -832,6 +832,8 @@ Deleting only the gateway client is not sufficient. An issued access token alrea
 
 Service-account client attributes SHALL contain HyperShell resource IDs. Reconciliation SHALL use these IDs to find orphan service-account clients. Before removal, the local database SHALL contain the referenced OpenShellGatewayServiceAccount or Gateway. A missing local account and gateway SHALL NOT establish ownership: another deployment can use the same Keycloak realm. Reconciliation SHALL leave such clients unchanged. A failed ownership lookup SHALL report an error and SHALL NOT permit deletion. Gateway deletion SHALL remove its clients before removing the local ownership records.
 
+A create provisions its Keycloak client before its account record commits. Reconciliation SHALL NOT treat that client as an orphan while the create is in progress. It SHALL decide only after the create has committed or rolled back, and before any other lifecycle change to the same gateway's service accounts can start. It SHALL remove the client of a create that rolled back.
+
 Repeated cleanup SHALL be safe and produce the same Keycloak state. Cleanup SHALL never log a client secret.
 
 #### Scenario: OSG-SACC-10.01 -- Gateway deletion removes service-account clients
@@ -842,6 +844,19 @@ Repeated cleanup SHALL be safe and produce the same Keycloak state. Cleanup SHAL
 - AND it SHALL delete those clients and their service-account users through Keycloak client deletion
 - AND normal read operations SHALL exclude the soft-deleted OpenShellGatewayServiceAccounts
 - AND separate non-secret audit events SHALL remain
+
+#### Scenario: OSG-SACC-10.02 -- Orphan reconciliation keeps the client of a create in progress
+
+- GIVEN a create has provisioned its service-account client and its account record is not yet committed
+- WHEN orphan reconciliation finds the client
+- THEN it SHALL NOT delete the client before the create commits or rolls back
+- AND after the create commits, the client SHALL remain
+
+#### Scenario: OSG-SACC-10.03 -- Orphan reconciliation removes the client of a rolled back create
+
+- GIVEN a create has provisioned its service-account client
+- WHEN the create rolls back and leaves no account record
+- THEN orphan reconciliation SHALL delete the client
 
 ### Requirement: OSG-SACC-11 -- Secret-Safe Management UI
 
