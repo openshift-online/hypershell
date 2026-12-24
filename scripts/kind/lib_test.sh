@@ -105,6 +105,28 @@ assert_ok "API server pin patches hypershell-api-server" grep -q 'patch deployme
 assert_ok "kind-up pins the API server database host" grep -q 'pin_api_server_db_hosts' "${REPO_ROOT}/scripts/kind/up.sh"
 assert_ok "pins carry the stand-in ClusterIP" grep -q 'ip: "10.96.0.42"' <<<"${_pin_calls}"
 
+# The controller pin also carries the stand-in Vault host in the same patch,
+# since a merge patch replaces the whole hostAliases list.
+_pin_calls=""
+kube() { _pin_calls+="$*"$'\n'; if [[ "$1" == "get" ]]; then printf '10.96.0.42'; fi; }
+pin_controller_gateway_db_hosts >/dev/null
+_controller_patch="${_pin_calls}"
+_pin_calls=""
+pin_api_server_db_hosts >/dev/null
+_api_patch="${_pin_calls}"
+unset -f kube
+assert_ok "controller pin maps the Vault address host" \
+  grep -q -- '- "openshell-gateway-vault.openshell-vault.svc"' <<<"${_controller_patch}"
+assert_ok "controller pin keeps the PostgreSQL host" \
+  grep -q -- '- "postgres.external-cloud-db.svc.cluster.local"' <<<"${_controller_patch}"
+assert_fail "API server pin does not map the Vault host" \
+  grep -q 'openshell-gateway-vault' <<<"${_api_patch}"
+_controller_patch_yaml="${_controller_patch#*--patch }"
+assert_eq "2" "$(python3 -c 'import sys,yaml; print(len(yaml.safe_load(sys.stdin)["spec"]["template"]["spec"]["hostAliases"]))' <<<"${_controller_patch_yaml}" 2>/dev/null)" \
+  "controller pin patch is valid YAML with PostgreSQL and Vault entries"
+_no_vault_ip() { kube() { :; }; pin_controller_gateway_db_hosts >/dev/null 2>&1; local rc=$?; unset -f kube; return "${rc}"; }
+assert_fail "controller pin fails when the Vault Service has no ClusterIP" _no_vault_ip
+
 # Coverage build arguments follow KIND_COVERAGE.
 # Verifies: DEV-LOC-18.01, DEV-LOC-18.02
 KIND_COVERAGE=""

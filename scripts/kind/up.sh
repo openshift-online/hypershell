@@ -631,7 +631,8 @@ restore_swaps_after_reconcile
 # kubectl set image and keeps this pin. The TLS probe above already proved
 # the server; this pin is for the controller's later per-reconcile lookups,
 # which CI lost to CoreDNS i/o timeouts after the *.hypershell.localhost
-# CoreDNS restart.
+# CoreDNS restart. The controller pin also covers the stand-in Vault deployed
+# above, which the controller probes on every gateway reconcile.
 pin_controller_gateway_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
 # The API server's own database is on the same stand-in server.
 pin_api_server_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
