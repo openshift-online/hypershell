@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 )
 
@@ -42,6 +44,7 @@ esac
 	if err := deployGatewayViaHelm(
 		context.Background(),
 		&helm.ShellClient{HelmBinary: helmScript},
+		k8sfake.NewSimpleClientset(),
 		NamespaceConfig{Name: "openshell-0123456789abcdef", Gateway: GatewayConfig{WorkspaceMode: "managed"}},
 		ReconcileOpts{},
 		false,
