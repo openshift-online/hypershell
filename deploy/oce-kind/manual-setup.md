@@ -142,7 +142,7 @@ for resource in yaml.safe_load_all(Path('deploy/oce-kind/hypershell-controller.y
     subprocess.run(['kubectl','-n','hypershell-system','patch','deployment',
                     resource['metadata']['name'],'--type=strategic','--patch',yaml.safe_dump(resource)], check=True)
 PY
-kubectl -n hypershell-system rollout status deployment/hypershell-controller --timeout=5m
+kubectl -n hypershell-system rollout status deployment/hypershell-controller --timeout=10m
 
 # Read this cluster's configured Keycloak hostname for authenticated seeding.
 # Strip the URL scheme because kind-seed expects a hostname.

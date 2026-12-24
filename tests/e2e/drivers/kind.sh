@@ -487,7 +487,7 @@ _patch_namespace_gc_timing() {
     return 1
   fi
   _GC_TIMING_PATCHED=1
-  if ! "$cli" rollout status deployment/hypershell-controller -n "$namespace" --timeout=300s >/dev/null; then
+  if ! "$cli" rollout status deployment/hypershell-controller -n "$namespace" --timeout=600s >/dev/null; then
     red "  hypershell-controller did not roll out after GC timing patch"
     return 1
   fi
@@ -499,7 +499,7 @@ _restore_namespace_gc_timing() {
   dim "  Restoring controller namespace GC timing to deployment defaults..."
   "$cli" set env deployment/hypershell-controller -n "$namespace" -c controller \
     GATEWAY_NAMESPACE_GC_INTERVAL- GATEWAY_NAMESPACE_GC_GRACE_PERIOD- GATEWAY_DIRECTORY_REFRESH_INTERVAL- >/dev/null 2>&1 || true
-  "$cli" rollout status deployment/hypershell-controller -n "$namespace" --timeout=300s >/dev/null 2>&1 || true
+  "$cli" rollout status deployment/hypershell-controller -n "$namespace" --timeout=600s >/dev/null 2>&1 || true
   _GC_TIMING_PATCHED=""
 }
 

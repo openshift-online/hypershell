@@ -20,13 +20,14 @@
 #   API_SERVER_IMAGE      api-server image ref (optional)
 #   CONTROL_PLANE_IMAGE   control-plane image ref (optional)
 #   WEB_CONSOLE_IMAGE     web-console image ref (optional)
-#   ROLLOUT_TIMEOUT       per-deployment rollout ceiling (default 300s)
+#   ROLLOUT_TIMEOUT       per-deployment rollout ceiling (default 600s: the
+#                         controller can take 360s to stop before its new pod starts)
 #   PR_ENV_KUBECTL        kubectl/oc binary (default: oc)
 set -euo pipefail
 
 KUBECTL="${PR_ENV_KUBECTL:-oc}"
 : "${OPENSHIFT_NAMESPACE:?OPENSHIFT_NAMESPACE is required}"
-: "${ROLLOUT_TIMEOUT:=300s}"
+: "${ROLLOUT_TIMEOUT:=600s}"
 
 # inspect_digest <image-ref> -> sha256:<digest> or empty when neither skopeo
 # nor oc can resolve one.

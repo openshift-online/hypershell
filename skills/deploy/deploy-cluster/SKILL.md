@@ -171,7 +171,7 @@ oc -n hypershell-system rollout restart deploy/hypershell-api-server
 
 ```bash
 oc -n hypershell-system rollout status deploy/hypershell-api-server --timeout=300s
-oc -n hypershell-system rollout status deploy/hypershell-controller --timeout=300s
+oc -n hypershell-system rollout status deploy/hypershell-controller --timeout=600s
 oc -n hypershell-system rollout status deploy/hypershell-web-console --timeout=300s
 ```
 

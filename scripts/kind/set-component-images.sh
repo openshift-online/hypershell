@@ -13,7 +13,8 @@
 #   CONTROL_PLANE_IMAGE
 #   WEB_CONSOLE_IMAGE
 #   ROLLOUT_TIMEOUT     per-deployment `kubectl rollout status` ceiling as a Go
-#                       duration (default 300s). Raise it when a PR image is
+#                       duration (default 600s: the controller can take
+#                       360s to stop before its new pod starts). Raise it when a PR image is
 #                       large or the registry is throttling so a slow image
 #                       pull does not trip the rollout wait.
 set -euo pipefail
@@ -24,7 +25,7 @@ source "${SCRIPT_DIR}/lib.sh"
 
 require_cluster
 
-: "${ROLLOUT_TIMEOUT:=300s}"
+: "${ROLLOUT_TIMEOUT:=600s}"
 
 deployment_image() {
   local deployment="$1" container="$2"

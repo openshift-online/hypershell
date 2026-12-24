@@ -1005,7 +1005,8 @@ wait_for_deployments() {
   fi
 
   wait_for_named_rollout hypershell-api-server "${OPENSHIFT_NAMESPACE}"
-  wait_for_named_rollout hypershell-controller "${OPENSHIFT_NAMESPACE}"
+  # The old pod can take 360s to stop (terminationGracePeriodSeconds).
+  wait_for_named_rollout hypershell-controller "${OPENSHIFT_NAMESPACE}" 600s
   wait_for_named_rollout hypershell-web-console "${OPENSHIFT_NAMESPACE}"
 }
 
@@ -1777,7 +1778,10 @@ rollout_component_image() {
     oc_cli scale "deployment/${DEPLOYMENT}" -n "${OPENSHIFT_NAMESPACE}" --replicas=1
   fi
   oc_cli rollout restart "deployment/${DEPLOYMENT}" -n "${OPENSHIFT_NAMESPACE}"
-  oc_cli rollout status "deployment/${DEPLOYMENT}" -n "${OPENSHIFT_NAMESPACE}" --timeout=180s
+  local timeout=180s
+  # The old pod can take 360s to stop (terminationGracePeriodSeconds).
+  [[ "${component}" != "control-plane" ]] || timeout=600s
+  oc_cli rollout status "deployment/${DEPLOYMENT}" -n "${OPENSHIFT_NAMESPACE}" --timeout="${timeout}"
 }
 
 component_swap() {

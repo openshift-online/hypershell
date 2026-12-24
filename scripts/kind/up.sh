@@ -851,7 +851,8 @@ if ! hold_components && ! is_swapped control-plane; then
   info "Restarting control plane to establish watch streams..."
   kube rollout restart deployment/hypershell-controller -n "${KIND_NAMESPACE}"
   _cp_restarted=true
-  kube wait --for=condition=available deployment/hypershell-controller -n "${KIND_NAMESPACE}" --timeout=120s
+  # The old pod can take 360s to stop (terminationGracePeriodSeconds).
+  kube wait --for=condition=available deployment/hypershell-controller -n "${KIND_NAMESPACE}" --timeout=600s
 fi
 
 if is_swapped web-console && [[ "$(swap_image web-console)" == "hot-reload" ]]; then
@@ -1037,7 +1038,7 @@ else
   success "API server ready"
 
   info "Waiting for control plane..."
-  kube rollout status deployment/hypershell-controller -n "${KIND_NAMESPACE}" --timeout=120s
+  kube rollout status deployment/hypershell-controller -n "${KIND_NAMESPACE}" --timeout=600s
   success "Control plane ready"
 
   info "Waiting for web console..."

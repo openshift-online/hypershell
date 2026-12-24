@@ -274,7 +274,8 @@ func (d *kindDriver) setControllerGCEnv(ctx context.Context, set map[string]stri
 
 // waitControllerRollout blocks until the controller deployment's rollout completes.
 func (d *kindDriver) waitControllerRollout(ctx context.Context) error {
-	timeout := durationEnv("E2E_ROLLOUT_TIMEOUT", 300*time.Second)
+	// The old pod can take 360s to stop (terminationGracePeriodSeconds).
+	timeout := durationEnv("E2E_ROLLOUT_TIMEOUT", 600*time.Second)
 	return harness.Poll(ctx, 3*time.Second, timeout, func(ctx context.Context) (bool, error) {
 		dep, err := d.clients.Kube.AppsV1().Deployments(d.platformNS).Get(ctx, kindControllerDeploy, metav1.GetOptions{})
 		if err != nil {

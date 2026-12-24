@@ -68,7 +68,7 @@ enable_tls() {
   kube patch deployment "${CP_DEPLOYMENT}" -n "${KIND_NAMESPACE}" \
     --type=strategic --patch-file "${SMOKE_DIR}/controller.patch.yaml"
   kube rollout status "deployment/${API_DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout=180s
-  kube rollout status "deployment/${CP_DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout=180s
+  kube rollout status "deployment/${CP_DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout=600s
   success "api-server and controller rolled out with TLS settings"
 }
 
@@ -182,7 +182,7 @@ disable_tls() {
   kube delete -f "${SMOKE_DIR}/certificate.yaml" --ignore-not-found
   kube delete secret "${CERT_NAME}" -n "${KIND_NAMESPACE}" --ignore-not-found
   kube rollout status "deployment/${API_DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout=180s
-  kube rollout status "deployment/${CP_DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout=180s
+  kube rollout status "deployment/${CP_DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout=600s
   if api_has_tls_flag; then
     warn "api-server still carries --grpc-enable-tls after the rollback; re-run 'make kind-up' to reapply the overlay"
     return 1

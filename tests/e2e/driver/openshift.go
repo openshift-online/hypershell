@@ -672,7 +672,8 @@ func setControllerGCEnv(ctx context.Context, clients *harness.Clients, ns string
 }
 
 func waitControllerRollout(ctx context.Context, clients *harness.Clients, ns string) error {
-	timeout := durationEnv("E2E_ROLLOUT_TIMEOUT", 300*time.Second)
+	// The old pod can take 360s to stop (terminationGracePeriodSeconds).
+	timeout := durationEnv("E2E_ROLLOUT_TIMEOUT", 600*time.Second)
 	return harness.Poll(ctx, 3*time.Second, timeout, func(ctx context.Context) (bool, error) {
 		dep, err := clients.Kube.AppsV1().Deployments(ns).Get(ctx, kindControllerDeploy, metav1.GetOptions{})
 		if err != nil {

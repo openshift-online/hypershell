@@ -839,7 +839,7 @@ jobs:
             GATEWAY_NAMESPACE_GC_INTERVAL=30s \
             GATEWAY_NAMESPACE_GC_GRACE_PERIOD=30s \
             GATEWAY_DIRECTORY_REFRESH_INTERVAL=15s
-          "${kube[@]}" rollout status deployment/hypershell-controller --timeout=300s
+          "${kube[@]}" rollout status deployment/hypershell-controller --timeout=600s
 
       # Kind integration tests that change the platform's Keycloak realm (an
       # identity provider, clients and their service-account users) run here,

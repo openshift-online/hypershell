@@ -98,8 +98,9 @@ stop_instrumented_pods() {
   done
   kube scale deployment "${COVERAGE_DEPLOYMENTS[@]}" -n "${KIND_NAMESPACE}" --replicas=0 >/dev/null
   for deployment in "${COVERAGE_DEPLOYMENTS[@]}"; do
-    # The grace period is 90s (deploy/kind/code-coverage); allow for it plus margin.
-    kube wait pod -l "app=${deployment}" -n "${KIND_NAMESPACE}" --for=delete --timeout=150s >/dev/null 2>&1 || true
+    # The longest grace period is the controller's 360s (deploy/kind/code-coverage);
+    # allow for it plus margin.
+    kube wait pod -l "app=${deployment}" -n "${KIND_NAMESPACE}" --for=delete --timeout=420s >/dev/null 2>&1 || true
     if [[ -n "$(kube get pods -l "app=${deployment}" -n "${KIND_NAMESPACE}" -o name 2>/dev/null)" ]]; then
       error "Pods of ${deployment} did not stop; their coverage data may be missing"
       return 1
