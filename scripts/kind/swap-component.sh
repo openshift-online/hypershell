@@ -325,9 +325,15 @@ EOF
   info "Waiting for ${COMPONENT}..."
   # `rollout status` requires updated replicas to actually become available, so
   # it fails (rather than passing trivially) if no pods come up.
-  kube rollout status "deployment/${DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout=120s
+  kube rollout status "deployment/${DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout="$(rollout_timeout)"
   track_swap "${COMPONENT}" "${LOCAL_IMAGE}"
   success "${COMPONENT} swapped to local build."
+}
+
+# The controller stops before its new pod starts, and stopping can take 360s
+# (terminationGracePeriodSeconds) while a helm operation finishes.
+rollout_timeout() {
+  if [[ "${COMPONENT}" == "control-plane" ]]; then echo 600s; else echo 120s; fi
 }
 
 swap_down() {
@@ -355,7 +361,7 @@ swap_down() {
 
   kube rollout restart "deployment/${DEPLOYMENT}" -n "${KIND_NAMESPACE}"
   info "Waiting for ${COMPONENT}..."
-  kube wait --for=condition=available "deployment/${DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout=120s
+  kube wait --for=condition=available "deployment/${DEPLOYMENT}" -n "${KIND_NAMESPACE}" --timeout="$(rollout_timeout)"
   clear_swap "${COMPONENT}"
   success "${COMPONENT} reverted to baseline."
 }

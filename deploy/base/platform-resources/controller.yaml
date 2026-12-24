@@ -30,7 +30,8 @@ spec:
       # Helm shutdown survival: on SIGTERM the controller drains in-flight reconciles and
       # lets a started helm operation finish. Helm runs with --timeout 5m, gets
       # SIGTERM 30s after that, and is killed 30s later: 300 + 30 + 30 = 360.
-      # Keep this in step with internal/helm/shell_client.go.
+      # Keep this in step with internal/helm/shell_client.go. Scripts and tests that
+      # wait for a controller rollout allow 600s: this budget plus the new pod's start.
       terminationGracePeriodSeconds: 360
       securityContext:
         runAsNonRoot: true

@@ -230,7 +230,7 @@ restore_originals() {
     [[ -f "${UPGRADE_TEST_DIR}/orig-${d}.json" ]] || continue
     jq 'del(.metadata.resourceVersion,.metadata.uid,.metadata.creationTimestamp,.metadata.generation,.status)' \
       "${UPGRADE_TEST_DIR}/orig-${d}.json" | kubectl replace -f - >&2 || die "cannot restore ${d}"
-    kubectl -n "${HYPERSHELL_NAMESPACE}" rollout status "deploy/${d}" --timeout=300s >&2
+    kubectl -n "${HYPERSHELL_NAMESPACE}" rollout status "deploy/${d}" --timeout=600s >&2
     rm -f "${UPGRADE_TEST_DIR}/orig-${d}.json"
   done
 }
@@ -269,7 +269,7 @@ roll() { # roll old|new
     '{spec:{template:{spec:{containers:[{name:"controller",image:$img,
        env:($env + [{name:"HYPERSHELL_BUNDLE",value:$bundle}])}]}}}}')
   kubectl -n "${HYPERSHELL_NAMESPACE}" patch deploy hypershell-controller --type strategic -p "${patch}" >&2
-  kubectl -n "${HYPERSHELL_NAMESPACE}" rollout status deploy/hypershell-controller --timeout=300s >&2 \
+  kubectl -n "${HYPERSHELL_NAMESPACE}" rollout status deploy/hypershell-controller --timeout=600s >&2 \
     || die "controller did not roll to ${image}"
   log "rolled $1 stack: bundle ${bundle}, image ${image}"
 }

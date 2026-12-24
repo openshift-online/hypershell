@@ -112,7 +112,7 @@ for patch in yaml.safe_load_all(Path('deploy/oce-kind/hypershell-controller.yaml
     subprocess.run(['kubectl', '-n', 'hypershell-system', 'patch', 'deployment',
                     patch['metadata']['name'], '--type=strategic', '--patch', yaml.safe_dump(patch)], check=True)
 PY
-kubectl -n hypershell-system rollout status deployment/hypershell-controller --timeout=5m
+kubectl -n hypershell-system rollout status deployment/hypershell-controller --timeout=10m
 keycloak_host=$(kubectl -n keycloak get deployment keycloak -o json |
   jq -er '.spec.template.spec.containers[].env[]|select(.name=="KC_HOSTNAME")|.value|ltrimstr("https://")')
 make kind-seed SEED_STRICT=true KIND_CLUSTER_NAME=hypershell-oce KIND_NAMESPACE=hypershell-system \

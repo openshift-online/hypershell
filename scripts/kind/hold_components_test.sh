@@ -74,11 +74,11 @@ cp -R "${SCRIPT_DIR}" "${SCRIPT_DIR}/../cluster" "${WORK}/scripts/"
 cp "${REPO_ROOT}/OPENSHELL_VERSION" "${WORK}/"
 
 start_all='scale deployment/hypershell-api-server -n ns --replicas=1
-rollout status deployment/hypershell-api-server -n ns --timeout=300s
+rollout status deployment/hypershell-api-server -n ns --timeout=600s
 scale deployment/hypershell-controller -n ns --replicas=1
-rollout status deployment/hypershell-controller -n ns --timeout=300s
+rollout status deployment/hypershell-controller -n ns --timeout=600s
 scale deployment/hypershell-web-console -n ns --replicas=1
-rollout status deployment/hypershell-web-console -n ns --timeout=300s'
+rollout status deployment/hypershell-web-console -n ns --timeout=600s'
 
 assert_eq "${start_all}" "$(run_set_images 0)" \
   "held components start in order when every image is empty"
@@ -91,12 +91,12 @@ assert_eq "${start_all}" "$(run_set_images 0 \
 
 assert_eq 'set image deployment/hypershell-api-server api-server=new-api migrate=new-api -n ns
 scale deployment/hypershell-api-server -n ns --replicas=1
-rollout status deployment/hypershell-api-server -n ns --timeout=300s
+rollout status deployment/hypershell-api-server -n ns --timeout=600s
 set image deployment/hypershell-controller controller=new-cp -n ns
 scale deployment/hypershell-controller -n ns --replicas=1
-rollout status deployment/hypershell-controller -n ns --timeout=300s
+rollout status deployment/hypershell-controller -n ns --timeout=600s
 scale deployment/hypershell-web-console -n ns --replicas=1
-rollout status deployment/hypershell-web-console -n ns --timeout=300s' \
+rollout status deployment/hypershell-web-console -n ns --timeout=600s' \
   "$(run_set_images 0 API_SERVER_IMAGE=new-api CONTROL_PLANE_IMAGE=new-cp)" \
   "a held component gets its image before it starts"
 
@@ -109,7 +109,7 @@ rollout status deployment/hypershell-controller -n ns --timeout=9s' \
   "running components are swapped only when the image differs, and not scaled"
 
 assert_eq 'scale deployment/hypershell-api-server -n ns --replicas=1
-rollout status deployment/hypershell-api-server -n ns --timeout=300s
+rollout status deployment/hypershell-api-server -n ns --timeout=600s
 exit 1' \
   "$(run_set_images 0 FAIL_ON='rollout status deployment/hypershell-api-server')" \
   "a failed API server rollout stops before the controller starts"
@@ -162,13 +162,13 @@ chmod +x "${WORK}/stub/seed.sh"
 unset SKIP_SEED KIND_SKIP_SEED
 
 ready='rollout status deployment/hypershell-api-server -n ns --timeout=120s
-rollout status deployment/hypershell-controller -n ns --timeout=120s
+rollout status deployment/hypershell-controller -n ns --timeout=600s
 rollout status deployment/hypershell-web-console -n ns --timeout=120s
 seed'
 default_start='rollout restart deployment/hypershell-api-server -n ns
 wait --for=condition=available deployment/hypershell-api-server -n ns --timeout=120s
 rollout restart deployment/hypershell-controller -n ns
-wait --for=condition=available deployment/hypershell-controller -n ns --timeout=120s'
+wait --for=condition=available deployment/hypershell-controller -n ns --timeout=600s'
 assert_eq "${default_start}
 ${ready}" "$(run_up_sections)" "without the setting kind-up restarts, waits and seeds"
 assert_eq "${default_start}
@@ -177,7 +177,7 @@ ${ready}" "$(run_up_sections true)" "without the setting rebuilt images are roll
 
 printf 'api-server\tlocal\nweb-console\thot-reload\n' > "${WORK}/run/.kind-swaps"
 assert_eq "rollout restart deployment/hypershell-controller -n ns
-wait --for=condition=available deployment/hypershell-controller -n ns --timeout=120s
+wait --for=condition=available deployment/hypershell-controller -n ns --timeout=600s
 scale deployment/hypershell-web-console -n ns --replicas=0
 ${ready}" "$(run_up_sections)" "without the setting swapped components are handled as before"
 rm -f "${WORK}/run/.kind-swaps"
