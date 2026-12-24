@@ -491,7 +491,7 @@ KIND_VAULT_SVC="openshell-gateway-vault"
 # each request resolves the Vault host again; a stalled CoreDNS lookup used up
 # the 10 s probe timeout and failed the gateway in CI ("vault reachability
 # probe failed" / "vault auth probe failed ... context deadline exceeded").
-pin_controller_gateway_db_hosts() {
+pin_controller_stand_in_hosts() {
   local ns="${1:-external-cloud-db}"
   local host="${2:-postgres.external-cloud-db.svc.cluster.local}"
   local vault_ip
