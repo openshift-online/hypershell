@@ -83,8 +83,8 @@ assert_eq "" "$(printf '%s' "${_mc_list}" | json_registered_cluster_id local-kin
 _mc_list='{"kind":"ManagedClusterList","items":[{"id":"2reg","name":"local-kind","oidc_subject":"sub-a"}]}'
 assert_eq "2reg" "$(printf '%s' "${_mc_list}" | json_registered_cluster_id local-kind)" \
   "json_registered_cluster_id returns the control plane's registered record"
-pin_fn_defined() { declare -F pin_controller_gateway_db_hosts >/dev/null; }
-assert_ok "pin_controller_gateway_db_hosts is defined" pin_fn_defined
+pin_fn_defined() { declare -F pin_controller_stand_in_hosts >/dev/null; }
+assert_ok "pin_controller_stand_in_hosts is defined" pin_fn_defined
 web_console_pin_fn_defined() { declare -F pin_web_console_session_db_hosts >/dev/null; }
 assert_ok "pin_web_console_session_db_hosts is defined" web_console_pin_fn_defined
 api_server_pin_fn_defined() { declare -F pin_api_server_db_hosts >/dev/null; }
@@ -95,7 +95,7 @@ assert_ok "kind lib sources the console session database helper" session_db_fn_d
 # Every pin patches hostAliases on their own Deployment through the shared helper.
 _pin_calls=""
 kube() { _pin_calls+="$*"$'\n'; if [[ "$1" == "get" ]]; then printf '10.96.0.42'; fi; }
-pin_controller_gateway_db_hosts >/dev/null
+pin_controller_stand_in_hosts >/dev/null
 pin_web_console_session_db_hosts >/dev/null
 pin_api_server_db_hosts >/dev/null
 unset -f kube
@@ -104,6 +104,33 @@ assert_ok "web console pin patches hypershell-web-console" grep -q 'patch deploy
 assert_ok "API server pin patches hypershell-api-server" grep -q 'patch deployment hypershell-api-server' <<<"${_pin_calls}"
 assert_ok "kind-up pins the API server database host" grep -q 'pin_api_server_db_hosts' "${REPO_ROOT}/scripts/kind/up.sh"
 assert_ok "pins carry the stand-in ClusterIP" grep -q 'ip: "10.96.0.42"' <<<"${_pin_calls}"
+
+# The controller pin also carries the stand-in Vault host in the same patch,
+# since a merge patch replaces the whole hostAliases list.
+_pin_calls=""
+kube() { _pin_calls+="$*"$'\n'; if [[ "$1" == "get" ]]; then printf '10.96.0.42'; fi; }
+pin_controller_stand_in_hosts >/dev/null
+_controller_patch="${_pin_calls}"
+_pin_calls=""
+pin_api_server_db_hosts >/dev/null
+_api_patch="${_pin_calls}"
+unset -f kube
+assert_ok "controller pin maps the Vault address host" \
+  grep -q -- '- "openshell-gateway-vault.openshell-vault.svc"' <<<"${_controller_patch}"
+assert_ok "controller pin keeps the PostgreSQL host" \
+  grep -q -- '- "postgres.external-cloud-db.svc.cluster.local"' <<<"${_controller_patch}"
+assert_fail "API server pin does not map the Vault host" \
+  grep -q 'openshell-gateway-vault' <<<"${_api_patch}"
+_controller_patch_yaml="${_controller_patch#*--patch }"
+assert_eq "2" "$(python3 -c 'import sys,yaml; print(len(yaml.safe_load(sys.stdin)["spec"]["template"]["spec"]["hostAliases"]))' <<<"${_controller_patch_yaml}")" \
+  "controller pin patch is valid YAML with PostgreSQL and Vault entries"
+_no_vault_ip() { kube() { :; }; pin_controller_stand_in_hosts >/dev/null 2>&1; local rc=$?; unset -f kube; return "${rc}"; }
+assert_fail "controller pin fails when the Vault Service has no ClusterIP" _no_vault_ip
+# The pinned Vault coordinates must match the ones scripts/cluster/vault.sh deploys.
+assert_ok "controller pin Vault namespace matches vault.sh" \
+  grep -qx "VAULT_NS=\"${KIND_VAULT_NS}\"" "${REPO_ROOT}/scripts/cluster/vault.sh"
+assert_ok "controller pin Vault Service matches vault.sh" \
+  grep -qx "VAULT_SVC=\"${KIND_VAULT_SVC}\"" "${REPO_ROOT}/scripts/cluster/vault.sh"
 
 # Coverage build arguments follow KIND_COVERAGE.
 # Verifies: DEV-LOC-18.01, DEV-LOC-18.02

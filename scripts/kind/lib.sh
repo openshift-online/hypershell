@@ -449,11 +449,14 @@ ${existing}"
 # base ndots:2, so these lookups also went through the node search domains.) hostAliases keeps that SAN and skips kube-dns.
 # kubectl set image (CI swap) preserves hostAliases; a later kustomize apply
 # of the Deployment would wipe them, so callers must run this after the last
-# apply of that Deployment.
+# apply of that Deployment. The merge patch replaces the whole hostAliases
+# list, so any other pinned entries for the same Deployment are passed as
+# pre-rendered list items in the optional fourth argument.
 pin_stand_in_postgres_hosts() {
   local deployment="$1"
   local ns="${2:-external-cloud-db}"
   local host="${3:-postgres.external-cloud-db.svc.cluster.local}"
+  local extra_aliases="${4:-}"
   local ip
   ip="$(kube get svc postgres -n "${ns}" -o jsonpath='{.spec.clusterIP}')"
   if [[ -z "${ip}" || "${ip}" == "None" ]]; then
@@ -472,14 +475,39 @@ spec:
             - "${host}"
             - postgres.external-cloud-db.svc
             - postgres
+${extra_aliases}
 EOF
 )"
 }
 
+# Stand-in Vault Service (scripts/cluster/vault.sh). The controller reaches it
+# at VaultDefaultAddress, whose host is also the serving certificate SAN.
+KIND_VAULT_NS="openshell-vault"
+KIND_VAULT_SVC="openshell-gateway-vault"
+
 # The controller reaches the stand-in server with the
-# hypershell-gateway-database-admin Secret.
-pin_controller_gateway_db_hosts() {
-  pin_stand_in_postgres_hosts hypershell-controller "$@"
+# hypershell-gateway-database-admin Secret, and the stand-in Vault for every
+# gateway reconcile and deletion. Its Vault client disables keep-alives, so
+# each request resolves the Vault host again; a stalled CoreDNS lookup used up
+# the 10 s probe timeout and failed the gateway in CI ("vault reachability
+# probe failed" / "vault auth probe failed ... context deadline exceeded").
+pin_controller_stand_in_hosts() {
+  local ns="${1:-external-cloud-db}"
+  local host="${2:-postgres.external-cloud-db.svc.cluster.local}"
+  local vault_ip
+  vault_ip="$(kube get svc "${KIND_VAULT_SVC}" -n "${KIND_VAULT_NS}" -o jsonpath='{.spec.clusterIP}')"
+  if [[ -z "${vault_ip}" || "${vault_ip}" == "None" ]]; then
+    error "stand-in Vault Service ${KIND_VAULT_NS}/${KIND_VAULT_SVC} has no ClusterIP"
+    return 1
+  fi
+  info "Pinning hypershell-controller /etc/hosts ${KIND_VAULT_SVC}.${KIND_VAULT_NS}.svc -> ${vault_ip} (bypass Kind CoreDNS)"
+  pin_stand_in_postgres_hosts hypershell-controller "${ns}" "${host}" "$(cat <<EOF
+        - ip: "${vault_ip}"
+          hostnames:
+            - "${KIND_VAULT_SVC}.${KIND_VAULT_NS}.svc"
+            - "${KIND_VAULT_SVC}.${KIND_VAULT_NS}.svc.cluster.local"
+EOF
+)"
 }
 
 # The API server keeps its own database on the same stand-in server
