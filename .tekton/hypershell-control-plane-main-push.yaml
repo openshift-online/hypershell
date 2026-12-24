@@ -1,4 +1,4 @@
-# Rebuild trigger 2026-11-23: refresh images after sast-snyk-check erred on the 2026-11-21 builds (EC test.no_erred_tests blocked the release).
+# Rebuild trigger 2026-12-24: refresh the image after sast-snyk-check erred on the d46997e81 build (EC test.no_erred_tests blocked the release).
 # ci: no-op rebuild trigger to verify enterprise-contract passes
 apiVersion: tekton.dev/v1
 kind: PipelineRun
