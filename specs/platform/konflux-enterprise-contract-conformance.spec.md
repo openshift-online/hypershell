@@ -5,11 +5,13 @@
 ## Purpose
 
 HyperShell builds every shipped container image in Konflux, and Konflux validates
-each application Snapshot with the `enterprise-contract` (Conforma) policy. A
-Snapshot validates one component's new image together with the latest image of
-every other component in the `hypershell-main` application, so a single
-non-conformant image fails `enterprise-contract` for the whole application. This
-spec defines the desired state in which every Konflux component image is
+each application Snapshot with the `enterprise-contract` (Conforma) policy. The
+components are split across two Konflux applications: `hypershell-main` for the
+services and CLI, and `hypershell-agents` for the agent images. A failing agent
+image therefore cannot block the checks or releases of the services, and the
+reverse. Within one application a single non-conformant image can still fail
+`enterprise-contract` for every Snapshot whose check covers it, and a managed
+release verifies the whole Snapshot. This spec defines the desired state in which every Konflux component image is
 Conforma-conformant, so `enterprise-contract` passes consistently on `main`.
 
 Conformance has four standing properties for each component image: its build
@@ -81,15 +83,29 @@ CICD-ECC-06; OpenShell gateway image bumps are a separate concern owned by
 
 ### Requirement: CICD-ECC-01 -- Enterprise Contract Conformance Across All Components
 
-**Verification:** Demonstration -- the `enterprise-contract` check result on the
-`hypershell-main` application is the evidence.
+**Verification:** Demonstration -- the `enterprise-contract` check results on the
+`hypershell-main` and `hypershell-agents` applications are the evidence.
 
-Every Konflux component image in the `hypershell-main` application SHALL pass the
-`enterprise-contract` (Conforma) check on `main`. Because a Snapshot validates one
-component's image together with the latest image of every other component, the
-platform SHALL treat `enterprise-contract` conformance as an application-wide
-invariant that holds for all eight in-scope components simultaneously, not as a
-per-component property that may regress one image at a time.
+Every Konflux component image SHALL pass the `enterprise-contract` (Conforma)
+check on `main`. The in-scope components SHALL belong to two Konflux
+applications in `hcm-eng-prod-tenant`:
+
+| Application | Components | Enterprise Contract scenario |
+|---|---|---|
+| `hypershell-main` | `api-server`, `control-plane`, `web-console`, `cli`, `fleet-dashboard` | `hypershell-main-enterprise-contract` |
+| `hypershell-agents` | `agent-runtime`, `agent-runtime-slim`, `fullsend-sandbox` | `hypershell-agents-enterprise-contract` |
+
+Both scenarios SHALL use the same Conforma pipeline and the unchanged tenant
+policy `rhtap-releng-tenant/app-interface-standard` (CICD-ECC-07). Each
+application SHALL have its own auto-release ReleasePlan, so a non-conformant
+image in one application blocks neither the checks nor the releases of the
+other. A managed release verifies its whole Snapshot, so the platform SHALL
+treat `enterprise-contract` conformance as an invariant of each application that
+holds for all of its components simultaneously, not as a per-component property
+that may regress one image at a time. Each component's `.tekton` pipelines SHALL
+carry the `appstudio.openshift.io/application` label of the application its
+Component belongs to. Moving a component between the two applications SHALL NOT
+change its build or release image path.
 
 A change that introduces a new Konflux component, or that materially changes an
 existing component's build inputs, SHALL bring that component to conformance
@@ -98,7 +114,7 @@ so the application-wide check does not regress.
 
 #### Scenario: CICD-ECC-01.01 -- Enterprise contract passes for every component
 
-- GIVEN the `hypershell-main` application with all eight in-scope components built on `main`
+- GIVEN the `hypershell-main` and `hypershell-agents` applications with all eight in-scope components built on `main`
 - WHEN Konflux validates any component's Snapshot
 - THEN the `enterprise-contract` check SHALL pass
 - AND the result SHALL NOT depend on which component triggered the Snapshot
@@ -112,10 +128,17 @@ so the application-wide check does not regress.
 
 #### Scenario: CICD-ECC-01.03 -- A new component is conformant before it ships
 
-- GIVEN a change that adds a new Konflux component to the `hypershell-main` application
+- GIVEN a change that adds a new Konflux component to the `hypershell-main` or `hypershell-agents` application
 - WHEN that component's pipelines are introduced
 - THEN the component SHALL satisfy Requirements CICD-ECC-02 through CICD-ECC-05 before it is treated as shipped
 - AND the application-wide `enterprise-contract` check SHALL NOT regress
+
+#### Scenario: CICD-ECC-01.04 -- An agent image failure does not block the services
+
+- GIVEN an agent image in the `hypershell-agents` application that violates a Conforma rule
+- WHEN a `hypershell-main` component's Snapshot is validated or released
+- THEN neither its `enterprise-contract` check nor its managed release SHALL depend on that agent image
+- AND the reverse SHALL hold for a non-conformant `hypershell-main` image and the agent images
 
 ### Requirement: CICD-ECC-02 -- Hermeto-Prefetched Hermetic Builds With Full SBOM Attribution
 
