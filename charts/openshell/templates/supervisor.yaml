@@ -8,6 +8,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 {{- $shared := get $kubernetes "shared_supervisor" }}
+{{- $trusted := get $kubernetes "trusted_sidecar" | default dict }}
 {{- $name := include "openshell.supervisorName" . }}
 {{- $app := include "openshell.appListenerConfig" . | fromYaml }}
 {{- $appDeployment := include "openshell.appListenerDeployment" . | fromYaml }}
@@ -80,9 +81,23 @@ spec:
       {{- include "openshell.supervisorSelectorLabels" . | nindent 6 }}
   template:
     metadata:
+      {{- with get $trusted "pod_annotations" }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       labels:
+        {{- with get $trusted "pod_labels" }}
+        {{- toYaml (omit . "app.kubernetes.io/name" "app.kubernetes.io/instance" "app.kubernetes.io/component") | nindent 8 }}
+        {{- end }}
         {{- include "openshell.supervisorSelectorLabels" . | nindent 8 }}
     spec:
+      {{- with get $trusted "host_aliases" }}
+      hostAliases:
+        {{- range $host, $ip := . }}
+        - ip: {{ $ip | quote }}
+          hostnames: [{{ $host | quote }}]
+        {{- end }}
+      {{- end }}
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: false
       enableServiceLinks: false

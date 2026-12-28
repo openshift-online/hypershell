@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+workload:
+  kind: deployment
+server:
+  externalDbSecret: openshell-e2e-postgres-credentials
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+autoscaling:
+  enabled: true
+  provider: keda
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 80
+  targetMemoryAverageValue: 768Mi
+supervisor:
+  pool:
+    maxInstancesPerMember: 4
+    maxMembersPerGateway: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+  autoscaling:
+    enabled: false
+    maxReplicas: 6
+keda:
+  prometheus:
+    serverAddress: http://prometheus.monitoring.svc:9090

@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: trusted sidecar shared Pod configuration
+templates:
+  - templates/supervisor.yaml
+release:
+  name: openshell
+  namespace: gateway
+set:
+  gatewayConfig:
+    openshell.drivers.kubernetes:
+      supervisor_topology: gateway
+      trusted_sidecar:
+        pod_labels:
+          sidecar.istio.io/inject: "true"
+          app.kubernetes.io/name: must-not-replace-selector
+        pod_annotations:
+          proxy.istio.io/config: '{"proxyMetadata":{"ISTIO_META_DNS_CAPTURE":"false"}}'
+        host_aliases:
+          istiod.istio-system.svc: 10.43.0.10
+tests:
+  - it: configures node supervisor sidecars on the DaemonSet
+    template: templates/supervisor.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - equal:
+          path: kind
+          value: DaemonSet
+      - equal:
+          path: spec.template.metadata.labels["sidecar.istio.io/inject"]
+          value: "true"
+      - contains:
+          path: spec.template.spec.hostAliases
+          content:
+            ip: 10.43.0.10
+            hostnames: [istiod.istio-system.svc]
+  - it: configures injection while preserving the native host identity
+    template: templates/supervisor.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["sidecar.istio.io/inject"]
+          value: "true"
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: openshell-supervisor
+      - equal:
+          path: spec.template.metadata.annotations["proxy.istio.io/config"]
+          value: '{"proxyMetadata":{"ISTIO_META_DNS_CAPTURE":"false"}}'
+      - contains:
+          path: spec.template.spec.hostAliases
+          content:
+            ip: 10.43.0.10
+            hostnames: [istiod.istio-system.svc]
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: openshell-supervisor

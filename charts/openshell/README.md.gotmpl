@@ -678,6 +678,32 @@ Set `supervisor_topology: node` in `gatewayConfig.openshell.drivers.kubernetes`
 to run one shared supervisor per node as a DaemonSet. See the
 [per-node supervisor guide](https://docs.nvidia.com/openshell/latest/kubernetes/high-availability#run-one-supervisor-per-node).
 
+Select `autoscaling.provider: keda` for gateway CPU/memory scaling in any
+supervisor topology. Gateway capacity scaling defaults to 75% for shared
+supervisors; set `autoscaling.targetCapacityUtilizationPercentage: null` to
+disable that trigger. The chart automatically omits it for dedicated
+supervisors. Dedicated supervisors remain gateway-managed; node DaemonSets follow
+their eligible nodes. Neither gets a supervisor autoscaler.
+For a shared supervisor Deployment, `supervisor.autoscaling.provider: keda`
+combines its resource and capacity targets with membership guarding.
+Install KEDA, Prometheus, and Metrics Server separately.
+Set `keda.prometheus.serverAddress` and preserve the scraper labels
+described in the [KEDA autoscaling guide](https://docs.nvidia.com/openshell/latest/kubernetes/high-availability#autoscale-on-cpu-memory-and-capacity-with-keda).
+The shared supervisor Deployment capacity target also defaults to 75%.
+KEDA owns the HPAs, and the chart omits
+its native HPAs. Scale-down waits for settled OpenShell membership and enough
+live capacity to remove one member, including when shared topologies disable
+the gateway capacity trigger; KEDA policies must remove at most one Pod
+per period. The autoscaling guide describes the required observation interval.
+Scaling follows the cluster's standard HPA tolerance. With the usual 10%
+tolerance, a 75% capacity target starts scale-up above approximately 82.5%.
+
+The default `provider: hpa` remains available without KEDA or Prometheus and
+uses CPU/memory resource metrics only. Both providers support CPU utilization
+and absolute memory targets; gateways also support memory utilization. Set a
+target to null to disable it. When falling back to the native gateway HPA,
+keep supervisor bounds within the minimum gateway count's capacity.
+
 ## Secure metrics scraping
 
 Metrics are enabled by default on `service.metricsPort: 9090`. Set
@@ -775,10 +801,25 @@ The gateway verifies supervisor JWT-SVIDs with JWT bundles fetched from the
 SPIFFE Workload API, so this path does not require access to the SPIRE OIDC
 discovery endpoint or its TLS CA.
 
-For `supervisor_topology: gateway`, configure
-`gatewayConfig.openshell.gateway.spiffe_broker` instead. Only the gateway mounts
-the CSI Workload API socket and obtains stable sandbox identities through the
-Broker API; shared supervisors receive final access tokens.
+Shared supervisors use the gateway's SPIFFE broker for both topologies.
+To use it with dedicated supervisors, enable gateway TLS, use an HTTPS
+`grpc_endpoint`, remove the supervisor socket setting
+and select `gateway` explicitly. Configuring the broker alone leaves dedicated
+supervisors on the Workload API. Explicit `workload_api` requires the socket.
+
+```yaml
+gatewayConfig:
+  openshell.drivers.kubernetes:
+    provider_spiffe_identity_source: gateway
+  openshell.gateway.spiffe_broker:
+    spiffe_id_prefix: spiffe://example.org/openshell
+    endpoint: https://spire-broker.spire.svc:8443
+    server_spiffe_id_prefix: spiffe://example.org/spire/agent/k8s_psat/cluster
+    workload_api_socket_path: /spiffe-workload-api/spire-agent.sock
+```
+
+Only the gateway mounts the CSI socket and calls token endpoints in this mode.
+Restart existing sandboxes to apply the selection.
 Set `node_local_port: 8443` instead of `endpoint` to use the gateway's local
 agent directly. The chart injects its node address from `status.hostIP`;
 the agent must expose its Broker port on that address. This path needs no

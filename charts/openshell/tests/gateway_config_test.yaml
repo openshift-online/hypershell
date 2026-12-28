@@ -13,6 +13,37 @@ release:
   namespace: my-namespace
 
 tests:
+  - it: omits the membership settling key by default for pinned older gateway images
+    template: templates/gateway-config.yaml
+    set:
+      gateway.image.tag: pinned-before-membership-settling
+    asserts:
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: 'membership_settle_secs'
+
+  - it: renders an explicitly configured membership settling interval
+    template: templates/gateway-config.yaml
+    set:
+      gatewayConfig:
+        openshell.gateway:
+          membership_settle_secs: 5
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^membership_settle_secs\s*=\s*5$'
+
+  - it: renders the configured membership settling interval including zero
+    template: templates/gateway-config.yaml
+    set:
+      gatewayConfig:
+        openshell.gateway:
+          membership_settle_secs: 0
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^membership_settle_secs\s*=\s*0$'
+
   - it: disables gateway service routing by default on Kubernetes
     template: templates/gateway-config.yaml
     asserts:

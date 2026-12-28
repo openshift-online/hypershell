@@ -93,4 +93,29 @@ ensure_run_identity
 ensure_run_identity
 [[ ${GW_MAIN} != "${first}" ]]
 [[ $(cat "${UPGRADE_TEST_DIR}/identity") == "${GW_MAIN#up-plain-}" ]]
+# AGT-EXT-01: a CLI container gets a provider credential by name through its
+# environment, never as a value on the command line; the OpenShell v0.1.14 CLI
+# rejects --credential KEY=VALUE, so make_provider must use the name-only form.
+gwjson() { printf '%s\n' '{"name":"up-plain","namespace":"gateway-namespace","oidc":"{\"client_id\":\"cid\",\"issuer\":\"https://issuer\"}","route_address":"https://gw.example"}'; }
+token() { echo test-token; }
+fake_engine() { printf '%s\n' "$*" > "${tmp}/engine-args"; printf '%s\n' "${ECHO_PASSWORD:-}" > "${tmp}/engine-env"; }
+mkdir -p "${UPGRADE_TEST_DIR}"
+CONTAINER_ENGINE=fake_engine UPGRADE_TEST_CLI=container CLI_TAG=v0 UPGRADE_TEST_CLI_RUN_ARGS=
+ECHO_PASSWORD=cred-value osh up-plain provider create --name up-cred --credential ECHO_PASSWORD
+grep -q -- ' -e ECHO_PASSWORD ' "${tmp}/engine-args"
+grep -q -- '--credential ECHO_PASSWORD$' "${tmp}/engine-args"
+if grep -q cred-value "${tmp}/engine-args"; then
+  echo 'osh put a credential value on the engine command line' >&2
+  exit 1
+fi
+[[ $(cat "${tmp}/engine-env") == cred-value ]]
+osh up-plain provider list
+if grep -q -- '-e ECHO_PASSWORD' "${tmp}/engine-args"; then
+  echo 'osh forwarded an unset credential variable' >&2
+  exit 1
+fi
+if grep -nE -- '--credential "?[A-Z_]+=' "${root}/scripts/openshell-upgrade-test/run.sh"; then
+  echo 'run.sh passes an inline --credential KEY=VALUE' >&2
+  exit 1
+fi
 echo 'upgrade-test helpers: passed'

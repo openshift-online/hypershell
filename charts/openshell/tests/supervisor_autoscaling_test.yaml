@@ -2,10 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 suite: shared supervisor memory autoscaling
 templates:
-  - templates/supervisor-hpa.yaml
+  - templates/autoscaling.yaml
   - templates/supervisor.yaml
   - templates/supervisor-pdb.yaml
-  - templates/hpa.yaml
 release:
   name: openshell
   namespace: gateway
@@ -16,7 +15,7 @@ set:
   supervisor.autoscaling.enabled: true
 tests:
   - it: renders the memory HPA with gradual downscaling
-    template: templates/supervisor-hpa.yaml
+    template: templates/autoscaling.yaml
     asserts:
       - isKind:
           of: HorizontalPodAutoscaler
@@ -92,7 +91,7 @@ tests:
         template: templates/supervisor-pdb.yaml
       - hasDocuments:
           count: 1
-        template: templates/supervisor-hpa.yaml
+        template: templates/autoscaling.yaml
       - hasDocuments:
           count: 1
         template: templates/supervisor.yaml
@@ -100,26 +99,30 @@ tests:
           path: spec.replicas
         template: templates/supervisor.yaml
   - it: adds no supervisor HPA when disabled
-    template: templates/supervisor-hpa.yaml
+    template: templates/autoscaling.yaml
     set:
       supervisor.autoscaling.enabled: false
     asserts:
       - hasDocuments:
           count: 0
   - it: treats missing autoscaling values as disabled
-    template: templates/supervisor-hpa.yaml
+    template: templates/autoscaling.yaml
     set:
       supervisor.autoscaling: null
     asserts:
       - hasDocuments:
           count: 0
   - it: leaves gateway autoscaling disabled
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     asserts:
       - hasDocuments:
-          count: 0
+          count: 1
+      - equal:
+          path: spec.scaleTargetRef.name
+          value: openshell-supervisor
   - it: lets gateway and supervisor HPAs coexist
-    template: templates/hpa.yaml
+    documentIndex: 0
+    template: templates/autoscaling.yaml
     values:
       - ../ci/values-autoscaling.yaml
     asserts:
@@ -127,7 +130,7 @@ tests:
           path: spec.scaleTargetRef.name
           value: openshell
   - it: uses the same overridden name for the HPA and its target
-    template: templates/supervisor-hpa.yaml
+    template: templates/autoscaling.yaml
     set:
       fullnameOverride: my-gateway
       supervisor.autoscaling.minReplicas: 3
@@ -176,7 +179,7 @@ tests:
       supervisor.autoscaling.minReplicas: 0
     asserts:
       - failedTemplate:
-          errorMessage: supervisor.autoscaling.minReplicas must be an integer of at least 1; when upgrading older values, use --reset-then-reuse-values or set all supervisor.autoscaling values explicitly
+          errorMessage: supervisor.autoscaling.minReplicas must be an integer of at least 1
   - it: rejects a fractional maximum
     template: templates/supervisor.yaml
     set:
@@ -205,10 +208,10 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: supervisor.autoscaling.targetMemoryAverageValue must be a positive Kubernetes memory quantity, such as 512Mi
-  - it: rejects missing memory targets in older reused values
+  - it: reports a missing metric target independently from memory validation
     template: templates/supervisor.yaml
     set:
       supervisor.autoscaling.targetMemoryAverageValue: null
     asserts:
       - failedTemplate:
-          errorMessage: supervisor.autoscaling.targetMemoryAverageValue must be a positive Kubernetes memory quantity, such as 512Mi
+          errorMessage: supervisor.autoscaling.enabled requires at least one metric target
