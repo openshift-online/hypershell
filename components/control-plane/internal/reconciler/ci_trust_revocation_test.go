@@ -333,19 +333,75 @@ func TestCITrustDelete_FailedReadIsRetryable(t *testing.T) {
 
 // Verifies: PLAT-CITR-29
 func TestCITrustDelete_NotFoundOrFinalizedIsComplete(t *testing.T) {
-	finalized := pendingTombstone("t2", "acme/app", testClusterID)
-	finalized.RevocationState = strptr(ciTrustRevocationFinalized)
+	// A finalized tombstone of another cluster, and a legacy one without a
+	// revocation cluster.
+	foreign := pendingTombstone("t2", "acme/app", "cluster-other")
+	foreign.RevocationState = strptr(ciTrustRevocationFinalized)
+	legacy := &pb.CITrust{Metadata: &pb.ObjectReference{Id: "t3"}, GatewayId: "gw-1", Deleted: true,
+		RevocationState: strptr(ciTrustRevocationFinalized)}
 	kc := &fakeCIKeycloak{}
-	trusts := &revocationTrustSvc{records: map[string]*pb.CITrust{"t2": finalized}}
+	trusts := &revocationTrustSvc{records: map[string]*pb.CITrust{"t2": foreign, "t3": legacy}}
 	r, _ := newRevocationTestReconciler(kc, trusts)
 
-	for _, id := range []string{"unknown", "t2"} {
+	for _, id := range []string{"unknown", "t2", "t3"} {
 		if err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{Type: watcher.EventDeleted, ResourceID: id}); err != nil {
 			t.Errorf("%s: Handle delete: %v", id, err)
 		}
 	}
 	if len(kc.calls) != 0 || len(trusts.finalized) != 0 {
 		t.Errorf("a complete delete changes nothing; calls=%v finalized=%v", kc.calls, trusts.finalized)
+	}
+}
+
+// A finalized tombstone of this cluster is a trust that was never reported
+// realized: whatever a partial realization left is still revoked, a failure
+// is retried, and nothing is finalized again.
+// Verifies: PLAT-CITR-29.10
+func TestCITrustDelete_OwnFinalizedTombstoneIsRevokedNotFinalized(t *testing.T) {
+	tomb := pendingTombstone("t1", "acme/app", testClusterID)
+	tomb.RevocationState = strptr(ciTrustRevocationFinalized)
+
+	failing := &fakeCIKeycloak{groupErr: errors.New("keycloak 500")}
+	r, _ := newRevocationTestReconciler(failing, &revocationTrustSvc{})
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{Type: watcher.EventDeleted, ResourceID: "t1", Resource: tomb}); err == nil {
+		t.Fatal("a failed step must return an error so the queue retries it")
+	}
+
+	kc := &fakeCIKeycloak{}
+	trusts := &revocationTrustSvc{records: map[string]*pb.CITrust{"t1": tomb}}
+	r, _ = newRevocationTestReconciler(kc, trusts)
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{Type: watcher.EventDeleted, ResourceID: "t1"}); err != nil {
+		t.Fatalf("Handle delete: %v", err)
+	}
+	if !slices.Equal(kc.revokedMappers, []string{"github-actions/citrust-t1"}) || !slices.Equal(kc.deletedGroups, []string{"gh-acme-citrust-t1"}) {
+		t.Errorf("a partial realization must be revoked; mappers=%v groups=%v", kc.revokedMappers, kc.deletedGroups)
+	}
+	if len(trusts.finalized) != 0 {
+		t.Errorf("a finalized tombstone is not finalized again; finalized=%v", trusts.finalized)
+	}
+}
+
+// A recorded client id that does not belong to the gateway does not stop the
+// mapper and group removal; the steps that use the gateway client are not run
+// and the tombstone stays pending.
+// Verifies: PLAT-CITR-28, PLAT-CITR-29.04
+func TestCITrustDelete_ForeignClientIDStillRemovesMapperAndGroup(t *testing.T) {
+	tomb := pendingTombstone("t1", "acme/app", testClusterID)
+	tomb.RevocationGatewayClientId = strptr("realm-management")
+	kc := &fakeCIKeycloak{}
+	trusts := &revocationTrustSvc{}
+	r, _ := newRevocationTestReconciler(kc, trusts)
+	r.workspaceProvisioning = true
+
+	err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{Type: watcher.EventDeleted, ResourceID: "t1", Resource: tomb})
+	if err == nil {
+		t.Fatal("a foreign client id must keep the tombstone pending")
+	}
+	if want := []string{"mapper", "group"}; !slices.Equal(kc.calls, want) {
+		t.Errorf("calls = %v, want %v", kc.calls, want)
+	}
+	if len(kc.removedExchange) != 0 || len(trusts.finalized) != 0 {
+		t.Errorf("no exchange removal and no finalize; exchange=%v finalized=%v", kc.removedExchange, trusts.finalized)
 	}
 }
 

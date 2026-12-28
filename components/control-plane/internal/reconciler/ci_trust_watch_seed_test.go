@@ -2,6 +2,7 @@ package reconciler
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -22,6 +23,12 @@ import (
 type syncCIKeycloak struct {
 	mu      sync.Mutex
 	ensured []keycloak.CIFederationSpec
+	// revokedMappers and deletedGroups record the revocation steps; groupFails
+	// is the number of group removals that fail before one succeeds.
+	revokedMappers []string
+	deletedGroups  []string
+	groupFails     int
+	groupAttempts  int
 }
 
 func (f *syncCIKeycloak) EnsureCIFederation(_ context.Context, spec keycloak.CIFederationSpec) error {
@@ -31,12 +38,31 @@ func (f *syncCIKeycloak) EnsureCIFederation(_ context.Context, spec keycloak.CIF
 	return nil
 }
 
-func (f *syncCIKeycloak) RevokeCITrustMapper(_ context.Context, _, _ string) (bool, error) {
-	return false, nil
+func (f *syncCIKeycloak) RevokeCITrustMapper(_ context.Context, idpAlias, trustID string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revokedMappers = append(f.revokedMappers, idpAlias+"/citrust-"+trustID)
+	return true, nil
 }
 
-func (f *syncCIKeycloak) DeleteCITrustGroup(_ context.Context, _ string) (bool, error) {
-	return false, nil
+func (f *syncCIKeycloak) DeleteCITrustGroup(_ context.Context, groupName string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.groupAttempts++
+	if f.groupFails > 0 {
+		f.groupFails--
+		return false, errors.New("keycloak 500")
+	}
+	f.deletedGroups = append(f.deletedGroups, groupName)
+	return true, nil
+}
+
+// revocations returns the recorded mapper and group removals and the number
+// of group removal attempts.
+func (f *syncCIKeycloak) revocations() (mappers, groups []string, groupAttempts int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.revokedMappers...), append([]string(nil), f.deletedGroups...), f.groupAttempts
 }
 
 func (f *syncCIKeycloak) GatewayClientExists(_ context.Context, _ string) (bool, error) {
