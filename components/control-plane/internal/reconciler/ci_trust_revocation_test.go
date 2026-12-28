@@ -484,8 +484,8 @@ func TestCITrustSweepOrphans_ClassifiesAndRecordsEvents(t *testing.T) {
 		if e.Reason != "CITrustOrphanRevoked" || e.Type != corev1.EventTypeNormal {
 			t.Errorf("event %s/%s, want Normal CITrustOrphanRevoked", e.Type, e.Reason)
 		}
-		switch {
-		case e.InvolvedObject.Kind == "Gateway":
+		switch e.InvolvedObject.Kind {
+		case "Gateway":
 			kinds[orphanKindGatewayExchangeAuthorization]++
 			if e.InvolvedObject.Name != "gw-2" {
 				t.Errorf("exchange event names %q, want gw-2", e.InvolvedObject.Name)
