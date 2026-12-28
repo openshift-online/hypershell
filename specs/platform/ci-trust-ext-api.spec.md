@@ -327,7 +327,11 @@ scoped Keycloak claim mapping of PLAT-CITR-02 SHALL stay in place as a second ga
 
 A `CIProvider` SHALL be deletable only when no live `CITrust`, no `CITrust` whose
 revocation is pending (PLAT-CITR-29), and no PlatformServiceAccount federated
-credential (PLAT-PSA-24) references it (409 otherwise). Deleting a `CITrust` SHALL
+credential (PLAT-PSA-24) references it (409 otherwise). The 409 message SHALL name
+each deleted `CITrust` whose revocation is pending apart from each live `CITrust`, and
+SHALL say that the delete waits for the control plane to finish that revocation. Source:
+the code review on issue #1611 (https://github.com/openshift-online/hypershell/issues/1611#issuecomment-8148785618).
+Deleting a `CITrust` SHALL
 revoke the access it gave (PLAT-CITR-28), and the record SHALL stay a
 revocation-pending tombstone until the control plane reports that revocation
 complete (PLAT-CITR-29). Deleting the referenced `Gateway` SHALL cascade-delete its
@@ -350,9 +354,9 @@ revoked in the same way.
 
 #### Scenario: PLAT-CITR-05.03 -- CIProvider Delete Blocked While a Revocation Is Pending
 
-- GIVEN a `CIProvider` whose only referencing `CITrust` was deleted, and whose revocation the control plane has not yet reported complete
+- GIVEN a `CIProvider` whose only referencing `CITrust` was realized and then deleted, and whose revocation the control plane has not yet reported complete
 - WHEN a delete is requested on the `CIProvider`
-- THEN the API server SHALL reject it with 409
+- THEN the API server SHALL reject it with 409, and the message SHALL say that the revocation of that `CITrust` is pending
 - AND after the control plane reports the revocation complete, the same delete SHALL succeed
 
 ---
@@ -728,8 +732,10 @@ instance to CI-federation parity requires configuration changes only:
   authorization mode of PLAT-CITR-08 (`fgap-v1` on the current fleet). An instance with
   `HYPERSHELL_CI_TRUST_ENABLED` `false` also revokes nothing: setting it to `false`
   leaves the artifacts that the instance realized in place, and the deleted `CITrust`
-  records whose revocation cluster is that instance stay revocation-pending
-  (PLAT-CITR-29) until the setting is `true` again.
+  records that the instance realized and whose revocation cluster is that instance stay
+  revocation-pending (PLAT-CITR-29) until the setting is `true` again. A `CITrust` that
+  no instance realized has no status, so its delete records a finalized tombstone
+  (PLAT-CITR-29) and does not block the delete of its `CIProvider`.
 - **Keycloak admin authority in the shared realm.** The instance's Keycloak admin
   service-account client SHALL hold authority sufficient to realize the artifacts of
   PLAT-CITR-02 and PLAT-CITR-11 (the IdP subject mapper and the token-exchange
@@ -2041,7 +2047,17 @@ record the revocation context, each value as it was at the time of the delete:
 
 When the referenced `Gateway` has no assigned cluster at the time of the delete, no
 control plane can have realized the trust (PLAT-CITR-13), and the API server SHALL
-record the tombstone as finalized. When the API server cannot read the values above, the
+record the tombstone as finalized. When the `CITrust` has no status (none of
+`exchange_endpoint`, `workspace`, and `workflow_hint` of PLAT-CITR-06 is set), no control
+plane has reported it realized, because a control plane writes that status only after
+the trust is fully realized; the API server SHALL also record the tombstone as finalized,
+with the revocation context. This keeps the delete of a trust that was never realized,
+for example on an instance with `HYPERSHELL_CI_TRUST_ENABLED` `false` (PLAT-CITR-14),
+from blocking the delete of its `CIProvider`. When the persisted Keycloak client id of the
+`Gateway` is not a JSON object with a non-empty string `client_id`, the gateway client id
+is the `Gateway` id (PLAT-CITR-13), so a malformed value does not fail the delete. Source:
+the code review on issue #1611 (https://github.com/openshift-online/hypershell/issues/1611#issuecomment-8148785618).
+When the API server cannot read the values above, the
 delete SHALL fail and SHALL change nothing. The revocation context SHALL NOT appear in a
 REST response. A tombstone SHALL NOT appear in a REST read or list, in `ListCITrusts`,
 in `GetCITrust` without `include_deleted`, or in a CI token broker match. A write to a
@@ -2049,12 +2065,20 @@ tombstone SHALL report the `CITrust` as not found and SHALL leave the tombstone
 unchanged.
 
 **Delete event.** The `WatchCITrusts` delete event SHALL carry the tombstone, with its
-revocation context, read with an unscoped query (CTRL-WDEL-01, CTRL-WDEL-02). When a
-delete event arrives without a payload, the control plane SHALL read the tombstone again
-with `GetCITrust` and `include_deleted` set, and revoke from it. When that read fails,
-the control plane SHALL return a retryable error and SHALL NOT report success
-(CTRL-WDEL-04). When the read reports `NOT_FOUND` or a finalized tombstone, the delete is
-complete.
+revocation context, read with an unscoped query (CTRL-WDEL-01, CTRL-WDEL-02), when the
+watch caller is a registered control-plane identity. Any other caller SHALL receive the
+delete event without a payload, because only a control plane may read a tombstone
+(SEC-RBAC-27). When a delete event arrives without a payload, the control plane SHALL
+read the tombstone again with `GetCITrust` and `include_deleted` set, and revoke from it.
+When that read fails, the control plane SHALL return a retryable error and SHALL NOT
+report success (CTRL-WDEL-04). When the read reports `NOT_FOUND`, or a finalized
+tombstone without a revocation cluster, the delete is complete. For a finalized
+tombstone whose revocation cluster is its own cluster, a trust that was never reported
+realized, the control plane SHALL still bring the trust's artifacts to their revoked
+state (PLAT-CITR-28) from the revocation context, to remove what a partial realization
+left, and SHALL retry a failed step with bounded backoff. It need not call
+`FinalizeCITrustDeletion` for it. Source: the code review on issue #1611
+(https://github.com/openshift-online/hypershell/issues/1611#issuecomment-8148785618).
 
 **Owner.** Only the control plane whose `cluster_id` equals the revocation cluster SHALL
 revoke the trust; every other control plane SHALL skip the delete as complete. The
@@ -2086,7 +2110,7 @@ review verdict on issue #1611
 A live `CITrust` whose `Gateway` was soft-deleted before the `Gateway` delete cascaded to
 its CITrusts SHALL become a tombstone through a migration, with the revocation context
 read from the deleted `Gateway` and the `CIProvider` as a delete records it: pending when
-the `Gateway` had a cluster, finalized otherwise. Each serving API server SHALL also run
+the `Gateway` had a cluster and the `CITrust` has a status, finalized otherwise. Each serving API server SHALL also run
 the same idempotent update periodically, at least every five minutes, so that the
 CITrusts of a `Gateway` that an older API server deletes without the cascade during a
 rolling update become tombstones and are revoked.
@@ -2186,6 +2210,14 @@ revocations that do not complete, for example on an instance with
 - THEN T3 SHALL be a finalized tombstone, and `ListPendingCITrustRevocations` SHALL NOT return it
 - AND T3 SHALL NOT block the delete of its `CIProvider`
 - AND the PLAT-CITR-30 sweep SHALL classify T3's remaining mapper and group as orphaned and remove them
+
+#### Scenario: PLAT-CITR-29.10 -- A trust that was never realized does not block its CIProvider
+
+- GIVEN a `CITrust` T4 on gw-1, which cluster c-1 owns, with no status because no control plane realized it (for example, c-1 has `HYPERSHELL_CI_TRUST_ENABLED` `false`)
+- WHEN T4 is deleted
+- THEN the API server SHALL record T4 as a finalized tombstone with the revocation cluster c-1 and the rest of the revocation context
+- AND `ListPendingCITrustRevocations` SHALL NOT return T4, and T4 SHALL NOT block the delete of its `CIProvider`
+- AND a control plane of c-1 that receives the delete event SHALL still remove any subject mapper or per-trust group of T4
 
 ---
 

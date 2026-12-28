@@ -1,6 +1,7 @@
 package ciTrusts
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -8,7 +9,9 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/authz"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -39,6 +42,29 @@ func Service(s *environments.Services) CITrustService {
 	return nil
 }
 
+// clusterSubjectResolver adapts the managedClusters service to the
+// rbac.RegisteredClusterResolver that classifies a watch caller as a control
+// plane. It looks the service up per call; a nil service means no caller is a
+// control plane.
+type clusterSubjectResolver struct {
+	services *environments.Services
+}
+
+func (r clusterSubjectResolver) RegisteredClusterIDForSubject(ctx context.Context, subject string) (string, bool, error) {
+	svc := managedClusters.Service(r.services)
+	if svc == nil {
+		return "", false, nil
+	}
+	cluster, svcErr := svc.FindRegisteredBySubject(ctx, subject)
+	if svcErr != nil {
+		return "", false, svcErr
+	}
+	if cluster == nil {
+		return "", false, nil
+	}
+	return cluster.ID, true, nil
+}
+
 func init() {
 	registry.RegisterService("CITrusts", func(env interface{}) interface{} {
 		return NewServiceLocator(env.(*environments.Env))
@@ -67,7 +93,14 @@ func init() {
 			}
 			return nil
 		}
-		pb.RegisterCITrustServiceServer(grpcServer, NewCITrustGRPCHandler(Service(envServices), extsearch.Service(envServices), brokerFunc))
+		handler := NewCITrustGRPCHandler(Service(envServices), extsearch.Service(envServices), brokerFunc)
+		if rbac.Enforced() {
+			resolver := clusterSubjectResolver{services: envServices}
+			handler.(*ciTrustGRPCHandler).controlPlaneCaller = func(ctx context.Context) (bool, error) {
+				return rbac.IsRegisteredClusterCallerGRPC(ctx, resolver)
+			}
+		}
+		pb.RegisterCITrustServiceServer(grpcServer, handler)
 	}, ciTrustGRPCResources())
 
 	presenters.RegisterPath(CITrust{}, "ci_trusts")

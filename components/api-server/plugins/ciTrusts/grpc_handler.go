@@ -24,6 +24,11 @@ type ciTrustGRPCHandler struct {
 	service    CITrustService
 	generic    services.GenericService
 	brokerFunc func() *pkgserver.EventBroker
+	// controlPlaneCaller reports whether the caller of a watch stream is a
+	// registered control plane, the only caller whose delete events carry the
+	// tombstone (SEC-RBAC-27.08). Nil, when RBAC is not enforced, admits every
+	// caller as RBAC off admits the include_deleted read.
+	controlPlaneCaller func(ctx context.Context) (bool, error)
 }
 
 func NewCITrustGRPCHandler(svc CITrustService, generic services.GenericService, brokerFunc func() *pkgserver.EventBroker) pb.CITrustServiceServer {
@@ -342,6 +347,7 @@ func (h *ciTrustGRPCHandler) WatchCITrusts(_ *pb.WatchCITrustsRequest, stream gr
 	if err := stream.SendHeader(nil); err != nil {
 		return status.Errorf(codes.Unavailable, "failed to send watch header: %v", err)
 	}
+	includeTombstones := h.tombstoneReader(ctx)
 
 	for {
 		select {
@@ -373,7 +379,7 @@ func (h *ciTrustGRPCHandler) WatchCITrusts(_ *pb.WatchCITrustsRequest, stream gr
 					continue
 				}
 				watchEvent.CiTrust = ciTrustToProto(item)
-			} else {
+			} else if includeTombstones {
 				// The delete event carries the tombstone with its revocation
 				// context, read unscoped (PLAT-CITR-29, CTRL-WDEL-01). When the
 				// read fails the event is still sent without a payload, and the
@@ -391,6 +397,23 @@ func (h *ciTrustGRPCHandler) WatchCITrusts(_ *pb.WatchCITrustsRequest, stream gr
 			}
 		}
 	}
+}
+
+// tombstoneReader reports whether the delete events of the watch stream of ctx
+// carry the tombstone: only for a registered control plane, the only caller
+// that may read a tombstone (SEC-RBAC-27.08). Every other caller gets a delete
+// event without a payload, as before durable deletion. A failed lookup sends no
+// payload; a control plane then reads the tombstone again (CTRL-WDEL-02).
+func (h *ciTrustGRPCHandler) tombstoneReader(ctx context.Context) bool {
+	if h.controlPlaneCaller == nil {
+		return true
+	}
+	ok, err := h.controlPlaneCaller(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "WatchCITrusts could not classify the caller; delete events carry no tombstone", "error", err)
+		return false
+	}
+	return ok
 }
 
 // writeErrorToGRPC maps a write error. A write that the repository lookup

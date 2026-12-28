@@ -97,6 +97,16 @@ type RevocationContext struct {
 // IsTombstone reports whether the row is soft-deleted.
 func (c *CITrust) IsTombstone() bool { return c.DeletedAt.Valid }
 
+// IsRealized reports whether a control plane has reported the trust realized:
+// it writes the status fields only after the trust is fully realized
+// (PLAT-CITR-06). A trust without any status was never reported realized, so
+// its delete records a finalized tombstone (PLAT-CITR-29, "Tombstone").
+func (c *CITrust) IsRealized() bool {
+	return nonEmpty(c.StatusExchangeEndpoint) || nonEmpty(c.StatusWorkspace) || nonEmpty(c.StatusWorkflowHint)
+}
+
+func nonEmpty(s *string) bool { return s != nil && *s != "" }
+
 // TableName pins the table to the clean plural "ci_trusts" that the OpenAPI
 // path and the ci_providers delete-guard DAO use, rather than GORM's mangled
 // default "c_itrusts" (SDLC-CONF-08).

@@ -38,12 +38,29 @@ func revocationFixture(t *testing.T, session *gorm.DB, clusterID string) (provid
 	return provider.ID, gw.ID
 }
 
+// revocationTrust creates a CITrust that a control plane reported realized: it
+// has the status the control plane writes after realization (PLAT-CITR-06).
 func revocationTrust(t *testing.T, session *gorm.DB, providerID, gatewayID string) string {
+	t.Helper()
+	return createRevocationTrust(t, session, providerID, gatewayID, true)
+}
+
+// unrealizedTrust creates a CITrust that no control plane reported realized.
+func unrealizedTrust(t *testing.T, session *gorm.DB, providerID, gatewayID string) string {
+	t.Helper()
+	return createRevocationTrust(t, session, providerID, gatewayID, false)
+}
+
+func createRevocationTrust(t *testing.T, session *gorm.DB, providerID, gatewayID string, realized bool) string {
 	t.Helper()
 	repo := "acme-" + short() + "/app"
 	trust := &ciTrusts.CITrust{
 		Name: "ct-rev-" + short(), CIProviderID: providerID, GatewayID: gatewayID,
 		SubjectRepository: &repo, Role: "openshell-user",
+	}
+	if realized {
+		endpoint, workspace, hint := "/api/hypershell/v1/ci/token", "gh-acme", "steps: []"
+		trust.StatusExchangeEndpoint, trust.StatusWorkspace, trust.StatusWorkflowHint = &endpoint, &workspace, &hint
 	}
 	trust.ID = api.NewID()
 	Expect(session.Create(trust).Error).NotTo(HaveOccurred())
@@ -142,6 +159,37 @@ func TestCITrustDeleteUnassignedGatewayAndUnreadableContext(t *testing.T) {
 	Expect(pendingIDs(t, svc, cluster)).To(BeEmpty())
 }
 
+// A trust that no control plane reported realized (no status) records a
+// finalized tombstone with its revocation context, so it does not block the
+// delete of its CIProvider, also on an instance where CI trust reconciliation
+// is off. A Gateway oidc value that is not an object does not fail the delete.
+// Verifies: PLAT-CITR-29.10, PLAT-CITR-05
+func TestCITrustDeleteOfUnrealizedTrustIsFinalized(t *testing.T) {
+	RegisterTestingT(t)
+	h, _ := test.RegisterIntegration(t)
+	ctx := context.Background()
+	session := h.DBFactory.New(ctx)
+	env := environments.Environment()
+	svc := ciTrusts.Service(&env.Services)
+	cluster := "cluster-rev-" + short()
+	providerID, gatewayID := revocationFixture(t, session, cluster)
+	Expect(session.Model(&gateways.Gateway{}).Where("id = ?", gatewayID).Update("oidc", `["not-an-object"]`).Error).NotTo(HaveOccurred())
+	id := unrealizedTrust(t, session, providerID, gatewayID)
+
+	Expect(svc.Delete(ctx, id)).To(BeNil())
+	tomb, svcErr := svc.GetIncludingDeleted(ctx, id)
+	Expect(svcErr).To(BeNil())
+	Expect(tomb.RevocationState).To(HaveValue(Equal(ciTrusts.RevocationStateFinalized)))
+	// The context stays recorded, so the owning control plane can still remove
+	// whatever a partial realization left (PLAT-CITR-29, "Delete event").
+	Expect(tomb.RevocationClusterID).To(HaveValue(Equal(cluster)))
+	Expect(tomb.RevocationGatewayClientID).To(HaveValue(Equal(gatewayID)))
+	Expect(pendingIDs(t, svc, cluster)).To(BeEmpty())
+
+	Expect(ciProviders.Service(&env.Services).Delete(ctx, providerID)).To(BeNil(),
+		"a never-realized trust must not block the CIProvider delete")
+}
+
 // A row soft-deleted before durable deletion has no revocation context; the
 // migration marks it finalized, so it is not pending.
 // Verifies: PLAT-CITR-29.09
@@ -194,6 +242,7 @@ func TestGatewayDeleteTombstonesItsCITrusts(t *testing.T) {
 	svcErr = providers.Delete(ctx, providerID)
 	Expect(svcErr).NotTo(BeNil())
 	Expect(svcErr.Code).To(Equal(errors.ErrorConflict), "a pending revocation must block the CIProvider delete")
+	Expect(svcErr.Reason).To(ContainSubstring("revocation is pending: "+id), "the 409 must say that a revocation is pending")
 
 	Expect(svc.FinalizeDeletion(ctx, id)).To(BeNil())
 	Expect(providers.Delete(ctx, providerID)).To(BeNil())
@@ -222,16 +271,22 @@ func TestCITrustOfPreviouslyDeletedGatewayIsTombstoned(t *testing.T) {
 	oidcID := revocationTrust(t, session, providerID, oidcGW)
 	_, unassignedGW := revocationFixture(t, session, "")
 	unassignedID := revocationTrust(t, session, providerID, unassignedGW)
+	_, unrealizedGW := revocationFixture(t, session, cluster)
+	unrealizedID := unrealizedTrust(t, session, providerID, unrealizedGW)
+	_, malformedGW := revocationFixture(t, session, cluster)
+	malformed := `"not-an-object"`
+	Expect(session.Model(&gateways.Gateway{}).Where("id = ?", malformedGW).Update("oidc", malformed).Error).NotTo(HaveOccurred())
+	malformedID := revocationTrust(t, session, providerID, malformedGW)
 	_, liveGW := revocationFixture(t, session, cluster)
 	liveID := revocationTrust(t, session, providerID, liveGW)
 	// The Gateway delete without the cascade: the row only.
-	for _, gw := range []string{plainGW, oidcGW, unassignedGW} {
+	for _, gw := range []string{plainGW, oidcGW, unassignedGW, unrealizedGW, malformedGW} {
 		Expect(session.Delete(&gateways.Gateway{Meta: api.Meta{ID: gw}}).Error).NotTo(HaveOccurred())
 	}
 
 	n, err := dao.TombstoneTrustsOfDeletedGateways(ctx)
 	Expect(err).NotTo(HaveOccurred())
-	Expect(n).To(BeNumerically(">=", 3))
+	Expect(n).To(BeNumerically(">=", 5))
 
 	cases := []struct {
 		id, gatewayID, state string
@@ -240,6 +295,10 @@ func TestCITrustOfPreviouslyDeletedGatewayIsTombstoned(t *testing.T) {
 		{plainID, plainGW, ciTrusts.RevocationStatePending, nil},
 		{oidcID, oidcGW, ciTrusts.RevocationStatePending, &oidc},
 		{unassignedID, unassignedGW, ciTrusts.RevocationStateFinalized, nil},
+		// Never reported realized: finalized, as Delete records it.
+		{unrealizedID, unrealizedGW, ciTrusts.RevocationStateFinalized, nil},
+		// An oidc value that is not an object falls back to the gateway id.
+		{malformedID, malformedGW, ciTrusts.RevocationStatePending, &malformed},
 	}
 	for _, tc := range cases {
 		tomb, svcErr := svc.GetIncludingDeleted(ctx, tc.id)
@@ -247,12 +306,10 @@ func TestCITrustOfPreviouslyDeletedGatewayIsTombstoned(t *testing.T) {
 		Expect(tomb.IsTombstone()).To(BeTrue())
 		Expect(tomb.RevocationState).To(HaveValue(Equal(tc.state)), "trust on %s", tc.gatewayID)
 		// The same client id Delete records (PLAT-CITR-13).
-		wantClient, err := ciTrusts.GatewayKeycloakClientID(tc.gatewayID, tc.oidc)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(tomb.RevocationGatewayClientID).To(HaveValue(Equal(wantClient)))
+		Expect(tomb.RevocationGatewayClientID).To(HaveValue(Equal(ciTrusts.GatewayKeycloakClientID(tc.gatewayID, tc.oidc))))
 		Expect(tomb.RevocationForge).To(HaveValue(Equal("github")))
 	}
-	Expect(pendingIDs(t, svc, cluster)).To(ConsistOf(plainID, oidcID))
+	Expect(pendingIDs(t, svc, cluster)).To(ConsistOf(plainID, oidcID, malformedID))
 	live, svcErr := svc.Get(ctx, liveID)
 	Expect(svcErr).To(BeNil(), "a trust on a live gateway stays live")
 	Expect(live.IsTombstone()).To(BeFalse())
@@ -260,7 +317,7 @@ func TestCITrustOfPreviouslyDeletedGatewayIsTombstoned(t *testing.T) {
 	// Idempotent.
 	_, err = dao.TombstoneTrustsOfDeletedGateways(ctx)
 	Expect(err).NotTo(HaveOccurred())
-	Expect(pendingIDs(t, svc, cluster)).To(ConsistOf(plainID, oidcID))
+	Expect(pendingIDs(t, svc, cluster)).To(ConsistOf(plainID, oidcID, malformedID))
 }
 
 // The control-plane gRPC path of the durable deletion, on the real server with

@@ -239,13 +239,23 @@ const FinalizeLegacyTombstonesSQL = `UPDATE ci_trusts SET revocation_state = 'fi
 // tombstone, with the revocation context read from the deleted Gateway and the
 // CIProvider, exactly as Delete records it (PLAT-CITR-29, "Tombstones from
 // before durable deletion"). The tombstone is pending when the Gateway had a
-// cluster and finalized otherwise; the owning control plane finds a pending one
-// through ListPendingCITrustRevocations. It is idempotent.
+// cluster and the trust was reported realized (CITrust.IsRealized), and
+// finalized otherwise; the owning control plane finds a pending one through
+// ListPendingCITrustRevocations. The client id falls back to the gateway id as
+// GatewayKeycloakClientID does: jsonb_typeof guards a value that is not an
+// object. It is idempotent.
 const TombstoneTrustsOfDeletedGatewaysSQL = `UPDATE ci_trusts AS t SET
 		deleted_at = NOW(),
-		revocation_state = CASE WHEN COALESCE(g.cluster_id, '') = '' THEN 'finalized' ELSE 'pending' END,
+		revocation_state = CASE
+			WHEN COALESCE(g.cluster_id, '') = '' THEN 'finalized'
+			WHEN COALESCE(t.status_exchange_endpoint, '') = ''
+				AND COALESCE(t.status_workspace, '') = ''
+				AND COALESCE(t.status_workflow_hint, '') = '' THEN 'finalized'
+			ELSE 'pending' END,
 		revocation_cluster_id = COALESCE(g.cluster_id, ''),
-		revocation_gateway_client_id = COALESCE(NULLIF(g.oidc ->> 'client_id', ''), g.id),
+		revocation_gateway_client_id = COALESCE(NULLIF(CASE WHEN jsonb_typeof(g.oidc) = 'object'
+			AND jsonb_typeof(g.oidc -> 'client_id') = 'string'
+			THEN g.oidc ->> 'client_id' END, ''), g.id),
 		revocation_forge = p.forge,
 		revocation_idp_alias = COALESCE(p.status_idp_alias, '')
 	FROM gateways AS g, ci_providers AS p

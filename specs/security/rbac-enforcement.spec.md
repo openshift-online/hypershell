@@ -2148,6 +2148,10 @@ a `platform:admin`:
   that includes tombstones. A call for an unknown id is authorized and returns
   `NOT_FOUND` (PLAT-CITR-29).
 
+The delete event of `WatchCITrusts` carries the tombstone only for the registered
+control-plane identity; every other caller, a `platform:admin` included, receives the
+delete event without a payload (PLAT-CITR-29, "Delete event").
+
 #### Scenario: SEC-RBAC-27.01 -- Control plane writes back CIProvider status
 
 - GIVEN a registered control-plane identity that has adopted the `github-actions` IdP for a `CIProvider`
@@ -2196,6 +2200,7 @@ a `platform:admin`:
 - GIVEN a caller that is not a control-plane identity, including a `platform:admin`
 - WHEN it calls `GetCITrust` with `include_deleted`, `ListPendingCITrustRevocations`, or `FinalizeCITrustDeletion` over gRPC
 - THEN the request SHALL return PermissionDenied
+- AND a `CITrust` delete event on its `WatchCITrusts` stream SHALL carry no tombstone
 
 ### Requirement: SEC-RBAC-29 -- Fleet Reader Role
 

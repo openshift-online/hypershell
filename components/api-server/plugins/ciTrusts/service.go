@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
-	"strings"
 
 	"gorm.io/gorm"
 
@@ -326,9 +325,10 @@ func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CIT
 // with its revocation context, in the transaction of the delete event
 // (ci-trust-ext-api.spec.md PLAT-CITR-29). Every delete path uses it: REST,
 // the declarative import prune, and the Repository and Gateway cascades. When
-// the referenced Gateway has no cluster, no control plane can have realized
-// the trust, so the tombstone is recorded finalized. When the context cannot be
-// read, the delete fails and the request transaction rolls back.
+// the referenced Gateway has no cluster, or the trust has no realization
+// status, no control plane has reported the trust realized, so the tombstone is
+// recorded finalized. When the context cannot be read, the delete fails and the
+// request transaction rolls back.
 func (s *sqlCITrustService) Delete(ctx context.Context, id string) *errors.ServiceError {
 	item, err := s.dao.Get(ctx, id)
 	if err != nil {
@@ -369,18 +369,14 @@ func (s *sqlCITrustService) revocationContext(ctx context.Context, item *CITrust
 	if !src.ForgeFound {
 		return RevocationContext{}, fmt.Errorf("read the revocation context: CI provider %s not found", item.CIProviderID)
 	}
-	clientID, err := GatewayKeycloakClientID(item.GatewayID, src.Oidc)
-	if err != nil {
-		return RevocationContext{}, fmt.Errorf("read the revocation context: %w", err)
-	}
 	state := RevocationStatePending
-	if src.ClusterID == "" {
+	if src.ClusterID == "" || !item.IsRealized() {
 		state = RevocationStateFinalized
 	}
 	return RevocationContext{
 		State:           state,
 		ClusterID:       src.ClusterID,
-		GatewayClientID: clientID,
+		GatewayClientID: GatewayKeycloakClientID(item.GatewayID, src.Oidc),
 		Forge:           src.Forge,
 		IdpAlias:        src.IdpAlias,
 	}, nil
@@ -388,22 +384,21 @@ func (s *sqlCITrustService) revocationContext(ctx context.Context, item *CITrust
 
 // GatewayKeycloakClientID returns the Keycloak client id of a gateway
 // (PLAT-CITR-13): the persisted oidc client_id, or the gateway id when none is
-// persisted. It mirrors the control plane's derivation; the control plane
-// checks the recorded value again before it uses it.
-func GatewayKeycloakClientID(gatewayID string, oidc *string) (string, error) {
-	if oidc == nil || strings.TrimSpace(*oidc) == "" || strings.TrimSpace(*oidc) == "null" {
-		return gatewayID, nil
+// persisted. A value that is not a JSON object with a non-empty string
+// client_id falls back to the gateway id, as TombstoneTrustsOfDeletedGatewaysSQL
+// does, so a malformed value never blocks a delete or a Gateway cascade. The control plane checks the recorded value again before it
+// uses it.
+func GatewayKeycloakClientID(gatewayID string, oidc *string) string {
+	if oidc == nil {
+		return gatewayID
 	}
 	var cfg struct {
 		ClientID string `json:"client_id"`
 	}
-	if err := json.Unmarshal([]byte(*oidc), &cfg); err != nil {
-		return "", fmt.Errorf("parse the oidc config of gateway %s: %w", gatewayID, err)
+	if err := json.Unmarshal([]byte(*oidc), &cfg); err != nil || cfg.ClientID == "" {
+		return gatewayID
 	}
-	if cfg.ClientID == "" {
-		return gatewayID, nil
-	}
-	return cfg.ClientID, nil
+	return cfg.ClientID
 }
 
 // GetIncludingDeleted returns the CITrust even when it is a tombstone, with its
