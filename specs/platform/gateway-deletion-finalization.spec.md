@@ -298,6 +298,15 @@ service-account barrier SHALL remain authoritative for service-account cleanup a
 specified in
 [`openshell-gateway-service-accounts.spec.md`](./openshell-gateway-service-accounts.spec.md).
 
+For a Gateway deleted before it has been assigned a cluster, no control plane
+can have provisioned its cluster-owned resources or receive its cluster-scoped
+delete event. After the API-server cleanup barriers succeed, the API server SHALL
+resolve its delete convergence window within the deletion transaction. The
+decision SHALL use the cluster assignment on the locked deleted row so a
+concurrent placement cannot cause an assigned Gateway to be finalized without
+control-plane cleanup. Assigned Gateways SHALL continue to require the
+control-plane finalization signal.
+
 #### Scenario: GTW-DEL-06.01 -- Service accounts are cleaned before the gateway client and record
 
 - GIVEN a Gateway with active service-account clients
@@ -316,6 +325,20 @@ specified in
 - THEN the surviving namespace SHALL be recoverable by the periodic namespace
   garbage collector
 - AND that hand-off SHALL be a specified recovery path, not a manual step
+
+#### Scenario: GTW-DEL-06.03 -- Deletion before placement completes inline
+
+- GIVEN a Gateway awaiting placement with no assigned cluster
+- WHEN its deletion passes the API-server cleanup barriers
+- THEN its delete convergence window SHALL resolve as `within_10m`
+- AND no control-plane finalization signal SHALL be required
+
+#### Scenario: GTW-DEL-06.04 -- Placement races with deletion
+
+- GIVEN a Gateway deletion racing with a cluster assignment
+- WHEN the assignment commits before the Gateway row is deleted
+- THEN the Gateway SHALL be treated as assigned
+- AND its delete window SHALL remain open until control-plane finalization or the deadline
 
 ### Requirement: GTW-DEL-07 -- No Owned Resource Is Orphaned Silently
 

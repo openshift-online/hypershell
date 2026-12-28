@@ -54,7 +54,7 @@ Gateway:
 | --- | --- | --- |
 | `create` | the Gateway is first persisted (`generation = 1`, `observed_generation = 0`, PLAT-DATA-06) | `observed_generation == generation` AND `phase == Running` |
 | `update` | a desired-spec field change advances `generation` while the Gateway was previously converged (PLAT-DATA-06) | `observed_generation == generation` AND `phase == Running` |
-| `delete` | the Gateway deletion is requested | the Gateway record and every Gateway-owned cluster resource are gone (finalization complete per GTW-DEL-01) |
+| `delete` | the Gateway deletion is requested | the Gateway record and every Gateway-owned cluster resource are gone (finalization complete per GTW-DEL-01); for a Gateway deleted before placement, the API server completes finalization after its cleanup barriers (GTW-DEL-06) |
 
 The API server SHALL record a transition timestamp whenever a Gateway `phase`
 changes and whenever a provisioning condition changes, using the authoritative

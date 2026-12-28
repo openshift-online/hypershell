@@ -554,7 +554,16 @@ func validateRouteCertificateShape(route *string) *errors.ServiceError {
 }
 
 func (s *sqlGatewayService) Delete(ctx context.Context, id string) *errors.ServiceError {
-	gateway, svcErr := s.Get(ctx, id)
+	// Serialize with placement assignment and other Gateway replacements. A
+	// Gateway without a cluster has never been handed to a control plane, so the
+	// delete path itself must determine whether finalization is necessary.
+	lockOwnerID, err := s.lockFactory.NewAdvisoryLock(ctx, id, gatewaysLockType)
+	if err != nil {
+		return errors.DatabaseAdvisoryLock(err)
+	}
+	defer s.lockFactory.Unlock(ctx, lockOwnerID)
+
+	_, svcErr := s.Get(ctx, id)
 	if svcErr != nil {
 		return svcErr
 	}
@@ -592,9 +601,26 @@ func (s *sqlGatewayService) Delete(ctx context.Context, id string) *errors.Servi
 	// finalization complete (FinalizeDeletion); until then the deadline sweep
 	// governs it (OBS-SLI-01.03).
 	if s.convergence != nil {
+		// Read the tombstone after the row delete acquired its database lock. A
+		// placement committed while the delete was waiting must not be mistaken
+		// for an unplaced Gateway and finalized before its resources are cleaned.
+		gateway, err := s.gatewayDao.GetUnscoped(ctx, id)
+		if err != nil {
+			db.MarkForRollback(ctx, err)
+			return services.HandleDeleteError("Gateway", err)
+		}
 		if err := s.convergence.onDeleteRequested(ctx, gateway); err != nil {
 			db.MarkForRollback(ctx, err)
 			return services.HandleDeleteError("Gateway", err)
+		}
+		if gateway.ClusterId == "" {
+			// No cluster could have provisioned resources for this Gateway. The
+			// API-server cleanup barriers have already completed, and no scoped
+			// control-plane watcher can receive its delete event.
+			if err := s.convergence.onDeleteFinalized(ctx, id); err != nil {
+				db.MarkForRollback(ctx, err)
+				return services.HandleDeleteError("Gateway", err)
+			}
 		}
 	}
 
