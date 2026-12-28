@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-04
 **Status:** Draft
-**Related:** [`data-model.spec.md`](./data-model.spec.md) (CIProvider / CITrust kinds, PLAT-DATA-24/25; Repository verification and the registered repository of a CITrust, PLAT-DATA-37 to PLAT-DATA-42), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (CIProvider `ci-federation:admin` authorization SEC-RBAC-21, CITrust per-gateway tenancy SEC-RBAC-22, the exact-match authentication exemption of the broker SEC-RBAC-11), gitops `specs/ci-oidc-federation.spec.md` (platform Keycloak federation design), [`control-plane.spec.md`](./control-plane.spec.md) (reconciler, late-bound placement CTRL-CORE-10), [`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md) (gateway Keycloak client id = immutable gateway resource id, used as the exchange audience), [`agent-workspace-gateway-api.spec.md`](./agent-workspace-gateway-api.spec.md) (AGT-WSP OpenShell admin workspace realization reused for the derived CI workspace), [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) (OSG-CORE-18 workspace mode), `gateway-access-management.spec.md` (GTW-ACC Keycloak role bridge), [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md) (PLAT-PSA-23 to PLAT-PSA-27 imported PlatformServiceAccounts and their federated credentials; PLAT-PSA-29 account ServiceAccounts and the account namespace), [`../web-console/gateway-ci-trusts.spec.md`](../web-console/gateway-ci-trusts.spec.md) (WEB-CIT, the CI trusts tab of the gateway detail page)
+**Related:** [`data-model.spec.md`](./data-model.spec.md) (CIProvider / CITrust kinds, PLAT-DATA-24/25; Repository verification and the registered repository of a CITrust, PLAT-DATA-37 to PLAT-DATA-42), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (CIProvider `ci-federation:admin` authorization SEC-RBAC-21, CITrust per-gateway tenancy SEC-RBAC-22, the exact-match authentication exemption of the broker SEC-RBAC-11), gitops `specs/ci-oidc-federation.spec.md` (platform Keycloak federation design), [`control-plane.spec.md`](./control-plane.spec.md) (reconciler, late-bound placement CTRL-CORE-10), [`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md) (gateway Keycloak client id = immutable gateway resource id, used as the exchange audience), [`agent-workspace-gateway-api.spec.md`](./agent-workspace-gateway-api.spec.md) (AGT-WSP OpenShell admin workspace realization reused for the derived CI workspace), [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) (OSG-CORE-18 workspace mode), `gateway-access-management.spec.md` (GTW-ACC Keycloak role bridge), [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md) (PLAT-PSA-23 to PLAT-PSA-27 imported PlatformServiceAccounts and their federated credentials; PLAT-PSA-29 account ServiceAccounts and the account namespace), [`../web-console/gateway-ci-trusts.spec.md`](../web-console/gateway-ci-trusts.spec.md) (WEB-CIT, the CI trusts tab of the gateway detail page), [`watch-delete-events.spec.md`](./watch-delete-events.spec.md) (CTRL-WDEL delete events that carry the record, used by the durable CITrust deletion PLAT-CITR-29), [`../standards/control-plane/reconciliation-contract.spec.md`](../standards/control-plane/reconciliation-contract.spec.md) (STD-RCON-07 durable deletion)
 **Transitional:** [`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md) (PLAT-CITT: the direct Keycloak exchange kept while CI moves to the broker)
 
 ## Overview
@@ -236,10 +236,8 @@ to.
 The control plane SHALL render no raw credential, PEM, or `Secret` for a
 `CITrust`. The requester authenticates with the API server's client assertion
 (PLAT-CITR-19), which belongs to the API server's deployment configuration, not to a
-`CITrust`. Deleting a `CITrust` SHALL
-remove the per-trust subject mapper, which is the authoritative revocation (the
-deleted subject can no longer enter its group and so holds no role); the inert
-per-trust group and the gateway's shared exchange opt-in MAY be left in place.
+`CITrust`. Deleting a `CITrust` SHALL revoke the access that these artifacts give,
+as PLAT-CITR-28 specifies, through the durable deletion of PLAT-CITR-29.
 
 #### Scenario: PLAT-CITR-02.01 -- Forge-Namespaced Workspace Derivation
 
@@ -327,11 +325,14 @@ scoped Keycloak claim mapping of PLAT-CITR-02 SHALL stay in place as a second ga
 
 ### Requirement: PLAT-CITR-05 -- Lifecycle and Referential Integrity
 
-A `CIProvider` SHALL be deletable only when no `CITrust` and no PlatformServiceAccount
-federated credential (PLAT-PSA-24) references it (409 otherwise). Deleting a `CITrust` SHALL remove its claim mapping, token-exchange
-permission, and gateway RBAC binding before the record is removed. Deleting the
-referenced `Gateway` SHALL cascade-remove its `CITrust` records and their realized
-artifacts.
+A `CIProvider` SHALL be deletable only when no live `CITrust`, no `CITrust` whose
+revocation is pending (PLAT-CITR-29), and no PlatformServiceAccount federated
+credential (PLAT-PSA-24) references it (409 otherwise). Deleting a `CITrust` SHALL
+revoke the access it gave (PLAT-CITR-28), and the record SHALL stay a
+revocation-pending tombstone until the control plane reports that revocation
+complete (PLAT-CITR-29). Deleting the referenced `Gateway` SHALL cascade-delete its
+`CITrust` records through the same deletion path, so their realized artifacts are
+revoked in the same way.
 
 #### Scenario: PLAT-CITR-05.01 -- CIProvider Delete Blocked While Referenced
 
@@ -342,9 +343,17 @@ artifacts.
 #### Scenario: PLAT-CITR-05.02 -- Deleting a CITrust Revokes the Exchange
 
 - GIVEN a `CITrust` whose subject can currently exchange its CI token for a gateway-scoped token
-- WHEN the `CITrust` is deleted
-- THEN the control plane SHALL remove the claim mapping, token-exchange authorization, and gateway RBAC binding
-- AND a subsequent exchange for that subject SHALL fail
+- WHEN the `CITrust` is deleted and the control plane completes its revocation (PLAT-CITR-28, PLAT-CITR-29)
+- THEN the CI token broker SHALL refuse the next request for that subject with `403 Forbidden` (PLAT-CITR-17)
+- AND a Keycloak exchange for that subject, where the realm still allows one, SHALL yield no role on the gateway
+- AND a CI identity that federated under the trust before the delete SHALL hold no role on the gateway
+
+#### Scenario: PLAT-CITR-05.03 -- CIProvider Delete Blocked While a Revocation Is Pending
+
+- GIVEN a `CIProvider` whose only referencing `CITrust` was deleted, and whose revocation the control plane has not yet reported complete
+- WHEN a delete is requested on the `CIProvider`
+- THEN the API server SHALL reject it with 409
+- AND after the control plane reports the revocation complete, the same delete SHALL succeed
 
 ---
 
@@ -716,7 +725,11 @@ instance to CI-federation parity requires configuration changes only:
   `false`) SHALL be `true`; when `false` the instance SHALL NOT launch the
   `CITrust` and `CIProvider` reconcilers and SHALL realize no CI artifacts.
   `HYPERSHELL_CI_TOKEN_EXCHANGE_MODE` (optional, default `fgap-v1`) SHALL select the
-  authorization mode of PLAT-CITR-08 (`fgap-v1` on the current fleet).
+  authorization mode of PLAT-CITR-08 (`fgap-v1` on the current fleet). An instance with
+  `HYPERSHELL_CI_TRUST_ENABLED` `false` also revokes nothing: setting it to `false`
+  leaves the artifacts that the instance realized in place, and the deleted `CITrust`
+  records whose revocation cluster is that instance stay revocation-pending
+  (PLAT-CITR-29) until the setting is `true` again.
 - **Keycloak admin authority in the shared realm.** The instance's Keycloak admin
   service-account client SHALL hold authority sufficient to realize the artifacts of
   PLAT-CITR-02 and PLAT-CITR-11 (the IdP subject mapper and the token-exchange
@@ -1922,6 +1935,296 @@ federation is not configured; it then reports `broker_available` `false`.
 
 ---
 
+### Requirement: PLAT-CITR-28 -- Effective Revocation of a Deleted CITrust
+
+When a `CITrust` is deleted, the system SHALL revoke the gateway access that the trust
+gave to every CI identity, including an identity that federated under the trust before
+the delete. The revocation SHALL leave the access of every other live `CITrust`
+unchanged.
+
+The API server SHALL stop matching the trust at the moment of the delete: the CI token
+broker (PLAT-CITR-17) SHALL NOT match a deleted `CITrust`, so it refuses with
+`403 Forbidden`, and without a Keycloak call, a request that only the deleted trust
+admitted.
+
+The control plane that owns the revocation (PLAT-CITR-29) SHALL then bring each
+artifact of the trust to its revoked state:
+
+| Artifact | Scope | Revoked state |
+| --- | --- | --- |
+| The subject mapper `citrust-<id>` on the `CIProvider` IdP (PLAT-CITR-02, item 1) | Trust | Absent |
+| The per-trust group (PLAT-CITR-02, items 1 and 3), with its members and its gateway client-role mapping | Trust | Absent. Removing the group removes the role from every identity that federated under the trust, also from an identity that federated before the delete |
+| Membership in the derived workspace on the gateway (PLAT-CITR-15), when workspace provisioning is enabled | Trust | Each member that the per-trust group holds is removed from the derived workspace, unless the per-trust group of another live `CITrust` on the same gateway, with the same derived workspace, also holds that member. The workspace stays |
+| The gateway exchange authorization (PLAT-CITR-02, item 2): in fgap-v1 mode the attachment of the federation requester's client policy to the gateway client's token-exchange permission (PLAT-CITR-11, grant 2); in v2-attribute mode the `standard.token.exchange.enabled` attribute on the gateway client | Gateway | Absent when no other live `CITrust` references the same gateway, otherwise unchanged. Other policies attached to the same permission stay unchanged |
+| The IdP token-exchange grant (PLAT-CITR-11, grant 1) | `CIProvider` | Unchanged. It belongs to the `CIProvider`, and alone it allows no exchange onto any gateway (PLAT-CITR-11.03) |
+
+The control plane SHALL remove the subject mapper first, so that no new identity enters
+the group, and SHALL read the group's members and remove their workspace membership
+before it removes the group, so that a retry after a partial failure still knows the
+members. Each step SHALL be idempotent: an artifact that is already absent is revoked,
+and an artifact on a gateway or gateway client that no longer exists (for example after
+the `Gateway` was deleted) is absent. A failed Keycloak or gateway read SHALL mean unknown,
+not absent (STD-RCON-08): the step fails and is retried. The control plane SHALL decide
+whether another live `CITrust` references the gateway, or holds a workspace member, only
+from a complete and successful read; when that read fails, it SHALL leave the shared
+artifact unchanged and retry the step.
+
+The control plane SHALL NOT delete the brokered Keycloak user accounts of the trust's
+identities; without the group they hold no role from the trust. A token issued before
+the revocation stays valid until it expires, at most 180 seconds after issue
+(PLAT-CITR-14, PLAT-CITR-24).
+
+#### Scenario: PLAT-CITR-28.01 -- An identity that federated before the delete loses the role
+
+- GIVEN a `CITrust` T1 for `acme/app` that grants `openshell-user` on gw-1, and a CI identity that federated under T1 and is a member of T1's per-trust group
+- WHEN T1 is deleted and the control plane completes the revocation
+- THEN T1's subject mapper and per-trust group SHALL be absent
+- AND a token that Keycloak issues for that identity after the revocation SHALL carry no role on gw-1's client
+- AND the CI token broker SHALL refuse a request from `acme/app` for gw-1 with `403 Forbidden`
+
+#### Scenario: PLAT-CITR-28.02 -- Another trust on the same gateway keeps working
+
+- GIVEN the realized `CITrust` records T1 for `acme/app` and T2 for `acme/tools`, both on gw-1
+- WHEN T1 is deleted and the control plane completes the revocation
+- THEN the gateway exchange authorization of gw-1 SHALL be unchanged
+- AND T2's subject mapper, per-trust group, and group members SHALL be unchanged
+- AND a matching CI run of `acme/tools` SHALL still get a gw-1 token with T2's role from the CI token broker
+
+#### Scenario: PLAT-CITR-28.03 -- The last trust on a gateway removes the gateway exchange authorization
+
+- GIVEN a control plane in fgap-v1 mode, and T1 is the only live `CITrust` on gw-1
+- WHEN T1 is deleted and the control plane completes the revocation
+- THEN the federation requester's client policy SHALL no longer be attached to the token-exchange permission of gw-1's client
+- AND every other policy attached to that permission SHALL be unchanged
+- AND the IdP token-exchange grant of the `CIProvider` SHALL be unchanged
+
+#### Scenario: PLAT-CITR-28.04 -- Workspace membership is removed unless another trust holds the member
+
+- GIVEN workspace provisioning is enabled, and the per-trust group of T1 on gw-1 holds the subjects s-1 and s-2
+- AND the per-trust group of the live `CITrust` T2 on gw-1, with the same derived workspace, also holds s-2
+- WHEN T1 is deleted and the control plane completes the revocation
+- THEN s-1 SHALL no longer be a member of the derived workspace on gw-1
+- AND s-2 SHALL stay a member, and the workspace SHALL stay
+
+#### Scenario: PLAT-CITR-28.05 -- A failed read is not a revocation
+
+- GIVEN a deleted `CITrust` whose revocation is in progress
+- WHEN the Keycloak admin API fails the read of the per-trust group
+- THEN the control plane SHALL NOT treat the group as absent
+- AND it SHALL return an error so that the revocation is retried
+- AND it SHALL NOT report the revocation complete (PLAT-CITR-29)
+
+---
+
+### Requirement: PLAT-CITR-29 -- Durable CITrust Deletion
+
+A `CITrust` delete SHALL be durable: the revocation of PLAT-CITR-28 SHALL complete even
+when a watch event is lost, a step fails, the control plane restarts, or the referenced
+`Gateway` or `CIProvider` changes after the delete. This requirement refines the durable
+deletion, fail-closed, and truthful-status guarantees of the reconciliation contract
+(`../standards/control-plane/reconciliation-contract.spec.md`, STD-RCON-07,
+STD-RCON-08, STD-RCON-09) and applies the delete-event rules of
+[`watch-delete-events.spec.md`](./watch-delete-events.spec.md) (CTRL-WDEL-01,
+CTRL-WDEL-02, CTRL-WDEL-04) to `CITrust`.
+
+**Tombstone.** Every delete of a `CITrust` -- over REST, on the declarative import path
+(PLAT-CITR-10), and by the cascade of a `Repository` or `Gateway` delete -- SHALL
+soft-delete the record and make it a revocation-pending tombstone, in the same database
+transaction as the delete event. The tombstone SHALL keep the trust's fields and SHALL
+record the revocation context, each value as it was at the time of the delete:
+
+| Context | Source |
+| --- | --- |
+| Revocation cluster | The `cluster_id` of the referenced `Gateway` |
+| Gateway client id | The Keycloak client id of the referenced `Gateway` (PLAT-CITR-13) |
+| Forge and IdP alias | The `forge` and `status.idp_alias` of the referenced `CIProvider` |
+
+When the referenced `Gateway` has no assigned cluster at the time of the delete, no
+control plane can have realized the trust (PLAT-CITR-13), and the API server SHALL
+record the tombstone as finalized. When the API server cannot read the values above, the
+delete SHALL fail and SHALL change nothing. The revocation context SHALL NOT appear in a
+REST response. A tombstone SHALL NOT appear in a REST read or list, in `ListCITrusts`,
+in `GetCITrust` without `include_deleted`, or in a CI token broker match. A write to a
+tombstone SHALL report the `CITrust` as not found and SHALL leave the tombstone
+unchanged.
+
+**Delete event.** The `WatchCITrusts` delete event SHALL carry the tombstone, with its
+revocation context, read with an unscoped query (CTRL-WDEL-01, CTRL-WDEL-02). When a
+delete event arrives without a payload, the control plane SHALL read the tombstone again
+with `GetCITrust` and `include_deleted` set, and revoke from it. When that read fails,
+the control plane SHALL return a retryable error and SHALL NOT report success
+(CTRL-WDEL-04). When the read reports `NOT_FOUND` or a finalized tombstone, the delete is
+complete.
+
+**Owner.** Only the control plane whose `cluster_id` equals the revocation cluster SHALL
+revoke the trust; every other control plane SHALL skip the delete as complete. The
+revocation SHALL use the recorded revocation context and SHALL NOT require that the
+referenced `Gateway` or `CIProvider` still exists.
+
+**Recovery.** The reconcile queue SHALL retry a failed revocation with bounded backoff
+(STD-RCON-04) until it completes. On every `WatchCITrusts` (re)connect and on every
+periodic CITrust resync (`control-plane.spec.md`, CTRL-CORE-20), the control plane SHALL
+list the revocation-pending tombstones of its own cluster with
+`CITrustService/ListPendingCITrustRevocations`, and SHALL queue each one as a delete. A
+lost delete event and a restart during a pending revocation are therefore recovered
+without the event.
+
+**Finalization.** When every artifact of the trust is in its revoked state
+(PLAT-CITR-28), the control plane SHALL call `CITrustService/FinalizeCITrustDeletion`
+with the trust id. It SHALL NOT call it while the state of an artifact is failed or
+unknown. The API server SHALL resolve the call from the record:
+
+- For a revocation-pending tombstone, it SHALL mark the tombstone finalized. A finalized
+  tombstone is not pending, so `ListPendingCITrustRevocations` no longer returns it and it
+  no longer blocks a `CIProvider` delete (PLAT-CITR-05). A call for a finalized
+  tombstone SHALL succeed and change nothing.
+- For a live `CITrust`, it SHALL return `FAILED_PRECONDITION` and SHALL leave the
+  `CITrust` unchanged.
+- For an unknown id, it SHALL return `NOT_FOUND`. The control plane SHALL treat
+  `NOT_FOUND` as success.
+
+`SEC-RBAC-27` authorizes these calls (`../security/rbac-enforcement.spec.md`).
+
+**Signal.** The API server SHALL export the gauge
+`hypershell_ci_trust_revocations_pending`, the number of revocation-pending tombstones,
+with the label `cluster_id` set to the revocation cluster. An operator uses it to find
+revocations that do not complete, for example on an instance with
+`HYPERSHELL_CI_TRUST_ENABLED` `false` (PLAT-CITR-14).
+
+#### Scenario: PLAT-CITR-29.01 -- The delete event carries the revocation context
+
+- GIVEN a realized `CITrust` T1 on gw-1, which cluster c-1 owns
+- WHEN T1 is deleted with `DELETE /api/hypershell/ext/ci_trusts/{id}`
+- THEN the `WatchCITrusts` delete event SHALL carry T1's tombstone with the revocation cluster c-1, gw-1's client id, and the provider's forge and IdP alias
+- AND the control plane of c-1 SHALL revoke T1 from that tombstone and then call `FinalizeCITrustDeletion` for T1
+
+#### Scenario: PLAT-CITR-29.02 -- A delete event without a payload is read again
+
+- GIVEN a `WatchCITrusts` delete event for T1 that has no payload
+- WHEN the control plane of the revocation cluster processes it
+- THEN it SHALL read T1 with `GetCITrust` and `include_deleted` set, and revoke T1 from the tombstone
+- AND when that read fails, it SHALL return a retryable error and SHALL NOT report the delete complete
+
+#### Scenario: PLAT-CITR-29.03 -- A delete during a restart is recovered without the event
+
+- GIVEN T1 on a gateway of cluster c-1 was deleted while the control plane of c-1 was stopped, so it never received the delete event
+- WHEN the control plane of c-1 starts and its CITrust watch connects
+- THEN `ListPendingCITrustRevocations` SHALL return T1, and the control plane SHALL revoke T1
+- AND T1 SHALL stay pending until the revocation is complete
+
+#### Scenario: PLAT-CITR-29.04 -- A failed step keeps the tombstone pending
+
+- GIVEN the revocation of T1, in which the removal of the per-trust group fails
+- WHEN the control plane processes the delete
+- THEN it SHALL NOT call `FinalizeCITrustDeletion`, and T1 SHALL stay revocation-pending and counted in `hypershell_ci_trust_revocations_pending`
+- AND it SHALL retry with bounded backoff, and after the group removal succeeds it SHALL finalize T1
+
+#### Scenario: PLAT-CITR-29.05 -- The revocation does not need the deleted dependencies
+
+- GIVEN T1 was deleted by the cascade of the gw-1 delete, and gw-1's Keycloak client is already removed
+- WHEN the control plane of the revocation cluster revokes T1
+- THEN it SHALL use the recorded revocation context
+- AND it SHALL treat the gateway client-role mapping and the gateway exchange authorization as absent
+- AND it SHALL still remove T1's subject mapper and per-trust group, and then finalize T1
+
+#### Scenario: PLAT-CITR-29.06 -- Finalizing a live trust is refused
+
+- GIVEN a live `CITrust` T2
+- WHEN `FinalizeCITrustDeletion` is called for T2
+- THEN the API server SHALL return `FAILED_PRECONDITION`
+- AND T2 SHALL stay live and unchanged
+
+#### Scenario: PLAT-CITR-29.07 -- A control plane of another cluster skips the delete
+
+- GIVEN the tombstone of T1 with the revocation cluster c-1
+- WHEN the control plane of cluster c-2 receives the delete event for T1
+- THEN it SHALL make no Keycloak or gateway change for T1 and SHALL treat the delete as complete
+- AND T1 SHALL stay revocation-pending until the control plane of c-1 finalizes it
+
+---
+
+### Requirement: PLAT-CITR-30 -- Orphaned CI Trust Artifact Sweep
+
+A CI trust artifact is orphaned when its `CITrust` has no live record and no
+revocation-pending tombstone. On every periodic CITrust resync (CTRL-CORE-20), a control
+plane with `HYPERSHELL_CI_TRUST_ENABLED` `true` SHALL find the orphaned artifacts in its
+Keycloak realm and bring each to its revoked state (PLAT-CITR-28).
+
+**Candidates.** The control plane SHALL consider only these artifacts, whose names carry
+a `CITrust` id in the form that realization uses (PLAT-CITR-02):
+
+- an IdP mapper named `citrust-<id>` on the IdP of a `CIProvider` (its
+  `status.idp_alias`);
+- a group named `<workspace>-citrust-<id>`.
+
+It SHALL NOT change an artifact whose name does not have one of these forms, for
+example a claim mapper that the platform federation configuration owns
+(PLAT-CITR-01, PLAT-CITR-09).
+
+**Classification.** The control plane SHALL classify each candidate id with
+`GetCITrust` and `include_deleted` set:
+
+| Result | Classification |
+| --- | --- |
+| A live `CITrust`, on any cluster | Not orphaned. The control plane leaves the artifact unchanged |
+| A revocation-pending tombstone | Not orphaned. PLAT-CITR-29 revokes it |
+| A finalized tombstone, or `NOT_FOUND` | Orphaned. The control plane removes the artifact |
+| A failed read | Unknown. The control plane leaves the artifact unchanged and classifies it again at the next resync (STD-RCON-08) |
+
+**Gateway exchange authorization.** For each `Gateway` that its own cluster owns, the
+control plane SHALL remove the gateway exchange authorization (PLAT-CITR-28) when it is
+present and no live `CITrust` and no revocation-pending tombstone references that
+`Gateway`. It SHALL decide this only from a complete and successful read of the live
+`CITrust` records and of its own revocation-pending tombstones; when a read fails, it
+SHALL leave every gateway exchange authorization unchanged until the next resync.
+
+**Signal.** For each orphaned artifact that it removes, the control plane SHALL record a
+Kubernetes Event of type `Normal` with the reason `CITrustOrphanRevoked` in its own
+namespace. The Event SHALL name the artifact kind (`IdPMapper`, `Group`, or
+`GatewayExchangeAuthorization`), the artifact name, and the `CITrust` id or the
+`Gateway` id, and SHALL NOT contain a secret or a token. A removal that fails SHALL be
+logged as a warning with the same names and retried at the next resync.
+
+The sweep does not change workspace membership on a gateway: a finalized tombstone's
+revocation already removed it (PLAT-CITR-28), and without the per-trust group a member
+holds no role from the trust.
+
+#### Scenario: PLAT-CITR-30.01 -- An orphaned mapper and group are removed
+
+- GIVEN the IdP mapper `citrust-abc` and the group `gh-acme-citrust-abc` exist, and `GetCITrust` with `include_deleted` reports `NOT_FOUND` for `abc`
+- WHEN the periodic CITrust resync runs
+- THEN the control plane SHALL remove the mapper and the group
+- AND it SHALL record one `CITrustOrphanRevoked` Event for each
+- AND an identity that was a member of the group SHALL hold no role from it
+
+#### Scenario: PLAT-CITR-30.02 -- The artifacts of a live trust on another cluster stay
+
+- GIVEN the group `gh-acme-citrust-def`, and `def` is a live `CITrust` on a gateway that another cluster owns
+- WHEN the periodic CITrust resync runs
+- THEN the control plane SHALL leave the group unchanged
+
+#### Scenario: PLAT-CITR-30.03 -- A failed classification read leaves the artifact
+
+- GIVEN the IdP mapper `citrust-ghi`
+- WHEN the periodic CITrust resync runs and `GetCITrust` for `ghi` fails
+- THEN the control plane SHALL leave the mapper unchanged
+- AND it SHALL classify `ghi` again at the next resync
+
+#### Scenario: PLAT-CITR-30.04 -- A gateway exchange authorization with no trust is removed
+
+- GIVEN gw-1 on this control plane's cluster has the gateway exchange authorization, and no live `CITrust` and no revocation-pending tombstone references gw-1
+- WHEN the periodic CITrust resync runs and every read succeeds
+- THEN the control plane SHALL remove the gateway exchange authorization of gw-1
+- AND it SHALL record a `CITrustOrphanRevoked` Event with the kind `GatewayExchangeAuthorization` and the id of gw-1
+
+#### Scenario: PLAT-CITR-30.05 -- An artifact without the trust name form is not changed
+
+- GIVEN a claim mapper on the `github-actions` IdP that the platform federation configuration owns, whose name does not start with `citrust-`
+- WHEN the periodic CITrust resync runs
+- THEN the control plane SHALL leave that mapper unchanged
+
+---
+
 ## Security analysis
 
 - **Tenancy is the gate** (PLAT-CITR-03): a tenant can only enable CI on a
@@ -1984,6 +2287,12 @@ federation is not configured; it then reports `broker_available` `false`.
   account namespace at start and at least hourly, and refuses the account path while
   those rights are missing or wider than needed. The control plane checks the same
   rights, and admission policies block token Secrets and RBAC changes there.
+- **Revocation is effective and durable** (PLAT-CITR-28, PLAT-CITR-29, PLAT-CITR-30):
+  the broker stops matching a deleted `CITrust` at once. The control plane removes the
+  trust's subject mapper and per-trust group, so an identity that federated before the
+  delete also loses the role, and it keeps a shared grant only while another live trust
+  needs it. A revocation-pending tombstone keeps the revocation retrying across lost
+  events and restarts, and the periodic sweep removes artifacts that no trust backs.
 - **Blast radius** of a compromised tenant CI is one gateway workspace on the
   `CITrust` path, or the rights of the repository's own imported PlatformServiceAccount
   on the federated path. An owner or a `platform:admin` stops the latter at once by

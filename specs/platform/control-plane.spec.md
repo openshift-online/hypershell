@@ -1819,13 +1819,15 @@ SHALL still skip a trust whose referenced `Gateway` belongs to another cluster, 
 an unfiltered list does not cause a control plane to realize artifacts for a
 gateway it does not own.
 
-Because a plain `ListCITrusts` reports only surviving trusts, the resync SHALL
-close the list-watch gap the same way the gateway watch does: it SHALL wait for the
-watch subscription to be live before listing (so an event that fires during the
-list is not lost), and it SHALL rely on the stream, not the list, to deliver
-deletions. The resync restores missing realization; it SHALL NOT be the sole
-mechanism for revoking the subject mapper a deleted `CITrust` no longer backs
-(`ci-trust-ext-api.spec.md`, PLAT-CITR-05).
+The resync SHALL close the list-watch gap the same way the gateway watch does: it
+SHALL wait for the watch subscription to be live before listing, so an event that
+fires during the list is not lost. Because a plain `ListCITrusts` reports only live
+trusts, the seed and every resync SHALL also list the revocation-pending `CITrust`
+tombstones of this control plane's cluster with `ListPendingCITrustRevocations`, and
+SHALL queue each one as a delete (`ci-trust-ext-api.spec.md`, PLAT-CITR-29). A
+deletion therefore completes even when its delete event was lost or the control plane
+restarted. Every resync SHALL also run the sweep of orphaned CI trust artifacts
+(`ci-trust-ext-api.spec.md`, PLAT-CITR-30).
 
 #### Scenario: CTRL-CORE-20.01 -- Pre-existing trust realized on reconnect or resync
 
@@ -1848,6 +1850,13 @@ mechanism for revoking the subject mapper a deleted `CITrust` no longer backs
 - WHEN the control plane reconciles the listed trust
 - THEN it SHALL skip that trust rather than realize artifacts for a gateway it does not own
 - AND the unfiltered platform-scoped list SHALL still be issued, since `CITrust` carries no cluster filter
+
+#### Scenario: CTRL-CORE-20.04 -- A lost delete event is recovered by the seed
+
+- GIVEN a `CITrust` on a gateway of this control plane's cluster was deleted, and the `WatchCITrusts` stream never delivered its delete event
+- WHEN the control plane reconnects the stream, or the periodic resync interval elapses
+- THEN `ListPendingCITrustRevocations` SHALL return the trust's tombstone, and the control plane SHALL queue it as a delete
+- AND the control plane SHALL revoke the trust's artifacts and finalize the deletion (`ci-trust-ext-api.spec.md`, PLAT-CITR-28, PLAT-CITR-29)
 
 ### Requirement: CTRL-CORE-21 -- CI Provider Resync
 

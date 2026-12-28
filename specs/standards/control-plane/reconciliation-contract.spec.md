@@ -236,7 +236,7 @@ stale inventory seed from re-provisioning the gone resource. Every deletion step
 SHALL be idempotent and re-runnable.
 
 **Verification:** Inspection -- refined and tested by GTW-DEL-05, GTW-DEL-08,
-CTRL-WDEL-01.
+CTRL-WDEL-01, and, for `CITrust`, PLAT-CITR-29.
 
 #### Scenario: STD-RCON-07.01 -- Delete survives a restart via the snapshot
 

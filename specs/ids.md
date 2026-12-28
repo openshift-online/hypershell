@@ -159,7 +159,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
-| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 27 |
+| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 30 |
 | `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 3 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
 | `PLAT-DATA` | `platform/data-model.spec.md` | 46 |
