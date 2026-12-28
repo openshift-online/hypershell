@@ -315,14 +315,24 @@ func (r *CITrustReconciler) workspaceMembersOfOtherTrusts(ctx context.Context, i
 // read, so a caller never decides from a partial list.
 func (r *CITrustReconciler) listLiveCITrusts(ctx context.Context) ([]*pb.CITrust, error) {
 	var out []*pb.CITrust
+	seen := make(map[string]bool)
 	firstTotal := -1
 	for page := int32(1); ; page++ {
 		resp, err := r.ciTrustSvc.ListCITrusts(ctx, &pb.ListCITrustsRequest{Page: page, Size: ciTrustListPageSize})
 		if err != nil {
 			return nil, fmt.Errorf("list CI trusts page %d: %w", page, err)
 		}
+		for _, item := range resp.GetItems() {
+			// A row seen on two pages is counted once, so a duplicate cannot
+			// hide a skipped row from the total check below.
+			id := item.GetMetadata().GetId()
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, item)
+		}
 		items := resp.GetItems()
-		out = append(out, items...)
 		total := int(resp.GetMetadata().GetTotal())
 		if resp.GetMetadata() != nil {
 			// Offset pages are not one snapshot: a delete between pages shifts
@@ -409,13 +419,16 @@ func (r *CITrustReconciler) SweepOrphans(ctx context.Context) error {
 	}
 	classes := make(map[string]orphanClass)
 	// A trust in the live list is kept without a per-candidate read. When the
-	// list fails, every candidate is classified by its own read instead.
-	if live, err := r.listLiveCITrusts(ctx); err == nil {
+	// list fails, every candidate is classified by its own read instead, and
+	// no gateway exchange authorization is removed (a failed read is unknown).
+	readStart := time.Now()
+	live, liveErr := r.listLiveCITrusts(ctx)
+	if liveErr == nil {
 		for _, t := range live {
 			classes[t.GetMetadata().GetId()] = orphanKept
 		}
 	} else {
-		slog.WarnContext(ctx, "CITrust orphan sweep could not list the live trusts, classifying each candidate by its own read", "error", err)
+		slog.WarnContext(ctx, "CITrust orphan sweep could not list the live trusts, classifying each candidate by its own read", "error", liveErr)
 	}
 	classify := func(id string) orphanClass {
 		if c, ok := classes[id]; ok {
@@ -433,7 +446,9 @@ func (r *CITrustReconciler) SweepOrphans(ctx context.Context) error {
 	if err := r.sweepOrphanGroups(ctx, classify); err != nil {
 		errs = append(errs, err)
 	}
-	if err := r.sweepGatewayExchangeAuthorizations(ctx); err != nil {
+	if liveErr != nil {
+		errs = append(errs, fmt.Errorf("orphan sweep: read live CI trusts: %w", liveErr))
+	} else if err := r.sweepGatewayExchangeAuthorizations(ctx, live, readStart); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -491,12 +506,7 @@ func (r *CITrustReconciler) sweepOrphanGroups(ctx context.Context, classify func
 // sweepGatewayExchangeAuthorizations removes the exchange authorization of each
 // own-cluster gateway that no live trust and no revocation-pending tombstone
 // references. It acts only after every read succeeded.
-func (r *CITrustReconciler) sweepGatewayExchangeAuthorizations(ctx context.Context) error {
-	readStart := time.Now()
-	live, err := r.listLiveCITrusts(ctx)
-	if err != nil {
-		return fmt.Errorf("orphan sweep: read live CI trusts: %w", err)
-	}
+func (r *CITrustReconciler) sweepGatewayExchangeAuthorizations(ctx context.Context, live []*pb.CITrust, readStart time.Time) error {
 	pending, err := r.ListPendingRevocations(ctx)
 	if err != nil {
 		return fmt.Errorf("orphan sweep: read pending CI trust revocations: %w", err)

@@ -301,6 +301,9 @@ type RevocationDao interface {
 	CountPendingRevocations(ctx context.Context) ([]PendingRevocationCount, error)
 	// GatewayTrustIDs returns the ids of the live CITrusts on gatewayID.
 	GatewayTrustIDs(ctx context.Context, gatewayID string) ([]string, error)
+	// TombstoneTrustsOfDeletedGateways runs TombstoneTrustsOfDeletedGatewaysSQL
+	// and returns the number of CITrusts it tombstoned.
+	TombstoneTrustsOfDeletedGateways(ctx context.Context) (int64, error)
 }
 
 var _ RevocationDao = &sqlCITrustDao{}
@@ -425,4 +428,12 @@ func (d *sqlCITrustDao) GatewayTrustIDs(ctx context.Context, gatewayID string) (
 		return nil, fmt.Errorf("list CITrusts of gateway %s: %w", gatewayID, err)
 	}
 	return ids, nil
+}
+
+func (d *sqlCITrustDao) TombstoneTrustsOfDeletedGateways(ctx context.Context) (int64, error) {
+	res := (*d.sessionFactory).New(ctx).Exec(TombstoneTrustsOfDeletedGatewaysSQL)
+	if res.Error != nil {
+		return 0, fmt.Errorf("tombstone the CITrusts of deleted gateways: %w", res.Error)
+	}
+	return res.RowsAffected, nil
 }

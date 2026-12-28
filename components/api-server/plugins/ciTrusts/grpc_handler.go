@@ -289,7 +289,10 @@ func (h *ciTrustGRPCHandler) enforceImportGatewayOwnership(ctx context.Context, 
 
 func (h *ciTrustGRPCHandler) ListCITrusts(ctx context.Context, req *pb.ListCITrustsRequest) (*pb.ListCITrustsResponse, error) {
 	page, size := grpcutil.NormalizePagination(req.Page, req.Size)
-	listArgs := &services.ListArguments{Page: int(page), Size: int64(size)}
+	// Order by id so offset pages are stable: an update does not move a row
+	// between pages, and the control plane can trust a complete read
+	// (PLAT-CITR-28).
+	listArgs := &services.ListArguments{Page: int(page), Size: int64(size), OrderBy: []string{"id"}}
 
 	var items []CITrust
 	paging, svcErr := h.generic.List(ctx, "id", listArgs, &items)

@@ -23,6 +23,7 @@ type ServiceLocator func() CITrustService
 func NewServiceLocator(env *environments.Env) ServiceLocator {
 	dao := NewCITrustDao(&env.Database.SessionFactory)
 	RegisterRevocationMetrics(dao)
+	startDeletedGatewaySweep(dao)
 	return func() CITrustService {
 		return NewCITrustService(dao, events.Service(&env.Services))
 	}
