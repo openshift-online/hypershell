@@ -563,7 +563,7 @@ func (s *sqlGatewayService) Delete(ctx context.Context, id string) *errors.Servi
 	}
 	defer s.lockFactory.Unlock(ctx, lockOwnerID)
 
-	gateway, svcErr := s.Get(ctx, id)
+	_, svcErr := s.Get(ctx, id)
 	if svcErr != nil {
 		return svcErr
 	}
@@ -604,7 +604,7 @@ func (s *sqlGatewayService) Delete(ctx context.Context, id string) *errors.Servi
 		// Read the tombstone after the row delete acquired its database lock. A
 		// placement committed while the delete was waiting must not be mistaken
 		// for an unplaced Gateway and finalized before its resources are cleaned.
-		gateway, err = s.gatewayDao.GetUnscoped(ctx, id)
+		gateway, err := s.gatewayDao.GetUnscoped(ctx, id)
 		if err != nil {
 			db.MarkForRollback(ctx, err)
 			return services.HandleDeleteError("Gateway", err)
