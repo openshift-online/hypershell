@@ -322,6 +322,51 @@ func TestConvergenceDeleteFinalizes(t *testing.T) {
 	Expect(counterTotal("delete", "within_10m")).To(Equal(before + 1))
 }
 
+// TestConvergenceUnplacedDeleteFinalizes covers GTW-DEL-06.03: an unplaced
+// Gateway has no cluster-scoped controller to receive its deletion. The API
+// server resolves the delete after its own cleanup barriers succeed.
+func TestConvergenceUnplacedDeleteFinalizes(t *testing.T) {
+	c, _ := newConvergenceHarness(t)
+	gw := c.createGateway(t, "conv-delete-unplaced", "")
+	before := counterTotal("delete", "within_10m")
+
+	service := gateways.Service(&environments.Environment().Services)
+	userCtx := c.h.NewAuthenticatedContext(c.h.NewRandAccount())
+	Expect(service.Delete(userCtx, gw.ID)).NotTo(HaveOccurred())
+
+	expectClosedWindow(gw.ID)
+	Expect(counterTotal("delete", "within_10m")).To(Equal(before + 1))
+	Expect(scanNullString(`SELECT resolved_outcome FROM gateway_convergence WHERE gateway_id = ?`, gw.ID).String).To(Equal("within_10m"))
+	Expect(scanInt(`SELECT COUNT(*) FROM gateways WHERE id = ? AND deleted_at IS NOT NULL`, gw.ID)).To(Equal(int64(1)))
+}
+
+// TestConvergenceDeleteWaitsForConcurrentPlacement covers GTW-DEL-06.04.
+// The delete must use the committed assignment after waiting on the row, not
+// the unplaced state it could have read before the assignment committed.
+func TestConvergenceDeleteWaitsForConcurrentPlacement(t *testing.T) {
+	c, clusterID := newConvergenceHarness(t)
+	gw := c.createGateway(t, "conv-delete-placement-race", "")
+	sf := environments.Environment().Database.SessionFactory
+	tx := sf.New(context.Background()).Begin()
+	Expect(tx.Error).NotTo(HaveOccurred())
+	defer tx.Rollback()
+	Expect(tx.Exec(`UPDATE gateways SET cluster_id = ? WHERE id = ?`, clusterID, gw.ID).Error).NotTo(HaveOccurred())
+
+	service := gateways.Service(&environments.Environment().Services)
+	userCtx := c.h.NewAuthenticatedContext(c.h.NewRandAccount())
+	deleteResult := make(chan bool, 1)
+	go func() { deleteResult <- service.Delete(userCtx, gw.ID) == nil }()
+
+	// Wait until the delete is blocked by the placement transaction before
+	// committing it. This exercises the stale-read interleaving deterministically.
+	Eventually(func() int64 {
+		return scanInt(`SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`)
+	}, 5*time.Second, 20*time.Millisecond).Should(BeNumerically(">", 0))
+	Expect(tx.Commit().Error).NotTo(HaveOccurred())
+	Eventually(deleteResult, 5*time.Second).Should(Receive(BeTrue()))
+	expectOpenWindow(gw.ID, "delete")
+}
+
 // TestFinalizeGatewayDeletionStateResults covers GTW-DEL-10.03 and GTW-DEL-10.04
 // at the handler level (RBAC off here): a live gateway is FAILED_PRECONDITION and
 // left unaltered, and an unknown id is NOT_FOUND. The own-cluster-tombstone
