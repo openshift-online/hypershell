@@ -63,7 +63,7 @@ as specified in [`agent-workspace-gateway-api.spec.md`](./agent-workspace-gatewa
 | `AgentWorkspace` | OpenShell **workspace** | `workspace create --name <name>` | no mutable fields (name is identity); re-apply is a no-op | `workspace delete <name>` (cascade; see `DeleteWorkspace`) |
 | `WorkspaceMembership` | OpenShell workspace **member** | `workspace member add --workspace <ws> --subject <oidc-subject> --role <admin\|member>` | member role change: `workspace member add` with the new role (upsert); `member remove` then `add` where the API requires it (CONFIRM-AGAINST-UPSTREAM: in-place role update vs remove+add) | `workspace member remove` for members pruned from desired state |
 | `ProviderSpec` | OpenShell provider **profile** | `provider profile import --file <profile>` (from `ProviderSpec.profile`); shared, not per-workspace | re-import the profile document | not deleted on `AgentRuntime` delete (shared across workspaces) |
-| `ProviderBinding` | OpenShell **provider** (+ its refresh config) | `provider create --workspace <ws> --name <ProviderBinding.name> --type <ProviderSpec type> --credential <KEY[=material]> [--config K=V]...` then `provider refresh configure <name> --credential-key <KEY> --strategy <s> --material K=V --secret-material-env/-key ...` when a refresh strategy applies | `provider update <name> --credential <KEY> [--config K=V] [--credential-expires-at ...]`; `provider refresh configure` to change refresh metadata | `provider delete <name>...` |
+| `ProviderBinding` | OpenShell **provider** (+ its refresh config) | `provider create --workspace <ws> --name <ProviderBinding.name> --type <ProviderSpec type> --credential <KEY> [--config K=V]...` (material in the CLI process environment variable `KEY`) then `provider refresh configure <name> --credential-key <KEY> --strategy <s> --material K=V --secret-material-env/-key ...` when a refresh strategy applies | `provider update <name> --credential <KEY> [--config K=V] [--credential-expires-at ...]`; `provider refresh configure` to change refresh metadata | `provider delete <name>...` |
 | `InferenceRoute` | OpenShell workspace **inference route** (`inference.local`) | `inference set --workspace <ws> --provider <ProviderBinding.name> --model <alias>` | `inference set` with the new provider or model alias (converges the single route) | cleared when the workspace is deleted (CONFIRM-AGAINST-UPSTREAM: explicit `inference unset`) |
 | `SecretSource` | none (material supply) | consumed as provider material: `--credential`, refresh `--material` / `--secret-material-*` | n/a (material refreshed in the backing store) | n/a (durable material reclaimed by the gateway credential plane) |
 | `AgentRuntime` | none (orchestration root) | realizes the whole graph above + cluster-side scheduling resources | re-reconciles the graph | `DeleteWorkspace` cascade + cluster resource teardown |
@@ -73,6 +73,13 @@ the `ProviderSpec`, the `refresh_strategy` type and its non-secret parameters, t
 alias) plus durable **material** for secret-valued fields; it SHALL NOT send
 HyperShell-internal identifiers or backend-specific field names, which are OpenShell's own
 translation concern.
+
+When it drives the `openshell` CLI, the control plane SHALL name each provider credential by
+its key only (`--credential KEY`) and SHALL supply the value through the environment variable
+`KEY` of the CLI process. It SHALL NOT put a credential value on the command line (`KEY=<material>`):
+the pinned OpenShell CLI rejects that form, and a value in the argument list is visible to
+other processes on the host. On `provider update`, `KEY=` with an empty value is the CLI's
+form to remove the credential `KEY`; it carries no secret.
 
 #### Scenario: AGT-EXT-01.01 -- AgentWorkspace realized as an OpenShell workspace
 
@@ -87,6 +94,13 @@ translation concern.
 - WHEN the control plane reconciles the owning `AgentRuntime`
 - THEN it SHALL realize an OpenShell provider named `claude` of type `google-vertex-ai` with the service-account material and config (project, region)
 - AND it SHALL configure the `google-service-account-jwt` refresh strategy so OpenShell mints and rotates the usable credential
+
+#### Scenario: AGT-EXT-01.03 -- Provider credential passed by name
+
+- GIVEN a `ProviderBinding` with the `static-token` strategy whose material is present cluster-local under the credential key `API_TOKEN`
+- WHEN the control plane creates the OpenShell provider through the `openshell` CLI
+- THEN the CLI arguments SHALL contain `--credential API_TOKEN` and SHALL NOT contain the token value
+- AND the CLI process environment SHALL hold `API_TOKEN` set to the material
 
 ---
 
@@ -128,7 +142,7 @@ that never cross to OpenShell.
 |---|---|---|
 | `name` | `provider create/update/delete <name>` | provider name, unique in the workspace |
 | `provider_spec_id` -> `ProviderSpec` type | `provider create --type` | gateway-agnostic provider type |
-| `secret_source_id` -> material | `provider create --credential KEY=<material>` | durable material read cluster-local |
+| `secret_source_id` -> material | `provider create --credential KEY`, with the material in the environment variable `KEY` | durable material read cluster-local; never an inline `KEY=<material>` argument |
 | `refresh_strategy.type` | `provider refresh configure --strategy` | see Refresh Strategy Mapping below |
 | `refresh_strategy.material` | `provider refresh configure --material K=V` | non-secret refresh parameters |
 | `refresh_strategy.secret_material[]` | `provider refresh configure --secret-material-env/--secret-material-key` | secret refresh material by reference |
@@ -167,7 +181,7 @@ CLI has no `app-installation-token` refresh strategy.
 | HyperShell `refresh_strategy.type` | OpenShell realization | Rotation owner / grounding |
 |---|---|---|
 | `google-service-account-jwt` | `provider refresh configure --strategy google-service-account-jwt --material client_email=... --secret-material-env private_key=...` then `provider refresh rotate` | **OpenShell** (confirmed): enumerated by the installed CLI and used verbatim by `provision_workspace_providers` for the Claude/Vertex provider |
-| `static-token` | `provider create --type <t> --credential KEY=<token>`; no `provider refresh configure` | **No rotation** (confirmed pattern): a static credential provider has no refresh metadata. `static-token` is not a CLI `--strategy` value because it means "no refresh" |
+| `static-token` | `provider create --type <t> --credential KEY`, with the token in the environment variable `KEY`; no `provider refresh configure` | **No rotation** (confirmed pattern): a static credential provider has no refresh metadata. `static-token` is not a CLI `--strategy` value because it means "no refresh" |
 | `app-installation-token` (GitHub App) | `provider create --type github --credential GH_TOKEN` / `provider update --credential GH_TOKEN`, where the control plane mints `GH_TOKEN` from the stored PEM and re-mints before expiry | **Control plane** (decided, HYPERSHELL-412): `app-installation-token` is NOT a CLI `--strategy`, so a bounded control-plane GitHub rotator mints the ~1h installation token from the PEM and sets it on the provider through `provider update --credential`, matching the production `provision_workspace_providers` GitHub path. OpenShell does NOT own GitHub rotation |
 | `oauth2-refresh-token`, `oauth2-client-credentials`, `aws-sts-assume-role` | native OpenShell strategies | **OpenShell** (confirmed available) in the CLI; not currently used by any HyperShell `ProviderBinding` (reserved for future providers) |
 
