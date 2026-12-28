@@ -23,7 +23,7 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentRuntimes"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentWorkspaces"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
-	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/inferenceRoutes"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/otel"
@@ -92,6 +92,9 @@ func main() {
 		// arrives (OBS-SLI-02). It runs on one replica at a time via an advisory
 		// lock and is serve-only (migrate never reaches here).
 		gateways.StartConvergenceDeadlineSweeper(context.Background(), pkgenv.Environment())
+		// Launch the sweep that tombstones the CITrusts of a deleted Gateway an
+		// older API server left live, so their access is revoked (PLAT-CITR-29).
+		ciTrusts.StartDeletedGatewaySweeper(context.Background(), pkgenv.Environment())
 		// Launch the default-workspace membership worker: a grant commits its
 		// RoleBinding and answers at once, and this worker adds the OpenShell
 		// member afterwards, with retry and backoff (GTW-ACC-19). Replicas share

@@ -545,15 +545,25 @@ func TestCITrustSweepOrphans_LegacyTombstoneRemovedLiveTrustNotRead(t *testing.T
 }
 
 // pagedTrustSvc serves ListCITrusts pages whose total changes between pages.
+// With replaceOnRepeat, every read after the first serves a page 2 whose first
+// trust was replaced by a new one: the total stays the same.
 type pagedTrustSvc struct {
 	pb.CITrustServiceClient
-	totals []int32
+	totals          []int32
+	replaceOnRepeat bool
+	reads           int
 }
 
 func (s *pagedTrustSvc) ListCITrusts(_ context.Context, req *pb.ListCITrustsRequest, _ ...grpc.CallOption) (*pb.ListCITrustsResponse, error) {
+	if req.GetPage() == 1 {
+		s.reads++
+	}
 	items := make([]*pb.CITrust, req.GetSize())
 	for i := range items {
 		items[i] = liveTrust(fmt.Sprintf("t%d-%d", req.GetPage(), i), "acme/app", "gw-1")
+	}
+	if s.replaceOnRepeat && s.reads > 1 && req.GetPage() == 2 {
+		items[0] = liveTrust("t-new", "acme/app", "gw-1")
 	}
 	return &pb.ListCITrustsResponse{Items: items, Metadata: &pb.ListMeta{Page: req.GetPage(), Total: s.totals[req.GetPage()-1]}}, nil
 }
@@ -568,5 +578,26 @@ func TestListLiveCITrusts_ChangedTotalIsIncomplete(t *testing.T) {
 	got, err := r.listLiveCITrusts(t.Context())
 	if err != nil || len(got) != 2*ciTrustListPageSize {
 		t.Fatalf("stable pages = %d, %v; want %d, nil", len(got), err, 2*ciTrustListPageSize)
+	}
+}
+
+// A delete and a create between page reads keep the total and can skip a live
+// trust; the confirming read of a multi-page list catches the change.
+// Verifies: PLAT-CITR-28
+func TestListLiveCITrusts_ReplacedTrustWithSameTotalIsIncomplete(t *testing.T) {
+	total := int32(2 * ciTrustListPageSize)
+	svc := &pagedTrustSvc{totals: []int32{total, total}, replaceOnRepeat: true}
+	r := &CITrustReconciler{ciTrustSvc: svc}
+	if _, err := r.listLiveCITrusts(t.Context()); err == nil {
+		t.Fatal("a list that changed with the same total must make the read incomplete")
+	}
+	if svc.reads != 2 {
+		t.Errorf("reads = %d, want 2 (a multi-page list is confirmed once)", svc.reads)
+	}
+
+	single := &revocationTrustSvc{live: []*pb.CITrust{liveTrust("live", "acme/app", "gw-1")}}
+	r = &CITrustReconciler{ciTrustSvc: single}
+	if got, err := r.listLiveCITrusts(t.Context()); err != nil || len(got) != 1 {
+		t.Fatalf("single page = %d, %v; want 1, nil", len(got), err)
 	}
 }

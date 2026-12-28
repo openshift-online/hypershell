@@ -2086,7 +2086,10 @@ review verdict on issue #1611
 A live `CITrust` whose `Gateway` was soft-deleted before the `Gateway` delete cascaded to
 its CITrusts SHALL become a tombstone through a migration, with the revocation context
 read from the deleted `Gateway` and the `CIProvider` as a delete records it: pending when
-the `Gateway` had a cluster, finalized otherwise.
+the `Gateway` had a cluster, finalized otherwise. Each serving API server SHALL also run
+the same idempotent update periodically, at least every five minutes, so that the
+CITrusts of a `Gateway` that an older API server deletes without the cascade during a
+rolling update become tombstones and are revoked.
 
 **Recovery.** The reconcile queue SHALL retry a failed revocation with bounded backoff
 (STD-RCON-04) until it completes. On every `WatchCITrusts` (re)connect and on every

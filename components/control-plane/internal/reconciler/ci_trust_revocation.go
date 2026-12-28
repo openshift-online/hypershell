@@ -313,14 +313,46 @@ func (r *CITrustReconciler) workspaceMembersOfOtherTrusts(ctx context.Context, i
 
 // listLiveCITrusts reads every live CITrust. It fails unless every page is
 // read, so a caller never decides from a partial list.
+//
+// Offset pages are not one snapshot. A delete on an earlier page and a create
+// between two page reads leave the total unchanged and still skip a live
+// trust. A read of more than one page is therefore confirmed by a second read,
+// and both must return the same trusts (PLAT-CITR-28: a complete and
+// successful read). A single page is one snapshot and is read once.
 func (r *CITrustReconciler) listLiveCITrusts(ctx context.Context) ([]*pb.CITrust, error) {
+	out, pages, err := r.readLiveCITrustPages(ctx)
+	if err != nil || pages == 1 {
+		return out, err
+	}
+	again, _, err := r.readLiveCITrustPages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("confirm the CI trust list: %w", err)
+	}
+	ids := make(map[string]bool, len(out))
+	for _, t := range out {
+		ids[t.GetMetadata().GetId()] = true
+	}
+	if len(again) != len(out) {
+		return nil, fmt.Errorf("list CI trusts: the list changed during the read (%d trusts, then %d)", len(out), len(again))
+	}
+	for _, t := range again {
+		if !ids[t.GetMetadata().GetId()] {
+			return nil, fmt.Errorf("list CI trusts: the list changed during the read (trust %s appeared)", t.GetMetadata().GetId())
+		}
+	}
+	return out, nil
+}
+
+// readLiveCITrustPages reads the live CITrust pages once and returns the
+// trusts and the number of pages read.
+func (r *CITrustReconciler) readLiveCITrustPages(ctx context.Context) ([]*pb.CITrust, int, error) {
 	var out []*pb.CITrust
 	seen := make(map[string]bool)
 	firstTotal := -1
 	for page := int32(1); ; page++ {
 		resp, err := r.ciTrustSvc.ListCITrusts(ctx, &pb.ListCITrustsRequest{Page: page, Size: ciTrustListPageSize})
 		if err != nil {
-			return nil, fmt.Errorf("list CI trusts page %d: %w", page, err)
+			return nil, 0, fmt.Errorf("list CI trusts page %d: %w", page, err)
 		}
 		for _, item := range resp.GetItems() {
 			// A row seen on two pages is counted once, so a duplicate cannot
@@ -335,21 +367,20 @@ func (r *CITrustReconciler) listLiveCITrusts(ctx context.Context) ([]*pb.CITrust
 		items := resp.GetItems()
 		total := int(resp.GetMetadata().GetTotal())
 		if resp.GetMetadata() != nil {
-			// Offset pages are not one snapshot: a delete between pages shifts
-			// the rows and can skip a live trust. A changed or mismatched total
-			// makes the read incomplete, so a shared artifact is kept and the
-			// caller retries (PLAT-CITR-28: a complete and successful read).
+			// A delete between pages shifts the rows and can skip a live
+			// trust. A changed or mismatched total makes the read incomplete,
+			// so a shared artifact is kept and the caller retries.
 			if firstTotal < 0 {
 				firstTotal = total
 			} else if total != firstTotal {
-				return nil, fmt.Errorf("list CI trusts: the list changed during the read (total %d, then %d)", firstTotal, total)
+				return nil, 0, fmt.Errorf("list CI trusts: the list changed during the read (total %d, then %d)", firstTotal, total)
 			}
 		}
 		if len(items) < ciTrustListPageSize || (total > 0 && len(out) >= total) {
 			if resp.GetMetadata() != nil && len(out) != total {
-				return nil, fmt.Errorf("list CI trusts: read %d trusts, but the total is %d", len(out), total)
+				return nil, 0, fmt.Errorf("list CI trusts: read %d trusts, but the total is %d", len(out), total)
 			}
-			return out, nil
+			return out, int(page), nil
 		}
 	}
 }

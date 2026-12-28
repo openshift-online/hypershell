@@ -2,8 +2,11 @@ package ciTrusts
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -63,5 +66,45 @@ hypershell_ci_trust_revocations_pending{cluster_id="c-2"} 1
 	reg.MustRegister(newRevocationCollector(countingRevocationDao{err: context.Canceled}))
 	if _, err := reg.Gather(); err == nil {
 		t.Error("a failed count must surface as a collection error, not a zero gauge")
+	}
+}
+
+// sweepCountingDao counts the deleted-gateway sweep passes.
+type sweepCountingDao struct {
+	RevocationDao
+	passes atomic.Int32
+}
+
+func (d *sweepCountingDao) TombstoneTrustsOfDeletedGateways(ctx context.Context) (int64, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return 0, errors.New("the sweep pass must have a deadline")
+	}
+	d.passes.Add(1)
+	return 1, nil
+}
+
+// The deleted-gateway sweep runs at each tick and stops with its context.
+// Verifies: PLAT-CITR-29
+func TestDeletedGatewaySweepLoop_RunsAndStops(t *testing.T) {
+	dao := &sweepCountingDao{}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		runDeletedGatewaySweepLoop(ctx, dao, time.Millisecond)
+		close(done)
+	}()
+	deadline := time.After(5 * time.Second)
+	for dao.passes.Load() < 2 {
+		select {
+		case <-deadline:
+			t.Fatalf("passes = %d, want at least 2", dao.passes.Load())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sweep loop must exit when its context is cancelled")
 	}
 }
