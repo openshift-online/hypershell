@@ -69,6 +69,19 @@ func (s *captureCITrustService) GatewayRepositoryID(_ context.Context, gatewayID
 	return s.gatewayOwner, s.gatewayFound, s.gatewayOwnerErr
 }
 
+func (s *captureCITrustService) GetIncludingDeleted(context.Context, string) (*CITrust, *errors.ServiceError) {
+	return s.getResult, s.getErr
+}
+func (s *captureCITrustService) ListPendingRevocations(context.Context, string, int, int) (CITrustList, int64, *errors.ServiceError) {
+	return nil, 0, nil
+}
+func (s *captureCITrustService) FinalizeDeletion(context.Context, string) *errors.ServiceError {
+	return nil
+}
+func (s *captureCITrustService) DeleteGatewayTrusts(context.Context, string) *errors.ServiceError {
+	return nil
+}
+
 func importCreateReq() *pb.CreateCITrustRequest {
 	return &pb.CreateCITrustRequest{
 		Name:         strPtr("github-actions-hypershell"),

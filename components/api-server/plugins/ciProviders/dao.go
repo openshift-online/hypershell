@@ -25,7 +25,7 @@ type CIProviderDao interface {
 	FindByIDs(ctx context.Context, ids []string) (CIProviderList, error)
 	All(ctx context.Context) (CIProviderList, error)
 	FindByIssuer(ctx context.Context, issuer string) (*CIProvider, error)
-	ReferencingCITrustIDs(ctx context.Context, ciProviderID string) ([]string, error)
+	ReferencingCITrusts(ctx context.Context, ciProviderID string) (CITrustReferences, error)
 	// ReferencingServiceAccountIDs returns the IDs of the live platform
 	// service accounts that have a federated credential referencing the
 	// provider (PLAT-CITR-05, PLAT-PSA-24).
@@ -156,15 +156,44 @@ func (d *sqlCIProviderDao) FindByIssuer(ctx context.Context, issuer string) (*CI
 	return &item, nil
 }
 
-func (d *sqlCIProviderDao) ReferencingCITrustIDs(ctx context.Context, ciProviderID string) ([]string, error) {
+// CITrustReferences are the CITrusts that block the delete of a CIProvider
+// (PLAT-CITR-05): live trusts, and deleted trusts whose revocation is pending
+// (PLAT-CITR-29). Each list is ordered by id.
+type CITrustReferences struct {
+	Live              []string
+	PendingRevocation []string
+}
+
+// Empty reports whether no CITrust blocks the delete.
+func (r CITrustReferences) Empty() bool {
+	return len(r.Live) == 0 && len(r.PendingRevocation) == 0
+}
+
+func (d *sqlCIProviderDao) ReferencingCITrusts(ctx context.Context, ciProviderID string) (CITrustReferences, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	var ids []string
-	if err := g2.Table("ci_trusts").
-		Where("ci_provider_id = ? AND deleted_at IS NULL", ciProviderID).
-		Pluck("id", &ids).Error; err != nil {
-		return nil, err
+	var rows []struct {
+		ID      string
+		Deleted bool
 	}
-	return ids, nil
+	if err := g2.Table("ci_trusts").
+		Select("id, deleted_at IS NOT NULL AS deleted").
+		// A revocation-pending tombstone blocks the delete as a live trust
+		// does: its revocation reads the provider's IdP (PLAT-CITR-05,
+		// PLAT-CITR-29).
+		Where("ci_provider_id = ? AND (deleted_at IS NULL OR revocation_state = 'pending')", ciProviderID).
+		Order("id").
+		Scan(&rows).Error; err != nil {
+		return CITrustReferences{}, err
+	}
+	var refs CITrustReferences
+	for _, row := range rows {
+		if row.Deleted {
+			refs.PendingRevocation = append(refs.PendingRevocation, row.ID)
+		} else {
+			refs.Live = append(refs.Live, row.ID)
+		}
+	}
+	return refs, nil
 }
 
 // ReferencingServiceAccountIDs reads the federated credential table of the

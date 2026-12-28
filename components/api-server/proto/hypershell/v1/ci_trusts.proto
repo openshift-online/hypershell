@@ -53,10 +53,33 @@ message CITrust {
   // created through the REST API and for an imported resource that no file of the
   // repository declares (a remote base or a generator).
   optional string source_path = 22;
+  // The revocation fields are set only on a deleted CITrust (a tombstone) and
+  // only in control-plane reads: the WatchCITrusts delete event, GetCITrust
+  // with include_deleted, and ListPendingCITrustRevocations
+  // (ci-trust-ext-api.spec.md PLAT-CITR-29). They never appear in REST.
+  // deleted is true for a tombstone.
+  bool deleted = 23;
+  // revocation_state is "pending" until the revocation cluster's control plane
+  // finalizes the deletion, then "finalized".
+  optional string revocation_state = 24;
+  // revocation_cluster_id is the cluster_id of the referenced Gateway at the
+  // time of the delete; only that cluster's control plane revokes the trust.
+  optional string revocation_cluster_id = 25;
+  // revocation_gateway_client_id is the Keycloak client id of the referenced
+  // Gateway at the time of the delete.
+  optional string revocation_gateway_client_id = 26;
+  // revocation_forge and revocation_idp_alias are the forge and status.idp_alias
+  // of the referenced CIProvider at the time of the delete.
+  optional string revocation_forge = 27;
+  optional string revocation_idp_alias = 28;
 }
 
 message GetCITrustRequest {
   string id = 1;
+  // include_deleted returns the record even when it is a tombstone, with its
+  // revocation context (PLAT-CITR-29). Only the control plane may set it
+  // (SEC-RBAC-27).
+  bool include_deleted = 2;
 }
 
 message GetCITrustResponse {
@@ -152,6 +175,29 @@ message WatchCITrustsResponse {
   string resource_id = 3;
 }
 
+// ListPendingCITrustRevocationsRequest lists the revocation-pending CITrust
+// tombstones whose revocation cluster is cluster_id (PLAT-CITR-29). The caller
+// may only list its own cluster (SEC-RBAC-27).
+message ListPendingCITrustRevocationsRequest {
+  string cluster_id = 1;
+  int32 page = 2;
+  int32 size = 3;
+}
+
+message ListPendingCITrustRevocationsResponse {
+  repeated CITrust items = 1;
+  ListMeta metadata = 2;
+}
+
+// FinalizeCITrustDeletionRequest reports that the control plane has brought
+// every artifact of the deleted CITrust to its revoked state (PLAT-CITR-28,
+// PLAT-CITR-29).
+message FinalizeCITrustDeletionRequest {
+  string id = 1;
+}
+
+message FinalizeCITrustDeletionResponse {}
+
 service CITrustService {
   rpc GetCITrust(GetCITrustRequest) returns (GetCITrustResponse);
   rpc CreateCITrust(CreateCITrustRequest) returns (CreateCITrustResponse);
@@ -159,4 +205,6 @@ service CITrustService {
   rpc DeleteCITrust(DeleteCITrustRequest) returns (DeleteCITrustResponse);
   rpc ListCITrusts(ListCITrustsRequest) returns (ListCITrustsResponse);
   rpc WatchCITrusts(WatchCITrustsRequest) returns (stream WatchCITrustsResponse);
+  rpc ListPendingCITrustRevocations(ListPendingCITrustRevocationsRequest) returns (ListPendingCITrustRevocationsResponse);
+  rpc FinalizeCITrustDeletion(FinalizeCITrustDeletionRequest) returns (FinalizeCITrustDeletionResponse);
 }

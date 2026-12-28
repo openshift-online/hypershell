@@ -1,6 +1,8 @@
 package ciTrusts
 
 import (
+	"fmt"
+
 	"gorm.io/gorm"
 
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -221,6 +223,116 @@ func migrationAddSourcePath() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return tx.Exec("ALTER TABLE ci_trusts DROP COLUMN IF EXISTS source_path").Error
+		},
+	}
+}
+
+// FinalizeLegacyTombstonesSQL marks every CITrust soft-deleted before durable
+// deletion a finalized tombstone (PLAT-CITR-29, "Tombstones from before durable
+// deletion"). It is idempotent. migrationAddRevocation runs it; it is exported
+// so the integration test can apply it to a row it creates after the migration.
+const FinalizeLegacyTombstonesSQL = `UPDATE ci_trusts SET revocation_state = 'finalized'
+	WHERE deleted_at IS NOT NULL AND revocation_state IS NULL`
+
+// TombstoneTrustsOfDeletedGatewaysSQL makes every live CITrust whose Gateway
+// was soft-deleted before the Gateway delete cascaded to its CITrusts a
+// tombstone, with the revocation context read from the deleted Gateway and the
+// CIProvider, exactly as Delete records it (PLAT-CITR-29, "Tombstones from
+// before durable deletion"). The tombstone is pending when the Gateway had a
+// cluster and the trust was reported realized (CITrust.IsRealized), and
+// finalized otherwise; the owning control plane finds a pending one through
+// ListPendingCITrustRevocations. The client id falls back to the gateway id as
+// GatewayKeycloakClientID does: jsonb_typeof guards a value that is not an
+// object. It is idempotent.
+const TombstoneTrustsOfDeletedGatewaysSQL = `UPDATE ci_trusts AS t SET
+		deleted_at = NOW(),
+		revocation_state = CASE
+			WHEN COALESCE(g.cluster_id, '') = '' THEN 'finalized'
+			WHEN COALESCE(t.status_exchange_endpoint, '') = ''
+				AND COALESCE(t.status_workspace, '') = ''
+				AND COALESCE(t.status_workflow_hint, '') = '' THEN 'finalized'
+			ELSE 'pending' END,
+		revocation_cluster_id = COALESCE(g.cluster_id, ''),
+		revocation_gateway_client_id = COALESCE(NULLIF(CASE WHEN jsonb_typeof(g.oidc) = 'object'
+			AND jsonb_typeof(g.oidc -> 'client_id') = 'string'
+			THEN g.oidc ->> 'client_id' END, ''), g.id),
+		revocation_forge = p.forge,
+		revocation_idp_alias = COALESCE(p.status_idp_alias, '')
+	FROM gateways AS g, ci_providers AS p
+	WHERE t.gateway_id = g.id AND t.ci_provider_id = p.id
+		AND t.deleted_at IS NULL AND g.deleted_at IS NOT NULL`
+
+// migrationTombstoneTrustsOfDeletedGateways applies
+// TombstoneTrustsOfDeletedGatewaysSQL once. It has no rollback: the
+// tombstones stay, as a tombstone written by Delete stays.
+func migrationTombstoneTrustsOfDeletedGateways() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026122810000003",
+		Migrate: func(tx *gorm.DB) error {
+			// The gateways and ci_providers tables belong to other plugins. The
+			// server registers every plugin, and migrations run in id order, so
+			// both tables exist here. A test binary that links this plugin
+			// without one of them has no such table and no CITrust of a
+			// deleted Gateway to tombstone: skip the statement there instead
+			// of failing every migration of that binary.
+			var hasTables bool
+			if err := tx.Raw(`SELECT to_regclass('gateways') IS NOT NULL AND to_regclass('ci_providers') IS NOT NULL`).Scan(&hasTables).Error; err != nil {
+				return fmt.Errorf("tombstone the CITrusts of deleted gateways: look up the gateways and ci_providers tables: %w", err)
+			}
+			if !hasTables {
+				return nil
+			}
+			if err := tx.Exec(TombstoneTrustsOfDeletedGatewaysSQL).Error; err != nil {
+				return fmt.Errorf("tombstone the CITrusts of deleted gateways: %w", err)
+			}
+			return nil
+		},
+		Rollback: func(*gorm.DB) error { return nil },
+	}
+}
+
+// migrationAddRevocation adds the nullable revocation context columns of a
+// CITrust tombstone (ci-trust-ext-api.spec.md PLAT-CITR-29). It is additive:
+// live rows keep NULL. A row that was soft-deleted before this change has no
+// revocation context, and no later code path can revoke it from a context, so
+// the migration marks it finalized: it does not block a CIProvider delete, it
+// is not listed as pending, and the orphan sweep removes its artifacts
+// (PLAT-CITR-29, "Tombstones from before durable deletion"). The partial index
+// serves ListPendingCITrustRevocations and the pending gauge. Raw idempotent
+// SQL is used instead of AutoMigrate (SDLC-CONF-02).
+func migrationAddRevocation() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026122810000002",
+		Migrate: func(tx *gorm.DB) error {
+			stmts := []string{
+				`ALTER TABLE ci_trusts
+					ADD COLUMN IF NOT EXISTS revocation_state text,
+					ADD COLUMN IF NOT EXISTS revocation_cluster_id text,
+					ADD COLUMN IF NOT EXISTS revocation_gateway_client_id text,
+					ADD COLUMN IF NOT EXISTS revocation_forge text,
+					ADD COLUMN IF NOT EXISTS revocation_idp_alias text`,
+				FinalizeLegacyTombstonesSQL,
+				`CREATE INDEX IF NOT EXISTS idx_ci_trusts_revocation_pending
+					ON ci_trusts (revocation_cluster_id)
+					WHERE revocation_state = 'pending'`,
+			}
+			for _, stmt := range stmts {
+				if err := tx.Exec(stmt).Error; err != nil {
+					return fmt.Errorf("migrate ci_trusts revocation columns: %w", err)
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				DROP INDEX IF EXISTS idx_ci_trusts_revocation_pending;
+				ALTER TABLE ci_trusts
+					DROP COLUMN IF EXISTS revocation_state,
+					DROP COLUMN IF EXISTS revocation_cluster_id,
+					DROP COLUMN IF EXISTS revocation_gateway_client_id,
+					DROP COLUMN IF EXISTS revocation_forge,
+					DROP COLUMN IF EXISTS revocation_idp_alias
+			`).Error
 		},
 	}
 }

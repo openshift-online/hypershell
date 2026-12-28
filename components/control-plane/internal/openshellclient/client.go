@@ -113,9 +113,8 @@ func (s *Session) EnsureWorkspace(ctx context.Context, name string) error {
 // those already present with the desired role. It is ADDITIVE ONLY: it never
 // removes a member it did not add, because a CITrust admits an open, lazily
 // realized set of subjects and a workspace may hold unrelated members (agents, the
-// admin provisioner). Stale membership is harmless on its own: actual access also
-// requires the Keycloak role claim (PLAT-CITR-02), which is revoked by removing the
-// subject from the trust's group. An AlreadyExists from the gateway is success.
+// admin provisioner). A CITrust delete removes the trust's members with
+// RemoveMembers (PLAT-CITR-28). An AlreadyExists from the gateway is success.
 func (s *Session) EnsureMembers(ctx context.Context, workspace string, want map[string]Role) error {
 	ctx = s.authCtx(ctx)
 	sel := &datamodelv1.WorkspaceSelector{Selection: &datamodelv1.WorkspaceSelector_Workspace{Workspace: workspace}}
@@ -150,6 +149,30 @@ func (s *Session) EnsureMembers(ctx context.Context, workspace string, want map[
 		})
 		if err != nil && status.Code(err) != codes.AlreadyExists {
 			errs = append(errs, fmt.Errorf("add member %q to workspace %q: %w", subject, workspace, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RemoveMembers removes each subject from the workspace (PLAT-CITR-28). A
+// subject that is not a member is already removed (allow_missing), and a
+// workspace that does not exist holds no member, so both are success. Any other
+// failure is returned, and the caller retries the whole removal.
+func (s *Session) RemoveMembers(ctx context.Context, workspace string, subjects []string) error {
+	ctx = s.authCtx(ctx)
+	sel := &datamodelv1.WorkspaceSelector{Selection: &datamodelv1.WorkspaceSelector_Workspace{Workspace: workspace}}
+	var errs []error
+	for _, subject := range subjects {
+		if subject == "" {
+			continue
+		}
+		_, err := s.cl.RemoveWorkspaceMember(ctx, &openshellv1.RemoveWorkspaceMemberRequest{
+			WorkspaceScope:   sel,
+			PrincipalSubject: subject,
+			AllowMissing:     true,
+		})
+		if err != nil && status.Code(err) != codes.NotFound {
+			errs = append(errs, fmt.Errorf("remove member %q from workspace %q: %w", subject, workspace, err))
 		}
 	}
 	return errors.Join(errs...)

@@ -1314,7 +1314,7 @@ func WatchCITrusts(ctx context.Context, conn *grpc.ClientConn, handler Handler[*
 		// sends only future events and never replays existing trusts, so without this
 		// LIST a CITrust whose create event was missed (or that predates the
 		// reconciler) never has its Keycloak artifacts realized.
-		if err := seedCITrusts(runCtx, client, rq); err != nil {
+		if err := seedCITrustsAndRevocations(runCtx, client, handler, rq); err != nil {
 			// Distinguish a receiver-caused cancellation from a genuine seed failure
 			// (same reasoning as WatchGateways) so neither masks the other.
 			if runCtx.Err() != nil {
@@ -1346,8 +1346,16 @@ func WatchCITrusts(ctx context.Context, conn *grpc.ClientConn, handler Handler[*
 				case <-runCtx.Done():
 					return
 				case <-ticker.C:
-					if err := seedCITrusts(runCtx, client, rq); err != nil && runCtx.Err() == nil {
+					if err := seedCITrustsAndRevocations(runCtx, client, handler, rq); err != nil && runCtx.Err() == nil {
 						slog.WarnContext(runCtx, "CI trust resync failed, retrying next interval", "error", err)
+					}
+					// The orphaned artifact sweep runs on every periodic resync
+					// (PLAT-CITR-30). A failure leaves the affected artifacts and
+					// is retried at the next resync.
+					if recovery, ok := handler.(CITrustRevocationRecovery); ok && runCtx.Err() == nil {
+						if err := recovery.SweepOrphans(runCtx); err != nil && runCtx.Err() == nil {
+							slog.WarnContext(runCtx, "CI trust orphan sweep incomplete, retrying next interval", "error", err)
+						}
 					}
 				}
 			}
@@ -1358,6 +1366,74 @@ func WatchCITrusts(ctx context.Context, conn *grpc.ClientConn, handler Handler[*
 		<-resyncDone
 		return recvErr
 	})
+}
+
+// CITrustRevocationRecovery is implemented by a CITrust handler that revokes
+// deleted trusts durably (ci-trust-ext-api.spec.md PLAT-CITR-29, PLAT-CITR-30).
+// On every (re)connect and periodic resync the watch queues the handler's
+// revocation-pending tombstones as deletes, and on every periodic resync it runs
+// the orphaned artifact sweep.
+type CITrustRevocationRecovery interface {
+	// ListPendingRevocations reads every revocation-pending tombstone of the
+	// handler's own cluster.
+	ListPendingRevocations(ctx context.Context) ([]*pb.CITrust, error)
+	// SweepOrphans removes the CI trust artifacts that no live trust and no
+	// pending tombstone backs.
+	SweepOrphans(ctx context.Context) error
+}
+
+// seedCITrustsAndRevocations seeds the live trusts and, when the handler
+// revokes durably, queues each revocation-pending tombstone of its cluster as a
+// delete (PLAT-CITR-29, "Recovery"). An API server that does not serve
+// ListPendingCITrustRevocations yet is logged and skipped, so a newer control
+// plane keeps its watch against an older API server.
+func seedCITrustsAndRevocations(ctx context.Context, client pb.CITrustServiceClient, handler Handler[*pb.CITrust], sink ciTrustSeedSink) error {
+	if err := seedCITrusts(ctx, client, sink); err != nil {
+		return err
+	}
+	recovery, ok := handler.(CITrustRevocationRecovery)
+	if !ok {
+		return nil
+	}
+	return seedPendingCITrustRevocations(ctx, recovery, sink)
+}
+
+// seedPendingCITrustRevocations queues each revocation-pending tombstone as a
+// delete carrying the tombstone, so a lost delete event or a restart during a
+// revocation is recovered without the event (PLAT-CITR-29.03).
+func seedPendingCITrustRevocations(ctx context.Context, recovery CITrustRevocationRecovery, sink ciTrustSeedSink) error {
+	pending, err := recovery.ListPendingRevocations(ctx)
+	if err != nil {
+		if isUnimplemented(err) {
+			slog.WarnContext(ctx, "API server does not serve ListPendingCITrustRevocations, skipping CI trust revocation recovery", "error", err)
+			return nil
+		}
+		return fmt.Errorf("listing pending CI trust revocations: %w", err)
+	}
+	queued := 0
+	for _, ct := range pending {
+		id := ct.GetMetadata().GetId()
+		if id == "" {
+			continue
+		}
+		sink.enqueue(Event[*pb.CITrust]{Type: EventDeleted, ResourceID: id, Resource: ct})
+		queued++
+	}
+	if queued > 0 {
+		slog.InfoContext(ctx, "Queued pending CI trust revocations", "count", queued)
+	}
+	return nil
+}
+
+// isUnimplemented reports whether err, or an error it wraps, is a gRPC
+// Unimplemented status.
+func isUnimplemented(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if st, ok := status.FromError(err); ok && st.Code() == codes.Unimplemented {
+			return true
+		}
+	}
+	return false
 }
 
 // ciTrustSeedSink is the subset of the reconcile queue that seedCITrusts drives:
@@ -1383,7 +1459,9 @@ var _ ciTrustSeedSink = (*reconcileQueue[*pb.CITrust])(nil)
 // deletions (and thus for revoking a subject mapper a deleted trust no longer
 // backs). The per-event realization is idempotent, so re-seeding a trust whose
 // artifacts are already realized is a no-op. See
-// specs/platform/control-plane.spec.md ("CI Trust Resync").
+// specs/platform/control-plane.spec.md ("CI Trust Resync"). Deletions are
+// recovered separately from the revocation-pending tombstones and the orphan
+// sweep (seedPendingCITrustRevocations, CITrustRevocationRecovery).
 func seedCITrusts(ctx context.Context, client pb.CITrustServiceClient, sink ciTrustSeedSink) error {
 	var seeded int
 	for page := int32(1); ; page++ {

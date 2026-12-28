@@ -65,6 +65,14 @@ func isRegisteredClusterCallerGRPC(ctx context.Context, username string, resolve
 	return registered, nil
 }
 
+// IsRegisteredClusterCallerGRPC reports whether the authenticated gRPC caller
+// of ctx is a registered managed cluster, the control-plane identity that the
+// CITrust deletion calls admit (SEC-RBAC-27). A lookup failure is
+// codes.Unavailable, never a grant.
+func IsRegisteredClusterCallerGRPC(ctx context.Context, resolver RegisteredClusterResolver) (bool, error) {
+	return isRegisteredClusterCallerGRPC(ctx, auth.GetUsernameFromContext(ctx), resolver)
+}
+
 // registeredClusterIDGRPC returns the id of the ManagedCluster the
 // authenticated gRPC caller registered, under the same conditions as
 // isRegisteredClusterCallerGRPC.

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
@@ -25,7 +26,6 @@ const defaultCIFederationClientID = "ci-federation"
 // production implementation is *keycloak.Client.
 type ciFederationKeycloak interface {
 	EnsureCIFederation(ctx context.Context, spec keycloak.CIFederationSpec) error
-	DeleteCIFederation(ctx context.Context, spec keycloak.CIFederationSpec) error
 	Issuer() string
 	// MintGatewayAdminToken returns a short-lived gateway-scoped admin token the
 	// control plane uses to call the gateway's OpenShell provisioning API
@@ -35,6 +35,19 @@ type ciFederationKeycloak interface {
 	// per-trust group, which are the brokered CI identities to admit into the
 	// derived workspace.
 	ListGroupMemberSubjects(ctx context.Context, groupName string) ([]string, error)
+
+	// The revocation of a deleted trust (PLAT-CITR-28). Each is idempotent and
+	// reports whether it changed Keycloak.
+	RevokeCITrustMapper(ctx context.Context, idpAlias, trustID string) (bool, error)
+	DeleteCITrustGroup(ctx context.Context, groupName string) (bool, error)
+	GatewayClientExists(ctx context.Context, gatewayClientID string) (bool, error)
+	RemoveGatewayExchangeAuthorization(ctx context.Context, mode keycloak.TokenExchangeMode, federationClientID, gatewayClientID string) (bool, error)
+
+	// The orphaned artifact sweep (PLAT-CITR-30).
+	ListCITrustMappers(ctx context.Context, idpAlias string) ([]keycloak.CITrustArtifact, error)
+	ListCITrustGroups(ctx context.Context) ([]keycloak.CITrustArtifact, error)
+	DeleteIdpMapper(ctx context.Context, idpAlias, mapperID string) error
+	DeleteGroup(ctx context.Context, groupID string) error
 }
 
 // CITrustReconciler reconciles CITrust resources into Keycloak token-exchange
@@ -49,7 +62,8 @@ type ciFederationKeycloak interface {
 // On upsert: resolve the CIProvider (forge + adopted IdP alias) and the gateway
 // (Keycloak client + owning cluster), derive the forge-namespaced workspace,
 // realize the Keycloak artifacts, then write back status (exchange_endpoint,
-// workspace, workflow_hint). On delete: revoke the trust. The reconcile is
+// workspace, workflow_hint). On delete: revoke the trust from its tombstone and
+// finalize the delete (PLAT-CITR-28, PLAT-CITR-29). The reconcile is
 // cluster-scoped: only the control plane whose cluster hosts the gateway acts,
 // mirroring the RoleBinding reconciler.
 type CITrustReconciler struct {
@@ -77,6 +91,13 @@ type CITrustReconciler struct {
 	// dialGateway opens a session to a gateway's OpenShell provisioning API. It is a
 	// field so tests can inject a fake; production uses openshellclient.Dial.
 	dialGateway func(endpoint, adminToken string, insecure bool) (gatewayWorkspaceSession, error)
+
+	// exchangeLocks serializes the changes to a gateway's exchange
+	// authorization (PLAT-CITR-28).
+	exchangeLocks gatewayExchangeLocks
+	// recordEvent records a CITrustOrphanRevoked Event (PLAT-CITR-30); nil
+	// records none. See SetEventRecorder.
+	recordEvent func(ctx context.Context, kind, name, ownerID string) error
 }
 
 // gatewayWorkspaceSession is the gateway-side provisioning surface the CITrust
@@ -84,6 +105,9 @@ type CITrustReconciler struct {
 type gatewayWorkspaceSession interface {
 	EnsureWorkspace(ctx context.Context, name string) error
 	EnsureMembers(ctx context.Context, workspace string, want map[string]openshellclient.Role) error
+	// RemoveMembers removes the subjects from the workspace; an absent member is
+	// success (PLAT-CITR-28).
+	RemoveMembers(ctx context.Context, workspace string, subjects []string) error
 	Close() error
 }
 
@@ -136,15 +160,17 @@ func deriveWorkspace(forge, subjectRepository, subjectProjectPath string) string
 
 func (r *CITrustReconciler) Handle(ctx context.Context, event watcher.Event[*pb.CITrust]) error {
 	trust := event.Resource
-	if trust == nil {
-		return nil
-	}
 	id := event.ResourceID
 
 	switch event.Type {
 	case watcher.EventDeleted:
+		// A delete event without a payload is read again (PLAT-CITR-29,
+		// CTRL-WDEL-04); it is never skipped as complete.
 		return r.handleDelete(ctx, id, trust)
 	default:
+		if trust == nil {
+			return nil
+		}
 		return r.handleUpsert(ctx, id, trust)
 	}
 }
@@ -177,7 +203,15 @@ func (r *CITrustReconciler) handleUpsert(ctx context.Context, id string, trust *
 
 	spec := r.federationSpec(id, provider, trust, gatewayClientID)
 
-	if err := r.keycloakClient.EnsureCIFederation(ctx, spec); err != nil {
+	// The gateway lock keeps a concurrent revocation or orphan sweep from
+	// removing the exchange authorization this trust realizes (PLAT-CITR-28).
+	unlock := r.exchangeLocks.lock(trust.GetGatewayId())
+	err = r.keycloakClient.EnsureCIFederation(ctx, spec)
+	if err == nil {
+		r.exchangeLocks.markRealized(trust.GetGatewayId(), time.Now())
+	}
+	unlock()
+	if err != nil {
 		var notFound *keycloak.ClientNotFoundError
 		if errors.As(err, &notFound) {
 			// The gateway's Keycloak client has not been provisioned yet. Return the
@@ -226,52 +260,6 @@ func (r *CITrustReconciler) handleUpsert(ctx context.Context, id string, trust *
 		"gateway_client", gatewayClientID,
 		"idp", spec.IdpAlias,
 		"role", trust.GetRole())
-	return nil
-}
-
-func (r *CITrustReconciler) handleDelete(ctx context.Context, id string, trust *pb.CITrust) error {
-	provider, err := r.resolveProvider(ctx, trust)
-	if err != nil {
-		if isNotFoundRPC(err) {
-			// Referential integrity (PLAT-CITR-05.01) keeps a CIProvider alive while
-			// a CITrust references it, so a missing provider on delete means the
-			// provider (and its adopted IdP context) is already torn down. The IdP
-			// alias that targets the per-trust mapper is then unknowable, so there is
-			// nothing left for this reconciler to revoke.
-			slog.WarnContext(ctx, "CITrust CI provider not found on delete; cannot resolve IdP alias to revoke", "ci_trust_id", id, "ci_provider_id", trust.GetCiProviderId())
-			return nil
-		}
-		return err
-	}
-
-	// Determine ownership where possible. If the gateway is already gone (cascade
-	// delete), the per-trust IdP mapper cleanup is still safe and idempotent, so
-	// proceed; if the gateway resolves to another cluster, this control plane does
-	// not own it and must not touch the shared realm on its behalf.
-	gatewayClientID := ""
-	if clientID, gatewayCluster, resolveErr := r.resolveGatewayClientID(ctx, trust.GetGatewayId()); resolveErr != nil {
-		if !isNotFoundRPC(resolveErr) {
-			return fmt.Errorf("CITrust %s: resolve gateway %s: %w", id, trust.GetGatewayId(), resolveErr)
-		}
-		slog.DebugContext(ctx, "CITrust gateway no longer exists; revoking shared IdP mapper", "ci_trust_id", id, "gateway_id", trust.GetGatewayId())
-	} else {
-		if gatewayCluster != r.clusterID {
-			slog.DebugContext(ctx, "CITrust gateway belongs to another cluster, skipping",
-				"ci_trust_id", id,
-				"gateway_id", trust.GetGatewayId(),
-				"gateway_cluster", gatewayCluster,
-				"cluster", r.clusterID)
-			return nil
-		}
-		gatewayClientID = clientID
-	}
-
-	spec := r.federationSpec(id, provider, trust, gatewayClientID)
-	if err := r.keycloakClient.DeleteCIFederation(ctx, spec); err != nil {
-		return fmt.Errorf("CITrust %s: revoke keycloak federation: %w", id, err)
-	}
-
-	slog.InfoContext(ctx, "CITrust revoked", "ci_trust_id", id, "workspace", spec.Workspace, "idp", spec.IdpAlias)
 	return nil
 }
 

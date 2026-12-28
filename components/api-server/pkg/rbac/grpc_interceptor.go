@@ -74,7 +74,7 @@ func authorizeGRPC(ctx context.Context, fullMethod string, req interface{}, look
 		}
 		// The identity reconciler service of imported platform service accounts
 		// is control-plane only (PLAT-PSA-29, SEC-RBAC-09).
-		if IsControlPlaneOnlyMethod(fullMethod) {
+		if IsControlPlaneOnlyMethod(fullMethod) || IsCITrustDeletionCall(fullMethod, req) {
 			return denied()
 		}
 		// Every RepositoryService write other than the registered control plane's

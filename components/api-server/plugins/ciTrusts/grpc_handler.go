@@ -24,6 +24,11 @@ type ciTrustGRPCHandler struct {
 	service    CITrustService
 	generic    services.GenericService
 	brokerFunc func() *pkgserver.EventBroker
+	// controlPlaneCaller reports whether the caller of a watch stream is a
+	// registered control plane, the only caller whose delete events carry the
+	// tombstone (SEC-RBAC-27.08). Nil, when RBAC is not enforced, admits every
+	// caller as RBAC off admits the include_deleted read.
+	controlPlaneCaller func(ctx context.Context) (bool, error)
 }
 
 func NewCITrustGRPCHandler(svc CITrustService, generic services.GenericService, brokerFunc func() *pkgserver.EventBroker) pb.CITrustServiceServer {
@@ -34,11 +39,58 @@ func (h *ciTrustGRPCHandler) GetCITrust(ctx context.Context, req *pb.GetCITrustR
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
 	}
-	item, svcErr := h.service.Get(ctx, req.Id)
+	get := h.service.Get
+	if req.GetIncludeDeleted() {
+		// Only the control plane reaches this (SEC-RBAC-27); it reads a
+		// tombstone with its revocation context (PLAT-CITR-29).
+		get = h.service.GetIncludingDeleted
+	}
+	item, svcErr := get(ctx, req.Id)
 	if svcErr != nil {
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
 	return &pb.GetCITrustResponse{CiTrust: ciTrustToProto(item)}, nil
+}
+
+// ListPendingCITrustRevocations lists the revocation-pending tombstones of the
+// requested cluster (PLAT-CITR-29). The interceptor admits only the control
+// plane of that cluster (SEC-RBAC-27).
+func (h *ciTrustGRPCHandler) ListPendingCITrustRevocations(ctx context.Context, req *pb.ListPendingCITrustRevocationsRequest) (*pb.ListPendingCITrustRevocationsResponse, error) {
+	if strings.TrimSpace(req.GetClusterId()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "cluster_id is required")
+	}
+	page, size := grpcutil.NormalizePagination(req.Page, req.Size)
+	items, total, svcErr := h.service.ListPendingRevocations(ctx, req.GetClusterId(), int(page-1)*int(size), int(size))
+	if svcErr != nil {
+		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
+	out := make([]*pb.CITrust, len(items))
+	for i := range items {
+		out[i] = ciTrustToProto(items[i])
+	}
+	return &pb.ListPendingCITrustRevocationsResponse{
+		Items:    out,
+		Metadata: &pb.ListMeta{Page: page, Size: size, Total: int32(total)},
+	}, nil
+}
+
+// FinalizeCITrustDeletion marks a revocation-pending tombstone finalized
+// (PLAT-CITR-29): a live CITrust is FAILED_PRECONDITION, an unknown id
+// NOT_FOUND, and a finalized tombstone succeeds unchanged.
+func (h *ciTrustGRPCHandler) FinalizeCITrustDeletion(ctx context.Context, req *pb.FinalizeCITrustDeletionRequest) (*pb.FinalizeCITrustDeletionResponse, error) {
+	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
+		return nil, err
+	}
+	if svcErr := h.service.FinalizeDeletion(ctx, req.Id); svcErr != nil {
+		if svcErr.Is404() {
+			return nil, status.Errorf(codes.NotFound, "CITrust %s not found", req.Id)
+		}
+		if svcErr.Code == errors.ErrorConflict {
+			return nil, status.Error(codes.FailedPrecondition, svcErr.Reason)
+		}
+		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
+	return &pb.FinalizeCITrustDeletionResponse{}, nil
 }
 
 func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCITrustRequest) (*pb.CreateCITrustResponse, error) {
@@ -242,7 +294,11 @@ func (h *ciTrustGRPCHandler) enforceImportGatewayOwnership(ctx context.Context, 
 
 func (h *ciTrustGRPCHandler) ListCITrusts(ctx context.Context, req *pb.ListCITrustsRequest) (*pb.ListCITrustsResponse, error) {
 	page, size := grpcutil.NormalizePagination(req.Page, req.Size)
-	listArgs := &services.ListArguments{Page: int(page), Size: int64(size)}
+	// Order by id so an update does not move a row between offset pages. A
+	// delete and a create between page reads can still skip a row, so the
+	// control plane confirms a multi-page read with a second read
+	// (PLAT-CITR-28).
+	listArgs := &services.ListArguments{Page: int(page), Size: int64(size), OrderBy: []string{"id"}}
 
 	var items []CITrust
 	paging, svcErr := h.generic.List(ctx, "id", listArgs, &items)
@@ -291,6 +347,7 @@ func (h *ciTrustGRPCHandler) WatchCITrusts(_ *pb.WatchCITrustsRequest, stream gr
 	if err := stream.SendHeader(nil); err != nil {
 		return status.Errorf(codes.Unavailable, "failed to send watch header: %v", err)
 	}
+	includeTombstones := h.tombstoneReader(ctx)
 
 	for {
 		select {
@@ -322,6 +379,17 @@ func (h *ciTrustGRPCHandler) WatchCITrusts(_ *pb.WatchCITrustsRequest, stream gr
 					continue
 				}
 				watchEvent.CiTrust = ciTrustToProto(item)
+			} else if includeTombstones {
+				// The delete event carries the tombstone with its revocation
+				// context, read unscoped (PLAT-CITR-29, CTRL-WDEL-01). When the
+				// read fails the event is still sent without a payload, and the
+				// control plane reads the tombstone again (CTRL-WDEL-02).
+				item, svcErr := h.service.GetIncludingDeleted(ctx, evt.SourceID)
+				if svcErr != nil {
+					slog.WarnContext(ctx, "WatchCITrusts failed to load CITrust tombstone", "resource_id", evt.SourceID, "error", svcErr)
+				} else if item.IsTombstone() {
+					watchEvent.CiTrust = ciTrustToProto(item)
+				}
 			}
 			if err := stream.Send(watchEvent); err != nil {
 				slog.DebugContext(ctx, "WatchCITrusts send failed", "subscriber_id", sub.ID, "error", err)
@@ -329,6 +397,23 @@ func (h *ciTrustGRPCHandler) WatchCITrusts(_ *pb.WatchCITrustsRequest, stream gr
 			}
 		}
 	}
+}
+
+// tombstoneReader reports whether the delete events of the watch stream of ctx
+// carry the tombstone: only for a registered control plane, the only caller
+// that may read a tombstone (SEC-RBAC-27.08). Every other caller gets a delete
+// event without a payload, as before durable deletion. A failed lookup sends no
+// payload; a control plane then reads the tombstone again (CTRL-WDEL-02).
+func (h *ciTrustGRPCHandler) tombstoneReader(ctx context.Context) bool {
+	if h.controlPlaneCaller == nil {
+		return true
+	}
+	ok, err := h.controlPlaneCaller(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "WatchCITrusts could not classify the caller; delete events carry no tombstone", "error", err)
+		return false
+	}
+	return ok
 }
 
 // writeErrorToGRPC maps a write error. A write that the repository lookup

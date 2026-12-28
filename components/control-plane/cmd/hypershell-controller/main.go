@@ -826,6 +826,11 @@ func main() {
 		})
 		ciTrustReconciler := reconciler.NewCITrustReconciler(kcClient, conn, clusterID, keycloak.TokenExchangeMode(cfg.CITokenExchangeMode),
 			cfg.CIWorkspaceProvisioningEnabled, cfg.GatewayInsecureTLS, os.Getenv("GATEWAY_API_BASE_DOMAIN"), cfg.PublicAPIURL)
+		if clientset != nil {
+			// The orphan sweep records a CITrustOrphanRevoked Event in the
+			// control-plane namespace for each artifact it removes (PLAT-CITR-30).
+			ciTrustReconciler.SetEventRecorder(clientset, cfg.Namespace)
+		}
 		supervise("CITrust watch", func(ctx context.Context) error {
 			return watcher.WatchCITrusts(ctx, conn, ciTrustReconciler, cfg.WatchIdleTimeout, cfg.CITrustResyncInterval)
 		})

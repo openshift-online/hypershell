@@ -3,6 +3,7 @@ package ciProviders
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -206,13 +207,29 @@ func (s *sqlCIProviderService) UpdateStatus(ctx context.Context, id string, upda
 	return item, nil
 }
 
+// citrustReferenceConflict is the 409 message of a CIProvider delete that
+// CITrusts block (PLAT-CITR-05). It names a deleted trust whose revocation is
+// pending apart from a live trust, so an operator can tell that the delete
+// waits for the owning control plane (PLAT-CITR-29).
+func citrustReferenceConflict(id string, refs CITrustReferences) string {
+	var parts []string
+	if len(refs.Live) > 0 {
+		parts = append(parts, fmt.Sprintf("CIProvider %s is still referenced by CITrust(s): %s", id, strings.Join(refs.Live, ", ")))
+	}
+	if len(refs.PendingRevocation) > 0 {
+		parts = append(parts, fmt.Sprintf("CIProvider %s is still referenced by deleted CITrust(s) whose revocation is pending: %s; "+
+			"the delete succeeds after the control plane of the gateway cluster finishes the revocation", id, strings.Join(refs.PendingRevocation, ", ")))
+	}
+	return strings.Join(parts, "; ")
+}
+
 func (s *sqlCIProviderService) Delete(ctx context.Context, id string) *errors.ServiceError {
-	refs, err := s.dao.ReferencingCITrustIDs(ctx, id)
+	refs, err := s.dao.ReferencingCITrusts(ctx, id)
 	if err != nil {
 		return errors.GeneralError("unable to check CIProvider references: %s", err)
 	}
-	if len(refs) > 0 {
-		return errors.Conflict("CIProvider %s is still referenced by CITrust(s): %s", id, strings.Join(refs, ", "))
+	if !refs.Empty() {
+		return errors.Conflict("%s", citrustReferenceConflict(id, refs))
 	}
 	// A federated credential of a platform service account references the
 	// provider too; deleting it would leave the credential unusable

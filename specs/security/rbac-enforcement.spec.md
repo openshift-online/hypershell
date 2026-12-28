@@ -592,7 +592,10 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
   status-only reconcile write-back by the registered control-plane identity is
   authorized under "Control-Plane Status Write-Back on Platform-Authored CI Kinds"
   (SEC-RBAC-27), scoped to a `CITrust` whose referenced `Gateway` belongs to the
-  writing control plane's cluster.
+  writing control plane's cluster. The deletion calls of the control plane
+  (`GetCITrust` with `include_deleted`, `ListPendingCITrustRevocations`, and
+  `FinalizeCITrustDeletion`, PLAT-CITR-29) are authorized under SEC-RBAC-27 and are
+  refused for every user caller.
 - `PlatformServiceAccountService` (the declarative-import write path for
   `PlatformServiceAccount`, PLAT-PSA-27): a registered control-plane identity MAY list
   and get the accounts owned by the `Repository` it is reconciling. Its create, update,
@@ -2127,6 +2130,28 @@ is a distinct path from the SEC-RBAC-26 import write, which authors `CITrust` sp
 caller SHALL NEVER reach this path; a user `UpdateCIProvider` or `UpdateCITrust` remains
 denied by SEC-RBAC-09 regardless of which fields it changes.
 
+The control plane also completes `CITrust` deletion
+([`../platform/ci-trust-ext-api.spec.md`](../platform/ci-trust-ext-api.spec.md),
+PLAT-CITR-29). The system SHALL authorize these calls for the registered control-plane
+identity, and SHALL refuse them with `PermissionDenied` for every user caller, including
+a `platform:admin`:
+
+- `GetCITrust` with `include_deleted` set, for any `CITrust` id. Like the other
+  control-plane reads it is fleet-wide, because the orphan sweep (PLAT-CITR-30)
+  classifies an artifact before it knows the trust's cluster.
+- `ListPendingCITrustRevocations`, which SHALL return only the revocation-pending
+  tombstones whose revocation cluster is the calling control plane's cluster.
+- `FinalizeCITrustDeletion`, which SHALL be authorized only for a `CITrust` of the
+  calling control plane's cluster: a tombstone whose revocation cluster is that cluster,
+  or a live `CITrust` whose referenced `Gateway` belongs to it. A call for a `CITrust`
+  of another cluster SHALL be refused with `PermissionDenied`, resolved with a lookup
+  that includes tombstones. A call for an unknown id is authorized and returns
+  `NOT_FOUND` (PLAT-CITR-29).
+
+The delete event of `WatchCITrusts` carries the tombstone only for the registered
+control-plane identity; every other caller, a `platform:admin` included, receives the
+delete event without a payload (PLAT-CITR-29, "Delete event").
+
 #### Scenario: SEC-RBAC-27.01 -- Control plane writes back CIProvider status
 
 - GIVEN a registered control-plane identity that has adopted the `github-actions` IdP for a `CIProvider`
@@ -2156,6 +2181,26 @@ denied by SEC-RBAC-09 regardless of which fields it changes.
 - GIVEN a caller that is not a control-plane identity
 - WHEN it calls `UpdateCIProvider` or `UpdateCITrust` over gRPC, even changing only status fields
 - THEN the request SHALL return PermissionDenied (SEC-RBAC-09)
+
+#### Scenario: SEC-RBAC-27.06 -- Control plane finalizes an own-cluster CITrust deletion
+
+- GIVEN a registered control-plane identity of cluster c-1, and a revocation-pending `CITrust` tombstone whose revocation cluster is c-1
+- WHEN it calls `FinalizeCITrustDeletion` for that tombstone
+- THEN the call SHALL be authorized and the tombstone SHALL be finalized
+
+#### Scenario: SEC-RBAC-27.07 -- CITrust finalization and pending list are scoped to the own cluster
+
+- GIVEN a registered control-plane identity of cluster c-2, and a revocation-pending `CITrust` tombstone whose revocation cluster is c-1
+- WHEN it calls `FinalizeCITrustDeletion` for that tombstone
+- THEN the request SHALL return PermissionDenied and the tombstone SHALL stay pending
+- AND its `ListPendingCITrustRevocations` call SHALL NOT return that tombstone
+
+#### Scenario: SEC-RBAC-27.08 -- A user caller cannot use the CITrust deletion calls
+
+- GIVEN a caller that is not a control-plane identity, including a `platform:admin`
+- WHEN it calls `GetCITrust` with `include_deleted`, `ListPendingCITrustRevocations`, or `FinalizeCITrustDeletion` over gRPC
+- THEN the request SHALL return PermissionDenied
+- AND a `CITrust` delete event on its `WatchCITrusts` stream SHALL carry no tombstone
 
 ### Requirement: SEC-RBAC-29 -- Fleet Reader Role
 

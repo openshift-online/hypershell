@@ -1,6 +1,7 @@
 package ciTrusts
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -8,7 +9,9 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/authz"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -22,6 +25,7 @@ type ServiceLocator func() CITrustService
 
 func NewServiceLocator(env *environments.Env) ServiceLocator {
 	dao := NewCITrustDao(&env.Database.SessionFactory)
+	RegisterRevocationMetrics(dao)
 	return func() CITrustService {
 		return NewCITrustService(dao, events.Service(&env.Services))
 	}
@@ -36,6 +40,29 @@ func Service(s *environments.Services) CITrustService {
 		return locator()
 	}
 	return nil
+}
+
+// clusterSubjectResolver adapts the managedClusters service to the
+// rbac.RegisteredClusterResolver that classifies a watch caller as a control
+// plane. It looks the service up per call; a nil service means no caller is a
+// control plane.
+type clusterSubjectResolver struct {
+	services *environments.Services
+}
+
+func (r clusterSubjectResolver) RegisteredClusterIDForSubject(ctx context.Context, subject string) (string, bool, error) {
+	svc := managedClusters.Service(r.services)
+	if svc == nil {
+		return "", false, nil
+	}
+	cluster, svcErr := svc.FindRegisteredBySubject(ctx, subject)
+	if svcErr != nil {
+		return "", false, svcErr
+	}
+	if cluster == nil {
+		return "", false, nil
+	}
+	return cluster.ID, true, nil
 }
 
 func init() {
@@ -66,8 +93,15 @@ func init() {
 			}
 			return nil
 		}
-		pb.RegisterCITrustServiceServer(grpcServer, NewCITrustGRPCHandler(Service(envServices), extsearch.Service(envServices), brokerFunc))
-	}, authz.CRUDResources(pb.CITrustService_ServiceDesc.ServiceName, "ci_trusts", "CITrust", "CITrusts"))
+		handler := &ciTrustGRPCHandler{service: Service(envServices), generic: extsearch.Service(envServices), brokerFunc: brokerFunc}
+		if rbac.Enforced() {
+			resolver := clusterSubjectResolver{services: envServices}
+			handler.controlPlaneCaller = func(ctx context.Context) (bool, error) {
+				return rbac.IsRegisteredClusterCallerGRPC(ctx, resolver)
+			}
+		}
+		pb.RegisterCITrustServiceServer(grpcServer, handler)
+	}, ciTrustGRPCResources())
 
 	presenters.RegisterPath(CITrust{}, "ci_trusts")
 	presenters.RegisterPath(&CITrust{}, "ci_trusts")
@@ -95,4 +129,18 @@ func init() {
 	db.RegisterMigration(migrationAddSourceCommit())
 	db.RegisterMigration(migrationAddSourcePath())
 	db.RegisterMigration(migrationAddSubjectEvents())
+	db.RegisterMigration(migrationAddRevocation())
+	db.RegisterMigration(migrationTombstoneTrustsOfDeletedGateways())
+}
+
+// ciTrustGRPCResources declares every CITrustService method for authorization.
+// The interceptor denies a method with no declared resource before HyperShell's
+// authorizer runs, so the control-plane-only revocation calls of PLAT-CITR-29
+// are declared here; SEC-RBAC-27 then limits them to the control plane.
+func ciTrustGRPCResources() authz.GRPCResources {
+	resources := authz.CRUDResources(pb.CITrustService_ServiceDesc.ServiceName, "ci_trusts", "CITrust", "CITrusts")
+	method := func(name string) string { return "/" + pb.CITrustService_ServiceDesc.ServiceName + "/" + name }
+	resources[method("ListPendingCITrustRevocations")] = authz.GRPCResource{Kind: "ci_trusts", Action: authz.ActionList}
+	resources[method("FinalizeCITrustDeletion")] = authz.GRPCResource{Kind: "ci_trusts", Action: authz.ActionUpdate}
+	return resources
 }

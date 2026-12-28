@@ -47,6 +47,12 @@ type GatewayClusterResolver interface {
 	// authorized only when the referenced gateway belongs to the writing control
 	// plane's cluster. found is false when the trust or its gateway does not exist.
 	CITrustGatewayClusterID(ctx context.Context, ciTrustID string) (clusterID string, found bool, err error)
+	// CITrustRevocationClusterID resolves the cluster of a CITrust through a
+	// lookup that includes tombstones: the revocation cluster of a tombstone, or
+	// the cluster of the referenced gateway of a live trust. found is false for an
+	// unknown id. It backs the own-cluster gate on FinalizeCITrustDeletion
+	// (SEC-RBAC-27, PLAT-CITR-29).
+	CITrustRevocationClusterID(ctx context.Context, ciTrustID string) (clusterID string, found bool, err error)
 }
 
 const hypershellGRPCPrefix = "/hypershell.v1."
@@ -334,6 +340,27 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		}
 		return denied()
 	case "CITrustService":
+		// The deletion calls of the control plane (PLAT-CITR-29, SEC-RBAC-27):
+		// GetCITrust with include_deleted is a fleet-wide read like the other
+		// reads; the pending list and the finalization are held to the caller's
+		// own cluster.
+		switch method {
+		case "ListPendingCITrustRevocations":
+			r, ok := req.(*pb.ListPendingCITrustRevocationsRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			if r.GetClusterId() != clusterID {
+				return denied()
+			}
+			return nil
+		case "FinalizeCITrustDeletion":
+			r, ok := req.(*pb.FinalizeCITrustDeletionRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			return requireCITrustRevocationOnCluster(ctx, gateways, r.GetId(), clusterID)
+		}
 		// CITrust is on the declarative-import write path (SEC-RBAC-09.09, SEC-RBAC-26):
 		// a registered control plane may READ it, and an import-marked write is
 		// authorized only when the write carries the reconciled Repository id in trusted
@@ -506,6 +533,30 @@ func requireCITrustGatewayOnCluster(ctx context.Context, gateways GatewayCluster
 	return nil
 }
 
+// requireCITrustRevocationOnCluster authorizes the control plane's
+// FinalizeCITrustDeletion (PLAT-CITR-29) only for a CITrust of clusterID,
+// resolved through a lookup that includes tombstones: a tombstone whose
+// revocation cluster is clusterID, or a live trust whose gateway is on it. A
+// CITrust of another cluster is denied. An unknown id is authorized, so the
+// handler answers NOT_FOUND (SEC-RBAC-27). A resolver error is Unavailable
+// (retryable), never a grant.
+func requireCITrustRevocationOnCluster(ctx context.Context, gateways GatewayClusterResolver, ciTrustID, clusterID string) error {
+	if gateways == nil {
+		return status.Error(codes.Unavailable, "gateway registry unavailable; cannot verify the trust's cluster")
+	}
+	if ciTrustID == "" {
+		return status.Error(codes.InvalidArgument, "id is required")
+	}
+	owner, found, err := gateways.CITrustRevocationClusterID(ctx, ciTrustID)
+	if err != nil {
+		return status.Error(codes.Unavailable, "CI trust lookup failed; cannot verify the trust's cluster")
+	}
+	if found && owner != clusterID {
+		return denied()
+	}
+	return nil
+}
+
 func requireGatewayOnCluster(ctx context.Context, gateways GatewayClusterResolver, gatewayID, clusterID string, deny func() error) error {
 	if gateways == nil {
 		return status.Error(codes.Unavailable, "gateway registry unavailable; cannot verify the gateway's cluster")
@@ -631,6 +682,11 @@ func authorizeUserGRPC(fullMethod string, req interface{}, bindings []BindingSum
 		"ProviderBindingService", "InferenceRouteService", "SecretSourceService",
 		"AgentWorkspaceService", "WorkspaceMembershipService",
 		"CIProviderService", "CITrustService":
+		// The CITrust deletion calls are control-plane only (SEC-RBAC-27):
+		// refused for every user caller, a platform:admin included.
+		if IsCITrustDeletionCall(fullMethod, req) {
+			return denied()
+		}
 		// These kinds are authored over HTTP; their gRPC read methods are unfiltered
 		// by caller, so only platform:admin (who sees them all over HTTP too) may read
 		// them. Writes over gRPC are denied to every user caller: CIProvider is

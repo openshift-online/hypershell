@@ -18,14 +18,26 @@ const testClusterID = "cluster-local"
 // can be told to fail, so reconciler behavior is tested without a live Keycloak.
 type fakeCIKeycloak struct {
 	ensured      []keycloak.CIFederationSpec
-	deleted      []keycloak.CIFederationSpec
 	ensureErr    error
-	deleteErr    error
 	adminToken   string
 	adminErr     error
 	groupMembers map[string][]string
 	membersErr   error
 	mintedFor    []string
+
+	// Revocation and sweep state (PLAT-CITR-28, PLAT-CITR-30).
+	calls             []string
+	revokedMappers    []string
+	deletedGroups     []string
+	removedExchange   []string
+	groupErr          error
+	missingClients    map[string]bool
+	sweepMappers      map[string][]keycloak.CITrustArtifact
+	sweepGroups       []keycloak.CITrustArtifact
+	deletedMapperIDs  []string
+	deletedGroupIDs   []string
+	exchangeAttached  map[string]bool
+	removeExchangeErr error
 }
 
 func (f *fakeCIKeycloak) EnsureCIFederation(_ context.Context, spec keycloak.CIFederationSpec) error {
@@ -33,9 +45,58 @@ func (f *fakeCIKeycloak) EnsureCIFederation(_ context.Context, spec keycloak.CIF
 	return f.ensureErr
 }
 
-func (f *fakeCIKeycloak) DeleteCIFederation(_ context.Context, spec keycloak.CIFederationSpec) error {
-	f.deleted = append(f.deleted, spec)
-	return f.deleteErr
+func (f *fakeCIKeycloak) RevokeCITrustMapper(_ context.Context, idpAlias, trustID string) (bool, error) {
+	f.calls = append(f.calls, "mapper")
+	if idpAlias == "" {
+		return false, nil
+	}
+	f.revokedMappers = append(f.revokedMappers, idpAlias+"/citrust-"+trustID)
+	return true, nil
+}
+
+func (f *fakeCIKeycloak) DeleteCITrustGroup(_ context.Context, groupName string) (bool, error) {
+	f.calls = append(f.calls, "group")
+	if f.groupErr != nil {
+		return false, f.groupErr
+	}
+	f.deletedGroups = append(f.deletedGroups, groupName)
+	return true, nil
+}
+
+func (f *fakeCIKeycloak) GatewayClientExists(_ context.Context, gatewayClientID string) (bool, error) {
+	return !f.missingClients[gatewayClientID], nil
+}
+
+func (f *fakeCIKeycloak) RemoveGatewayExchangeAuthorization(_ context.Context, _ keycloak.TokenExchangeMode, _, gatewayClientID string) (bool, error) {
+	f.calls = append(f.calls, "exchange")
+	if f.removeExchangeErr != nil {
+		return false, f.removeExchangeErr
+	}
+	f.removedExchange = append(f.removedExchange, gatewayClientID)
+	if f.exchangeAttached != nil {
+		attached := f.exchangeAttached[gatewayClientID]
+		delete(f.exchangeAttached, gatewayClientID)
+		return attached, nil
+	}
+	return true, nil
+}
+
+func (f *fakeCIKeycloak) ListCITrustMappers(_ context.Context, idpAlias string) ([]keycloak.CITrustArtifact, error) {
+	return f.sweepMappers[idpAlias], nil
+}
+
+func (f *fakeCIKeycloak) ListCITrustGroups(_ context.Context) ([]keycloak.CITrustArtifact, error) {
+	return f.sweepGroups, nil
+}
+
+func (f *fakeCIKeycloak) DeleteIdpMapper(_ context.Context, _, mapperID string) error {
+	f.deletedMapperIDs = append(f.deletedMapperIDs, mapperID)
+	return nil
+}
+
+func (f *fakeCIKeycloak) DeleteGroup(_ context.Context, groupID string) error {
+	f.deletedGroupIDs = append(f.deletedGroupIDs, groupID)
+	return nil
 }
 
 func (f *fakeCIKeycloak) Issuer() string { return "https://keycloak.example.com/realms/hypershell" }
@@ -52,6 +113,7 @@ func (f *fakeCIKeycloak) MintGatewayAdminToken(_ context.Context, gatewayClientI
 }
 
 func (f *fakeCIKeycloak) ListGroupMemberSubjects(_ context.Context, groupName string) ([]string, error) {
+	f.calls = append(f.calls, "members:"+groupName)
 	if f.membersErr != nil {
 		return nil, f.membersErr
 	}
@@ -274,68 +336,6 @@ func TestCITrustUpsert_KeycloakClientNotReadyIsRetryable(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected a retryable error when the gateway keycloak client is not ready")
-	}
-}
-
-func TestCITrustDelete_RevokesFederation(t *testing.T) {
-	kc := &fakeCIKeycloak{}
-	r := newCITrustTestReconciler(kc, githubProvider(), localGateway(), &fakeCITrustSvc{})
-
-	err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{
-		Type:       watcher.EventDeleted,
-		ResourceID: "trust-1",
-		Resource:   githubTrust(),
-	})
-	if err != nil {
-		t.Fatalf("Handle delete: %v", err)
-	}
-	if len(kc.deleted) != 1 {
-		t.Fatalf("DeleteCIFederation calls = %d, want 1", len(kc.deleted))
-	}
-	if kc.deleted[0].TrustID != "trust-1" || kc.deleted[0].IdpAlias != "github-actions" {
-		t.Errorf("delete spec = %+v, want trust-1 on github-actions", kc.deleted[0])
-	}
-}
-
-func TestCITrustDelete_GoneGatewayStillRevokes(t *testing.T) {
-	kc := &fakeCIKeycloak{}
-	gw := &fakeGatewaySvc{notFound: true}
-	r := newCITrustTestReconciler(kc, githubProvider(), gw, &fakeCITrustSvc{})
-
-	err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{
-		Type:       watcher.EventDeleted,
-		ResourceID: "trust-1",
-		Resource:   githubTrust(),
-	})
-	if err != nil {
-		t.Fatalf("Handle delete: %v", err)
-	}
-	if len(kc.deleted) != 1 {
-		t.Errorf("a cascade-deleted gateway must still revoke the shared IdP mapper; got %d", len(kc.deleted))
-	}
-}
-
-func TestCITrustDelete_MissingProviderIsNoOp(t *testing.T) {
-	kc := &fakeCIKeycloak{}
-	r := &CITrustReconciler{
-		keycloakClient:     kc,
-		ciTrustSvc:         &fakeCITrustSvc{},
-		ciProviderSvc:      &fakeCIProviderSvc{notFound: true},
-		gatewaySvc:         localGateway(),
-		federationClientID: defaultCIFederationClientID,
-		clusterID:          testClusterID,
-	}
-
-	err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{
-		Type:       watcher.EventDeleted,
-		ResourceID: "trust-1",
-		Resource:   githubTrust(),
-	})
-	if err != nil {
-		t.Fatalf("delete with a gone CIProvider should be a no-op, got %v", err)
-	}
-	if len(kc.deleted) != 0 {
-		t.Error("no revoke should be attempted when the provider (and its IdP alias) is gone")
 	}
 }
 

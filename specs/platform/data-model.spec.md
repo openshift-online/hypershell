@@ -4268,7 +4268,7 @@ The control plane realizes a `CIProvider` as a validation-only OIDC identity pro
 - WHEN two gateway owners each create a `CITrust` referencing it
 - THEN both `CITrust` records SHALL reference the same `CIProvider`
 - AND deleting one `CITrust` SHALL NOT delete the `CIProvider`
-- AND the `CIProvider` SHALL only be deletable when no `CITrust` and no PlatformServiceAccount federated credential references it
+- AND the `CIProvider` SHALL only be deletable when no live `CITrust`, no `CITrust` whose revocation is pending ([`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md), PLAT-CITR-29), and no PlatformServiceAccount federated credential references it
 
 #### Scenario: PLAT-DATA-24.02 -- CIProvider Issuer Immutable After Trust
 
