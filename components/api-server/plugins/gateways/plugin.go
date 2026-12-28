@@ -15,6 +15,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/sandboxEvents"
@@ -103,8 +104,20 @@ func gatewayBindingCleaner(s *environments.Services) GatewayBindingCleaner {
 			return svcErr
 		}
 		slog.InfoContext(ctx, "Deleted role bindings of deleted gateway", "gateway_id", gatewayID, "count", removed)
+		return deleteGatewayCITrusts(ctx, s, gatewayID)
+	}
+}
+
+// deleteGatewayCITrusts cascades a Gateway delete to its CITrusts through the
+// CITrust delete path, in the Gateway delete transaction, so each becomes a
+// revocation-pending tombstone (ci-trust-ext-api.spec.md PLAT-CITR-05,
+// PLAT-CITR-29). It is a no-op when the CITrusts plugin is absent.
+func deleteGatewayCITrusts(ctx context.Context, s *environments.Services, gatewayID string) *errors.ServiceError {
+	trusts := ciTrusts.Service(s)
+	if trusts == nil {
 		return nil
 	}
+	return trusts.DeleteGatewayTrusts(ctx, gatewayID)
 }
 
 func Service(s *environments.Services) GatewayService {

@@ -2,7 +2,10 @@ package ciTrusts
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
+	"fmt"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
 )
@@ -61,6 +65,12 @@ type CITrustService interface {
 	// found=false when no live gateway has that id. The caller decides
 	// can_manage and allowed_roles.
 	Options(ctx context.Context, gatewayID string) (opts *Options, found bool, svcErr *errors.ServiceError)
+	// GetIncludingDeleted, ListPendingRevocations, FinalizeDeletion and
+	// DeleteGatewayTrusts serve the durable deletion of PLAT-CITR-29.
+	GetIncludingDeleted(ctx context.Context, id string) (*CITrust, *errors.ServiceError)
+	ListPendingRevocations(ctx context.Context, clusterID string, offset, limit int) (CITrustList, int64, *errors.ServiceError)
+	FinalizeDeletion(ctx context.Context, id string) *errors.ServiceError
+	DeleteGatewayTrusts(ctx context.Context, gatewayID string) *errors.ServiceError
 }
 
 // MaxProviderOptions bounds the providers of the CI trust options
@@ -312,16 +322,154 @@ func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CIT
 	return item, nil
 }
 
+// Delete soft-deletes the CITrust and makes it a revocation-pending tombstone
+// with its revocation context, in the transaction of the delete event
+// (ci-trust-ext-api.spec.md PLAT-CITR-29). Every delete path uses it: REST,
+// the declarative import prune, and the Repository and Gateway cascades. When
+// the referenced Gateway has no cluster, no control plane can have realized
+// the trust, so the tombstone is recorded finalized. When the context cannot be
+// read, the delete fails and the request transaction rolls back.
 func (s *sqlCITrustService) Delete(ctx context.Context, id string) *errors.ServiceError {
+	item, err := s.dao.Get(ctx, id)
+	if err != nil {
+		return services.HandleGetError("CITrust", "id", id, err)
+	}
+	rc, err := s.revocationContext(ctx, item)
+	if err != nil {
+		db.MarkForRollback(ctx, err)
+		return errors.GeneralError("unable to delete CITrust %s: %s", id, err)
+	}
 	if err := s.dao.Delete(ctx, id); err != nil {
 		return errors.GeneralError("unable to delete CITrust: %s", err)
+	}
+	if err := s.dao.MarkRevocation(ctx, id, rc); err != nil {
+		return errors.GeneralError("unable to delete CITrust %s: %s", id, err)
 	}
 	if _, evErr := s.events.Create(ctx, &api.Event{
 		Source:    ciTrustEventSource,
 		SourceID:  id,
 		EventType: api.DeleteEventType,
 	}); evErr != nil {
+		db.MarkForRollback(ctx, evErr)
 		return services.HandleDeleteError("CITrust", evErr)
+	}
+	return nil
+}
+
+// revocationContext reads the revocation context of item as it is now
+// (PLAT-CITR-29, "Tombstone").
+func (s *sqlCITrustService) revocationContext(ctx context.Context, item *CITrust) (RevocationContext, error) {
+	src, err := s.dao.RevocationSource(ctx, item.GatewayID, item.CIProviderID)
+	if err != nil {
+		return RevocationContext{}, err
+	}
+	if !src.GatewayFound {
+		return RevocationContext{}, fmt.Errorf("read the revocation context: gateway %s not found", item.GatewayID)
+	}
+	if !src.ForgeFound {
+		return RevocationContext{}, fmt.Errorf("read the revocation context: CI provider %s not found", item.CIProviderID)
+	}
+	clientID, err := GatewayKeycloakClientID(item.GatewayID, src.Oidc)
+	if err != nil {
+		return RevocationContext{}, fmt.Errorf("read the revocation context: %w", err)
+	}
+	state := RevocationStatePending
+	if src.ClusterID == "" {
+		state = RevocationStateFinalized
+	}
+	return RevocationContext{
+		State:           state,
+		ClusterID:       src.ClusterID,
+		GatewayClientID: clientID,
+		Forge:           src.Forge,
+		IdpAlias:        src.IdpAlias,
+	}, nil
+}
+
+// GatewayKeycloakClientID returns the Keycloak client id of a gateway
+// (PLAT-CITR-13): the persisted oidc client_id, or the gateway id when none is
+// persisted. It mirrors the control plane's derivation; the control plane
+// checks the recorded value again before it uses it.
+func GatewayKeycloakClientID(gatewayID string, oidc *string) (string, error) {
+	if oidc == nil || strings.TrimSpace(*oidc) == "" || strings.TrimSpace(*oidc) == "null" {
+		return gatewayID, nil
+	}
+	var cfg struct {
+		ClientID string `json:"client_id"`
+	}
+	if err := json.Unmarshal([]byte(*oidc), &cfg); err != nil {
+		return "", fmt.Errorf("parse the oidc config of gateway %s: %w", gatewayID, err)
+	}
+	if cfg.ClientID == "" {
+		return gatewayID, nil
+	}
+	return cfg.ClientID, nil
+}
+
+// GetIncludingDeleted returns the CITrust even when it is a tombstone, with its
+// revocation context (GetCITrust with include_deleted, PLAT-CITR-29).
+func (s *sqlCITrustService) GetIncludingDeleted(ctx context.Context, id string) (*CITrust, *errors.ServiceError) {
+	item, err := s.dao.GetUnscoped(ctx, id)
+	if err != nil {
+		return nil, services.HandleGetError("CITrust", "id", id, err)
+	}
+	if !item.IsTombstone() {
+		if svcErr := s.Annotate(ctx, item); svcErr != nil {
+			return nil, svcErr
+		}
+	}
+	return item, nil
+}
+
+// ListPendingRevocations returns a page of the revocation-pending tombstones of
+// clusterID (ListPendingCITrustRevocations, PLAT-CITR-29).
+func (s *sqlCITrustService) ListPendingRevocations(ctx context.Context, clusterID string, offset, limit int) (CITrustList, int64, *errors.ServiceError) {
+	if clusterID == "" {
+		return nil, 0, errors.Validation("cluster_id is required")
+	}
+	items, total, err := s.dao.ListPendingRevocations(ctx, clusterID, offset, limit)
+	if err != nil {
+		return nil, 0, errors.GeneralError("unable to list pending CITrust revocations: %s", err)
+	}
+	return items, total, nil
+}
+
+// FinalizeDeletion marks a revocation-pending tombstone finalized
+// (FinalizeCITrustDeletion, PLAT-CITR-29). A finalized tombstone succeeds and
+// changes nothing; a live CITrust is FAILED_PRECONDITION (a Conflict service
+// error); an unknown id is NOT_FOUND.
+func (s *sqlCITrustService) FinalizeDeletion(ctx context.Context, id string) *errors.ServiceError {
+	item, err := s.dao.GetUnscoped(ctx, id)
+	if err != nil {
+		return services.HandleGetError("CITrust", "id", id, err)
+	}
+	if !item.IsTombstone() {
+		return ErrFinalizeLiveCITrust(id)
+	}
+	if _, err := s.dao.FinalizeRevocation(ctx, id); err != nil {
+		return errors.GeneralError("unable to finalize the deletion of CITrust %s: %s", id, err)
+	}
+	return nil
+}
+
+// ErrFinalizeLiveCITrust is the refusal to finalize a live CITrust.
+func ErrFinalizeLiveCITrust(id string) *errors.ServiceError {
+	return errors.Conflict("CITrust %s is not deleted", id)
+}
+
+// DeleteGatewayTrusts deletes every live CITrust of gatewayID through Delete,
+// so each one becomes a revocation-pending tombstone (PLAT-CITR-05, the
+// cascade of a Gateway delete). It runs in the Gateway delete transaction,
+// after the Gateway row is soft-deleted.
+func (s *sqlCITrustService) DeleteGatewayTrusts(ctx context.Context, gatewayID string) *errors.ServiceError {
+	ids, err := s.dao.GatewayTrustIDs(ctx, gatewayID)
+	if err != nil {
+		return errors.GeneralError("unable to delete the CITrusts of gateway %s: %s", gatewayID, err)
+	}
+	for _, id := range ids {
+		if svcErr := s.Delete(ctx, id); svcErr != nil {
+			return svcErr
+		}
 	}
 	return nil
 }

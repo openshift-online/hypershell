@@ -136,6 +136,43 @@ func (r gatewayClusterResolver) CITrustGatewayClusterID(ctx context.Context, ciT
 	return gateway.ClusterId, true, nil
 }
 
+// CITrustRevocationClusterID resolves a CITrust through a lookup that includes
+// tombstones (SEC-RBAC-27, PLAT-CITR-29): a tombstone reports its recorded
+// revocation cluster, a live trust the cluster of its referenced gateway. An
+// unknown id reports found=false. A live trust whose gateway is missing
+// reports found with an empty cluster, which matches no control plane.
+func (r gatewayClusterResolver) CITrustRevocationClusterID(ctx context.Context, ciTrustID string) (string, bool, error) {
+	ctSvc := ciTrusts.Service(r.envServices)
+	if ctSvc == nil {
+		return "", false, fmt.Errorf("ci trust service is not available")
+	}
+	trust, svcErr := ctSvc.GetIncludingDeleted(ctx, ciTrustID)
+	if svcErr != nil {
+		if svcErr.Is404() {
+			return "", false, nil
+		}
+		return "", false, svcErr
+	}
+	if trust.IsTombstone() {
+		if trust.RevocationClusterID == nil {
+			return "", true, nil
+		}
+		return *trust.RevocationClusterID, true, nil
+	}
+	gwSvc := gateways.Service(r.envServices)
+	if gwSvc == nil {
+		return "", false, fmt.Errorf("gateway service is not available")
+	}
+	gateway, svcErr := gwSvc.GetUnscoped(ctx, trust.GatewayID)
+	if svcErr != nil {
+		if svcErr.Is404() {
+			return "", true, nil
+		}
+		return "", false, svcErr
+	}
+	return gateway.ClusterId, true, nil
+}
+
 // repositoryImportResolver adapts the repositories service to the import write
 // binding's "does this reconciled Repository exist" check.
 type repositoryImportResolver struct {

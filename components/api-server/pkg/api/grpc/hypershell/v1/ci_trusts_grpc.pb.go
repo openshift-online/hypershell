@@ -19,12 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	CITrustService_GetCITrust_FullMethodName    = "/hypershell.v1.CITrustService/GetCITrust"
-	CITrustService_CreateCITrust_FullMethodName = "/hypershell.v1.CITrustService/CreateCITrust"
-	CITrustService_UpdateCITrust_FullMethodName = "/hypershell.v1.CITrustService/UpdateCITrust"
-	CITrustService_DeleteCITrust_FullMethodName = "/hypershell.v1.CITrustService/DeleteCITrust"
-	CITrustService_ListCITrusts_FullMethodName  = "/hypershell.v1.CITrustService/ListCITrusts"
-	CITrustService_WatchCITrusts_FullMethodName = "/hypershell.v1.CITrustService/WatchCITrusts"
+	CITrustService_GetCITrust_FullMethodName                    = "/hypershell.v1.CITrustService/GetCITrust"
+	CITrustService_CreateCITrust_FullMethodName                 = "/hypershell.v1.CITrustService/CreateCITrust"
+	CITrustService_UpdateCITrust_FullMethodName                 = "/hypershell.v1.CITrustService/UpdateCITrust"
+	CITrustService_DeleteCITrust_FullMethodName                 = "/hypershell.v1.CITrustService/DeleteCITrust"
+	CITrustService_ListCITrusts_FullMethodName                  = "/hypershell.v1.CITrustService/ListCITrusts"
+	CITrustService_WatchCITrusts_FullMethodName                 = "/hypershell.v1.CITrustService/WatchCITrusts"
+	CITrustService_ListPendingCITrustRevocations_FullMethodName = "/hypershell.v1.CITrustService/ListPendingCITrustRevocations"
+	CITrustService_FinalizeCITrustDeletion_FullMethodName       = "/hypershell.v1.CITrustService/FinalizeCITrustDeletion"
 )
 
 // CITrustServiceClient is the client API for CITrustService service.
@@ -37,6 +39,8 @@ type CITrustServiceClient interface {
 	DeleteCITrust(ctx context.Context, in *DeleteCITrustRequest, opts ...grpc.CallOption) (*DeleteCITrustResponse, error)
 	ListCITrusts(ctx context.Context, in *ListCITrustsRequest, opts ...grpc.CallOption) (*ListCITrustsResponse, error)
 	WatchCITrusts(ctx context.Context, in *WatchCITrustsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchCITrustsResponse], error)
+	ListPendingCITrustRevocations(ctx context.Context, in *ListPendingCITrustRevocationsRequest, opts ...grpc.CallOption) (*ListPendingCITrustRevocationsResponse, error)
+	FinalizeCITrustDeletion(ctx context.Context, in *FinalizeCITrustDeletionRequest, opts ...grpc.CallOption) (*FinalizeCITrustDeletionResponse, error)
 }
 
 type cITrustServiceClient struct {
@@ -116,6 +120,26 @@ func (c *cITrustServiceClient) WatchCITrusts(ctx context.Context, in *WatchCITru
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type CITrustService_WatchCITrustsClient = grpc.ServerStreamingClient[WatchCITrustsResponse]
 
+func (c *cITrustServiceClient) ListPendingCITrustRevocations(ctx context.Context, in *ListPendingCITrustRevocationsRequest, opts ...grpc.CallOption) (*ListPendingCITrustRevocationsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPendingCITrustRevocationsResponse)
+	err := c.cc.Invoke(ctx, CITrustService_ListPendingCITrustRevocations_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *cITrustServiceClient) FinalizeCITrustDeletion(ctx context.Context, in *FinalizeCITrustDeletionRequest, opts ...grpc.CallOption) (*FinalizeCITrustDeletionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FinalizeCITrustDeletionResponse)
+	err := c.cc.Invoke(ctx, CITrustService_FinalizeCITrustDeletion_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CITrustServiceServer is the server API for CITrustService service.
 // All implementations must embed UnimplementedCITrustServiceServer
 // for forward compatibility.
@@ -126,6 +150,8 @@ type CITrustServiceServer interface {
 	DeleteCITrust(context.Context, *DeleteCITrustRequest) (*DeleteCITrustResponse, error)
 	ListCITrusts(context.Context, *ListCITrustsRequest) (*ListCITrustsResponse, error)
 	WatchCITrusts(*WatchCITrustsRequest, grpc.ServerStreamingServer[WatchCITrustsResponse]) error
+	ListPendingCITrustRevocations(context.Context, *ListPendingCITrustRevocationsRequest) (*ListPendingCITrustRevocationsResponse, error)
+	FinalizeCITrustDeletion(context.Context, *FinalizeCITrustDeletionRequest) (*FinalizeCITrustDeletionResponse, error)
 	mustEmbedUnimplementedCITrustServiceServer()
 }
 
@@ -153,6 +179,12 @@ func (UnimplementedCITrustServiceServer) ListCITrusts(context.Context, *ListCITr
 }
 func (UnimplementedCITrustServiceServer) WatchCITrusts(*WatchCITrustsRequest, grpc.ServerStreamingServer[WatchCITrustsResponse]) error {
 	return status.Error(codes.Unimplemented, "method WatchCITrusts not implemented")
+}
+func (UnimplementedCITrustServiceServer) ListPendingCITrustRevocations(context.Context, *ListPendingCITrustRevocationsRequest) (*ListPendingCITrustRevocationsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPendingCITrustRevocations not implemented")
+}
+func (UnimplementedCITrustServiceServer) FinalizeCITrustDeletion(context.Context, *FinalizeCITrustDeletionRequest) (*FinalizeCITrustDeletionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FinalizeCITrustDeletion not implemented")
 }
 func (UnimplementedCITrustServiceServer) mustEmbedUnimplementedCITrustServiceServer() {}
 func (UnimplementedCITrustServiceServer) testEmbeddedByValue()                        {}
@@ -276,6 +308,42 @@ func _CITrustService_WatchCITrusts_Handler(srv interface{}, stream grpc.ServerSt
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type CITrustService_WatchCITrustsServer = grpc.ServerStreamingServer[WatchCITrustsResponse]
 
+func _CITrustService_ListPendingCITrustRevocations_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPendingCITrustRevocationsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CITrustServiceServer).ListPendingCITrustRevocations(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CITrustService_ListPendingCITrustRevocations_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CITrustServiceServer).ListPendingCITrustRevocations(ctx, req.(*ListPendingCITrustRevocationsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CITrustService_FinalizeCITrustDeletion_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FinalizeCITrustDeletionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CITrustServiceServer).FinalizeCITrustDeletion(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CITrustService_FinalizeCITrustDeletion_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CITrustServiceServer).FinalizeCITrustDeletion(ctx, req.(*FinalizeCITrustDeletionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CITrustService_ServiceDesc is the grpc.ServiceDesc for CITrustService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -302,6 +370,14 @@ var CITrustService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListCITrusts",
 			Handler:    _CITrustService_ListCITrusts_Handler,
+		},
+		{
+			MethodName: "ListPendingCITrustRevocations",
+			Handler:    _CITrustService_ListPendingCITrustRevocations_Handler,
+		},
+		{
+			MethodName: "FinalizeCITrustDeletion",
+			Handler:    _CITrustService_FinalizeCITrustDeletion_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

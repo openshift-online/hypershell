@@ -34,11 +34,58 @@ func (h *ciTrustGRPCHandler) GetCITrust(ctx context.Context, req *pb.GetCITrustR
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
 	}
-	item, svcErr := h.service.Get(ctx, req.Id)
+	get := h.service.Get
+	if req.GetIncludeDeleted() {
+		// Only the control plane reaches this (SEC-RBAC-27); it reads a
+		// tombstone with its revocation context (PLAT-CITR-29).
+		get = h.service.GetIncludingDeleted
+	}
+	item, svcErr := get(ctx, req.Id)
 	if svcErr != nil {
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
 	return &pb.GetCITrustResponse{CiTrust: ciTrustToProto(item)}, nil
+}
+
+// ListPendingCITrustRevocations lists the revocation-pending tombstones of the
+// requested cluster (PLAT-CITR-29). The interceptor admits only the control
+// plane of that cluster (SEC-RBAC-27).
+func (h *ciTrustGRPCHandler) ListPendingCITrustRevocations(ctx context.Context, req *pb.ListPendingCITrustRevocationsRequest) (*pb.ListPendingCITrustRevocationsResponse, error) {
+	if strings.TrimSpace(req.GetClusterId()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "cluster_id is required")
+	}
+	page, size := grpcutil.NormalizePagination(req.Page, req.Size)
+	items, total, svcErr := h.service.ListPendingRevocations(ctx, req.GetClusterId(), int(page-1)*int(size), int(size))
+	if svcErr != nil {
+		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
+	out := make([]*pb.CITrust, len(items))
+	for i := range items {
+		out[i] = ciTrustToProto(items[i])
+	}
+	return &pb.ListPendingCITrustRevocationsResponse{
+		Items:    out,
+		Metadata: &pb.ListMeta{Page: page, Size: size, Total: int32(total)},
+	}, nil
+}
+
+// FinalizeCITrustDeletion marks a revocation-pending tombstone finalized
+// (PLAT-CITR-29): a live CITrust is FAILED_PRECONDITION, an unknown id
+// NOT_FOUND, and a finalized tombstone succeeds unchanged.
+func (h *ciTrustGRPCHandler) FinalizeCITrustDeletion(ctx context.Context, req *pb.FinalizeCITrustDeletionRequest) (*pb.FinalizeCITrustDeletionResponse, error) {
+	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
+		return nil, err
+	}
+	if svcErr := h.service.FinalizeDeletion(ctx, req.Id); svcErr != nil {
+		if svcErr.Is404() {
+			return nil, status.Errorf(codes.NotFound, "CITrust %s not found", req.Id)
+		}
+		if svcErr.Code == errors.ErrorConflict {
+			return nil, status.Error(codes.FailedPrecondition, svcErr.Reason)
+		}
+		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
+	return &pb.FinalizeCITrustDeletionResponse{}, nil
 }
 
 func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCITrustRequest) (*pb.CreateCITrustResponse, error) {
@@ -322,6 +369,17 @@ func (h *ciTrustGRPCHandler) WatchCITrusts(_ *pb.WatchCITrustsRequest, stream gr
 					continue
 				}
 				watchEvent.CiTrust = ciTrustToProto(item)
+			} else {
+				// The delete event carries the tombstone with its revocation
+				// context, read unscoped (PLAT-CITR-29, CTRL-WDEL-01). When the
+				// read fails the event is still sent without a payload, and the
+				// control plane reads the tombstone again (CTRL-WDEL-02).
+				item, svcErr := h.service.GetIncludingDeleted(ctx, evt.SourceID)
+				if svcErr != nil {
+					slog.WarnContext(ctx, "WatchCITrusts failed to load CITrust tombstone", "resource_id", evt.SourceID, "error", svcErr)
+				} else if item.IsTombstone() {
+					watchEvent.CiTrust = ciTrustToProto(item)
+				}
 			}
 			if err := stream.Send(watchEvent); err != nil {
 				slog.DebugContext(ctx, "WatchCITrusts send failed", "subscriber_id", sub.ID, "error", err)

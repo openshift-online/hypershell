@@ -22,6 +22,7 @@ type ServiceLocator func() CITrustService
 
 func NewServiceLocator(env *environments.Env) ServiceLocator {
 	dao := NewCITrustDao(&env.Database.SessionFactory)
+	RegisterRevocationMetrics(dao)
 	return func() CITrustService {
 		return NewCITrustService(dao, events.Service(&env.Services))
 	}
@@ -67,7 +68,7 @@ func init() {
 			return nil
 		}
 		pb.RegisterCITrustServiceServer(grpcServer, NewCITrustGRPCHandler(Service(envServices), extsearch.Service(envServices), brokerFunc))
-	}, authz.CRUDResources(pb.CITrustService_ServiceDesc.ServiceName, "ci_trusts", "CITrust", "CITrusts"))
+	}, ciTrustGRPCResources())
 
 	presenters.RegisterPath(CITrust{}, "ci_trusts")
 	presenters.RegisterPath(&CITrust{}, "ci_trusts")
@@ -95,4 +96,17 @@ func init() {
 	db.RegisterMigration(migrationAddSourceCommit())
 	db.RegisterMigration(migrationAddSourcePath())
 	db.RegisterMigration(migrationAddSubjectEvents())
+	db.RegisterMigration(migrationAddRevocation())
+}
+
+// ciTrustGRPCResources declares every CITrustService method for authorization.
+// The interceptor denies a method with no declared resource before HyperShell's
+// authorizer runs, so the control-plane-only revocation calls of PLAT-CITR-29
+// are declared here; SEC-RBAC-27 then limits them to the control plane.
+func ciTrustGRPCResources() authz.GRPCResources {
+	resources := authz.CRUDResources(pb.CITrustService_ServiceDesc.ServiceName, "ci_trusts", "CITrust", "CITrusts")
+	method := func(name string) string { return "/" + pb.CITrustService_ServiceDesc.ServiceName + "/" + name }
+	resources[method("ListPendingCITrustRevocations")] = authz.GRPCResource{Kind: "ci_trusts", Action: authz.ActionList}
+	resources[method("FinalizeCITrustDeletion")] = authz.GRPCResource{Kind: "ci_trusts", Action: authz.ActionUpdate}
+	return resources
 }

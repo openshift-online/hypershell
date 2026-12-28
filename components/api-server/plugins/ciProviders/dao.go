@@ -160,7 +160,10 @@ func (d *sqlCIProviderDao) ReferencingCITrustIDs(ctx context.Context, ciProvider
 	g2 := (*d.sessionFactory).New(ctx)
 	var ids []string
 	if err := g2.Table("ci_trusts").
-		Where("ci_provider_id = ? AND deleted_at IS NULL", ciProviderID).
+		// A revocation-pending tombstone blocks the delete as a live trust
+		// does: its revocation reads the provider's IdP (PLAT-CITR-05,
+		// PLAT-CITR-29).
+		Where("ci_provider_id = ? AND (deleted_at IS NULL OR revocation_state = 'pending')", ciProviderID).
 		Pluck("id", &ids).Error; err != nil {
 		return nil, err
 	}

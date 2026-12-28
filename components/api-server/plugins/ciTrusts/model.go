@@ -66,7 +66,36 @@ type CITrust struct {
 	// from the registered Repository (PLAT-DATA-42); they are not stored.
 	RepositoryRegistration string   `json:"repository_registration" gorm:"-"`
 	EnforceWouldBlock      []string `json:"enforce_would_block" gorm:"-"`
+	// The revocation context is recorded on the soft-deleted row (the
+	// tombstone) in the delete transaction, each value as it was at the time of
+	// the delete (ci-trust-ext-api.spec.md PLAT-CITR-29). It is NULL on a live
+	// row and never appears in REST: the REST presenter does not copy it and
+	// the search fields do not list it.
+	RevocationState           *string `json:"-" gorm:"column:revocation_state"`
+	RevocationClusterID       *string `json:"-" gorm:"column:revocation_cluster_id"`
+	RevocationGatewayClientID *string `json:"-" gorm:"column:revocation_gateway_client_id"`
+	RevocationForge           *string `json:"-" gorm:"column:revocation_forge"`
+	RevocationIdpAlias        *string `json:"-" gorm:"column:revocation_idp_alias"`
 }
+
+// Revocation states of a CITrust tombstone (PLAT-CITR-29).
+const (
+	RevocationStatePending   = "pending"
+	RevocationStateFinalized = "finalized"
+)
+
+// RevocationContext is the revocation context that a delete records on the
+// tombstone (PLAT-CITR-29).
+type RevocationContext struct {
+	State           string
+	ClusterID       string
+	GatewayClientID string
+	Forge           string
+	IdpAlias        string
+}
+
+// IsTombstone reports whether the row is soft-deleted.
+func (c *CITrust) IsTombstone() bool { return c.DeletedAt.Valid }
 
 // TableName pins the table to the clean plural "ci_trusts" that the OpenAPI
 // path and the ci_providers delete-guard DAO use, rather than GORM's mangled

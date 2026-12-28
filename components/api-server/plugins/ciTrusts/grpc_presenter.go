@@ -6,6 +6,20 @@ import (
 )
 
 func ciTrustToProto(t *CITrust) *pb.CITrust {
+	out := ciTrustLiveToProto(t)
+	if t.IsTombstone() {
+		// Only control-plane reads return a tombstone (PLAT-CITR-29).
+		out.Deleted = true
+		out.RevocationState = t.RevocationState
+		out.RevocationClusterId = t.RevocationClusterID
+		out.RevocationGatewayClientId = t.RevocationGatewayClientID
+		out.RevocationForge = t.RevocationForge
+		out.RevocationIdpAlias = t.RevocationIdpAlias
+	}
+	return out
+}
+
+func ciTrustLiveToProto(t *CITrust) *pb.CITrust {
 	return &pb.CITrust{
 		Metadata: &pb.ObjectReference{
 			Id:        t.ID,

@@ -112,6 +112,22 @@ func (f fakeGateways) CITrustGatewayClusterID(_ context.Context, id string) (str
 	return "", false, nil
 }
 
+// CITrustRevocationClusterID resolves CITrusts with tombstones: ct-tomb-own
+// is a tombstone of the spoke's cluster, ct-tomb-foreign one of another, and
+// the live trusts resolve to their gateway's cluster.
+func (f fakeGateways) CITrustRevocationClusterID(ctx context.Context, id string) (string, bool, error) {
+	if f.err != nil {
+		return "", false, f.err
+	}
+	switch id {
+	case "ct-tomb-own":
+		return "cluster-spoke3", true, nil
+	case "ct-tomb-foreign":
+		return "cluster-other", true, nil
+	}
+	return f.CITrustGatewayClusterID(ctx, id)
+}
+
 // grpcCallerContext is an authenticated gRPC caller: the framework auth
 // interceptor has set the username, and the bearer token carries sub.
 func grpcCallerContext(t *testing.T, username, sub string) context.Context {

@@ -68,9 +68,28 @@ type CITrust struct {
 	// an import create or update, never from a REST body. Empty for a resource
 	// created through the REST API and for an imported resource that no file of the
 	// repository declares (a remote base or a generator).
-	SourcePath    *string `protobuf:"bytes,22,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SourcePath *string `protobuf:"bytes,22,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	// The revocation fields are set only on a deleted CITrust (a tombstone) and
+	// only in control-plane reads: the WatchCITrusts delete event, GetCITrust
+	// with include_deleted, and ListPendingCITrustRevocations
+	// (ci-trust-ext-api.spec.md PLAT-CITR-29). They never appear in REST.
+	// deleted is true for a tombstone.
+	Deleted bool `protobuf:"varint,23,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	// revocation_state is "pending" until the revocation cluster's control plane
+	// finalizes the deletion, then "finalized".
+	RevocationState *string `protobuf:"bytes,24,opt,name=revocation_state,json=revocationState,proto3,oneof" json:"revocation_state,omitempty"`
+	// revocation_cluster_id is the cluster_id of the referenced Gateway at the
+	// time of the delete; only that cluster's control plane revokes the trust.
+	RevocationClusterId *string `protobuf:"bytes,25,opt,name=revocation_cluster_id,json=revocationClusterId,proto3,oneof" json:"revocation_cluster_id,omitempty"`
+	// revocation_gateway_client_id is the Keycloak client id of the referenced
+	// Gateway at the time of the delete.
+	RevocationGatewayClientId *string `protobuf:"bytes,26,opt,name=revocation_gateway_client_id,json=revocationGatewayClientId,proto3,oneof" json:"revocation_gateway_client_id,omitempty"`
+	// revocation_forge and revocation_idp_alias are the forge and status.idp_alias
+	// of the referenced CIProvider at the time of the delete.
+	RevocationForge    *string `protobuf:"bytes,27,opt,name=revocation_forge,json=revocationForge,proto3,oneof" json:"revocation_forge,omitempty"`
+	RevocationIdpAlias *string `protobuf:"bytes,28,opt,name=revocation_idp_alias,json=revocationIdpAlias,proto3,oneof" json:"revocation_idp_alias,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CITrust) Reset() {
@@ -257,11 +276,57 @@ func (x *CITrust) GetSourcePath() string {
 	return ""
 }
 
+func (x *CITrust) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+func (x *CITrust) GetRevocationState() string {
+	if x != nil && x.RevocationState != nil {
+		return *x.RevocationState
+	}
+	return ""
+}
+
+func (x *CITrust) GetRevocationClusterId() string {
+	if x != nil && x.RevocationClusterId != nil {
+		return *x.RevocationClusterId
+	}
+	return ""
+}
+
+func (x *CITrust) GetRevocationGatewayClientId() string {
+	if x != nil && x.RevocationGatewayClientId != nil {
+		return *x.RevocationGatewayClientId
+	}
+	return ""
+}
+
+func (x *CITrust) GetRevocationForge() string {
+	if x != nil && x.RevocationForge != nil {
+		return *x.RevocationForge
+	}
+	return ""
+}
+
+func (x *CITrust) GetRevocationIdpAlias() string {
+	if x != nil && x.RevocationIdpAlias != nil {
+		return *x.RevocationIdpAlias
+	}
+	return ""
+}
+
 type GetCITrustRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// include_deleted returns the record even when it is a tombstone, with its
+	// revocation context (PLAT-CITR-29). Only the control plane may set it
+	// (SEC-RBAC-27).
+	IncludeDeleted bool `protobuf:"varint,2,opt,name=include_deleted,json=includeDeleted,proto3" json:"include_deleted,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GetCITrustRequest) Reset() {
@@ -299,6 +364,13 @@ func (x *GetCITrustRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *GetCITrustRequest) GetIncludeDeleted() bool {
+	if x != nil {
+		return x.IncludeDeleted
+	}
+	return false
 }
 
 type GetCITrustResponse struct {
@@ -1032,12 +1104,209 @@ func (x *WatchCITrustsResponse) GetResourceId() string {
 	return ""
 }
 
+// ListPendingCITrustRevocationsRequest lists the revocation-pending CITrust
+// tombstones whose revocation cluster is cluster_id (PLAT-CITR-29). The caller
+// may only list its own cluster (SEC-RBAC-27).
+type ListPendingCITrustRevocationsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ClusterId     string                 `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	Page          int32                  `protobuf:"varint,2,opt,name=page,proto3" json:"page,omitempty"`
+	Size          int32                  `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPendingCITrustRevocationsRequest) Reset() {
+	*x = ListPendingCITrustRevocationsRequest{}
+	mi := &file_hypershell_v1_ci_trusts_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPendingCITrustRevocationsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPendingCITrustRevocationsRequest) ProtoMessage() {}
+
+func (x *ListPendingCITrustRevocationsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_ci_trusts_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPendingCITrustRevocationsRequest.ProtoReflect.Descriptor instead.
+func (*ListPendingCITrustRevocationsRequest) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_ci_trusts_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListPendingCITrustRevocationsRequest) GetClusterId() string {
+	if x != nil {
+		return x.ClusterId
+	}
+	return ""
+}
+
+func (x *ListPendingCITrustRevocationsRequest) GetPage() int32 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+func (x *ListPendingCITrustRevocationsRequest) GetSize() int32 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+type ListPendingCITrustRevocationsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*CITrust             `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Metadata      *ListMeta              `protobuf:"bytes,2,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPendingCITrustRevocationsResponse) Reset() {
+	*x = ListPendingCITrustRevocationsResponse{}
+	mi := &file_hypershell_v1_ci_trusts_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPendingCITrustRevocationsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPendingCITrustRevocationsResponse) ProtoMessage() {}
+
+func (x *ListPendingCITrustRevocationsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_ci_trusts_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPendingCITrustRevocationsResponse.ProtoReflect.Descriptor instead.
+func (*ListPendingCITrustRevocationsResponse) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_ci_trusts_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ListPendingCITrustRevocationsResponse) GetItems() []*CITrust {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListPendingCITrustRevocationsResponse) GetMetadata() *ListMeta {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+// FinalizeCITrustDeletionRequest reports that the control plane has brought
+// every artifact of the deleted CITrust to its revoked state (PLAT-CITR-28,
+// PLAT-CITR-29).
+type FinalizeCITrustDeletionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinalizeCITrustDeletionRequest) Reset() {
+	*x = FinalizeCITrustDeletionRequest{}
+	mi := &file_hypershell_v1_ci_trusts_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinalizeCITrustDeletionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinalizeCITrustDeletionRequest) ProtoMessage() {}
+
+func (x *FinalizeCITrustDeletionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_ci_trusts_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinalizeCITrustDeletionRequest.ProtoReflect.Descriptor instead.
+func (*FinalizeCITrustDeletionRequest) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_ci_trusts_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *FinalizeCITrustDeletionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type FinalizeCITrustDeletionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinalizeCITrustDeletionResponse) Reset() {
+	*x = FinalizeCITrustDeletionResponse{}
+	mi := &file_hypershell_v1_ci_trusts_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinalizeCITrustDeletionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinalizeCITrustDeletionResponse) ProtoMessage() {}
+
+func (x *FinalizeCITrustDeletionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_ci_trusts_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinalizeCITrustDeletionResponse.ProtoReflect.Descriptor instead.
+func (*FinalizeCITrustDeletionResponse) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_ci_trusts_proto_rawDescGZIP(), []int{16}
+}
+
 var File_hypershell_v1_ci_trusts_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\n" +
-	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xb0\n" +
-	"\n" +
+	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xde\r\n" +
 	"\aCITrust\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12$\n" +
 	"\x0eci_provider_id\x18\x02 \x01(\tR\fciProviderId\x12\x1d\n" +
@@ -1065,7 +1334,13 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x11source_commit_sha\x18\x14 \x01(\tH\vR\x0fsourceCommitSha\x88\x01\x01\x12E\n" +
 	"\x0esubject_events\x18\x15 \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEvents\x12$\n" +
 	"\vsource_path\x18\x16 \x01(\tH\fR\n" +
-	"sourcePath\x88\x01\x01B\x15\n" +
+	"sourcePath\x88\x01\x01\x12\x18\n" +
+	"\adeleted\x18\x17 \x01(\bR\adeleted\x12.\n" +
+	"\x10revocation_state\x18\x18 \x01(\tH\rR\x0frevocationState\x88\x01\x01\x127\n" +
+	"\x15revocation_cluster_id\x18\x19 \x01(\tH\x0eR\x13revocationClusterId\x88\x01\x01\x12D\n" +
+	"\x1crevocation_gateway_client_id\x18\x1a \x01(\tH\x0fR\x19revocationGatewayClientId\x88\x01\x01\x12.\n" +
+	"\x10revocation_forge\x18\x1b \x01(\tH\x10R\x0frevocationForge\x88\x01\x01\x125\n" +
+	"\x14revocation_idp_alias\x18\x1c \x01(\tH\x11R\x12revocationIdpAlias\x88\x01\x01B\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
@@ -1078,9 +1353,15 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x0e_repository_idB\x17\n" +
 	"\x15_subject_workflow_refB\x14\n" +
 	"\x12_source_commit_shaB\x0e\n" +
-	"\f_source_path\"#\n" +
+	"\f_source_pathB\x13\n" +
+	"\x11_revocation_stateB\x18\n" +
+	"\x16_revocation_cluster_idB\x1f\n" +
+	"\x1d_revocation_gateway_client_idB\x13\n" +
+	"\x11_revocation_forgeB\x17\n" +
+	"\x15_revocation_idp_alias\"L\n" +
 	"\x11GetCITrustRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"G\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
+	"\x0finclude_deleted\x18\x02 \x01(\bR\x0eincludeDeleted\"G\n" +
 	"\x12GetCITrustResponse\x121\n" +
 	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\x8c\x06\n" +
 	"\x14CreateCITrustRequest\x12$\n" +
@@ -1160,7 +1441,18 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x04type\x18\x01 \x01(\x0e2\x18.hypershell.v1.EventTypeR\x04type\x121\n" +
 	"\bci_trust\x18\x02 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\x12\x1f\n" +
 	"\vresource_id\x18\x03 \x01(\tR\n" +
-	"resourceId2\xae\x04\n" +
+	"resourceId\"m\n" +
+	"$ListPendingCITrustRevocationsRequest\x12\x1d\n" +
+	"\n" +
+	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12\x12\n" +
+	"\x04page\x18\x02 \x01(\x05R\x04page\x12\x12\n" +
+	"\x04size\x18\x03 \x01(\x05R\x04size\"\x8a\x01\n" +
+	"%ListPendingCITrustRevocationsResponse\x12,\n" +
+	"\x05items\x18\x01 \x03(\v2\x16.hypershell.v1.CITrustR\x05items\x123\n" +
+	"\bmetadata\x18\x02 \x01(\v2\x17.hypershell.v1.ListMetaR\bmetadata\"0\n" +
+	"\x1eFinalizeCITrustDeletionRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"!\n" +
+	"\x1fFinalizeCITrustDeletionResponse2\xb5\x06\n" +
 	"\x0eCITrustService\x12Q\n" +
 	"\n" +
 	"GetCITrust\x12 .hypershell.v1.GetCITrustRequest\x1a!.hypershell.v1.GetCITrustResponse\x12Z\n" +
@@ -1168,7 +1460,9 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\rUpdateCITrust\x12#.hypershell.v1.UpdateCITrustRequest\x1a$.hypershell.v1.UpdateCITrustResponse\x12Z\n" +
 	"\rDeleteCITrust\x12#.hypershell.v1.DeleteCITrustRequest\x1a$.hypershell.v1.DeleteCITrustResponse\x12W\n" +
 	"\fListCITrusts\x12\".hypershell.v1.ListCITrustsRequest\x1a#.hypershell.v1.ListCITrustsResponse\x12\\\n" +
-	"\rWatchCITrusts\x12#.hypershell.v1.WatchCITrustsRequest\x1a$.hypershell.v1.WatchCITrustsResponse0\x01BgZegithub.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1b\x06proto3"
+	"\rWatchCITrusts\x12#.hypershell.v1.WatchCITrustsRequest\x1a$.hypershell.v1.WatchCITrustsResponse0\x01\x12\x8a\x01\n" +
+	"\x1dListPendingCITrustRevocations\x123.hypershell.v1.ListPendingCITrustRevocationsRequest\x1a4.hypershell.v1.ListPendingCITrustRevocationsResponse\x12x\n" +
+	"\x17FinalizeCITrustDeletion\x12-.hypershell.v1.FinalizeCITrustDeletionRequest\x1a..hypershell.v1.FinalizeCITrustDeletionResponseBgZegithub.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1b\x06proto3"
 
 var (
 	file_hypershell_v1_ci_trusts_proto_rawDescOnce sync.Once
@@ -1182,55 +1476,65 @@ func file_hypershell_v1_ci_trusts_proto_rawDescGZIP() []byte {
 	return file_hypershell_v1_ci_trusts_proto_rawDescData
 }
 
-var file_hypershell_v1_ci_trusts_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_hypershell_v1_ci_trusts_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_hypershell_v1_ci_trusts_proto_goTypes = []any{
-	(*CITrust)(nil),               // 0: hypershell.v1.CITrust
-	(*GetCITrustRequest)(nil),     // 1: hypershell.v1.GetCITrustRequest
-	(*GetCITrustResponse)(nil),    // 2: hypershell.v1.GetCITrustResponse
-	(*CreateCITrustRequest)(nil),  // 3: hypershell.v1.CreateCITrustRequest
-	(*CreateCITrustResponse)(nil), // 4: hypershell.v1.CreateCITrustResponse
-	(*UpdateCITrustRequest)(nil),  // 5: hypershell.v1.UpdateCITrustRequest
-	(*UpdateCITrustResponse)(nil), // 6: hypershell.v1.UpdateCITrustResponse
-	(*DeleteCITrustRequest)(nil),  // 7: hypershell.v1.DeleteCITrustRequest
-	(*DeleteCITrustResponse)(nil), // 8: hypershell.v1.DeleteCITrustResponse
-	(*ListCITrustsRequest)(nil),   // 9: hypershell.v1.ListCITrustsRequest
-	(*ListCITrustsResponse)(nil),  // 10: hypershell.v1.ListCITrustsResponse
-	(*WatchCITrustsRequest)(nil),  // 11: hypershell.v1.WatchCITrustsRequest
-	(*WatchCITrustsResponse)(nil), // 12: hypershell.v1.WatchCITrustsResponse
-	(*ObjectReference)(nil),       // 13: hypershell.v1.ObjectReference
-	(*CISubjectEvents)(nil),       // 14: hypershell.v1.CISubjectEvents
-	(*ListMeta)(nil),              // 15: hypershell.v1.ListMeta
-	(EventType)(0),                // 16: hypershell.v1.EventType
+	(*CITrust)(nil),                               // 0: hypershell.v1.CITrust
+	(*GetCITrustRequest)(nil),                     // 1: hypershell.v1.GetCITrustRequest
+	(*GetCITrustResponse)(nil),                    // 2: hypershell.v1.GetCITrustResponse
+	(*CreateCITrustRequest)(nil),                  // 3: hypershell.v1.CreateCITrustRequest
+	(*CreateCITrustResponse)(nil),                 // 4: hypershell.v1.CreateCITrustResponse
+	(*UpdateCITrustRequest)(nil),                  // 5: hypershell.v1.UpdateCITrustRequest
+	(*UpdateCITrustResponse)(nil),                 // 6: hypershell.v1.UpdateCITrustResponse
+	(*DeleteCITrustRequest)(nil),                  // 7: hypershell.v1.DeleteCITrustRequest
+	(*DeleteCITrustResponse)(nil),                 // 8: hypershell.v1.DeleteCITrustResponse
+	(*ListCITrustsRequest)(nil),                   // 9: hypershell.v1.ListCITrustsRequest
+	(*ListCITrustsResponse)(nil),                  // 10: hypershell.v1.ListCITrustsResponse
+	(*WatchCITrustsRequest)(nil),                  // 11: hypershell.v1.WatchCITrustsRequest
+	(*WatchCITrustsResponse)(nil),                 // 12: hypershell.v1.WatchCITrustsResponse
+	(*ListPendingCITrustRevocationsRequest)(nil),  // 13: hypershell.v1.ListPendingCITrustRevocationsRequest
+	(*ListPendingCITrustRevocationsResponse)(nil), // 14: hypershell.v1.ListPendingCITrustRevocationsResponse
+	(*FinalizeCITrustDeletionRequest)(nil),        // 15: hypershell.v1.FinalizeCITrustDeletionRequest
+	(*FinalizeCITrustDeletionResponse)(nil),       // 16: hypershell.v1.FinalizeCITrustDeletionResponse
+	(*ObjectReference)(nil),                       // 17: hypershell.v1.ObjectReference
+	(*CISubjectEvents)(nil),                       // 18: hypershell.v1.CISubjectEvents
+	(*ListMeta)(nil),                              // 19: hypershell.v1.ListMeta
+	(EventType)(0),                                // 20: hypershell.v1.EventType
 }
 var file_hypershell_v1_ci_trusts_proto_depIdxs = []int32{
-	13, // 0: hypershell.v1.CITrust.metadata:type_name -> hypershell.v1.ObjectReference
-	14, // 1: hypershell.v1.CITrust.subject_events:type_name -> hypershell.v1.CISubjectEvents
+	17, // 0: hypershell.v1.CITrust.metadata:type_name -> hypershell.v1.ObjectReference
+	18, // 1: hypershell.v1.CITrust.subject_events:type_name -> hypershell.v1.CISubjectEvents
 	0,  // 2: hypershell.v1.GetCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
-	14, // 3: hypershell.v1.CreateCITrustRequest.subject_events:type_name -> hypershell.v1.CISubjectEvents
+	18, // 3: hypershell.v1.CreateCITrustRequest.subject_events:type_name -> hypershell.v1.CISubjectEvents
 	0,  // 4: hypershell.v1.CreateCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
-	14, // 5: hypershell.v1.UpdateCITrustRequest.subject_events:type_name -> hypershell.v1.CISubjectEvents
+	18, // 5: hypershell.v1.UpdateCITrustRequest.subject_events:type_name -> hypershell.v1.CISubjectEvents
 	0,  // 6: hypershell.v1.UpdateCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
 	0,  // 7: hypershell.v1.ListCITrustsResponse.items:type_name -> hypershell.v1.CITrust
-	15, // 8: hypershell.v1.ListCITrustsResponse.metadata:type_name -> hypershell.v1.ListMeta
-	16, // 9: hypershell.v1.WatchCITrustsResponse.type:type_name -> hypershell.v1.EventType
+	19, // 8: hypershell.v1.ListCITrustsResponse.metadata:type_name -> hypershell.v1.ListMeta
+	20, // 9: hypershell.v1.WatchCITrustsResponse.type:type_name -> hypershell.v1.EventType
 	0,  // 10: hypershell.v1.WatchCITrustsResponse.ci_trust:type_name -> hypershell.v1.CITrust
-	1,  // 11: hypershell.v1.CITrustService.GetCITrust:input_type -> hypershell.v1.GetCITrustRequest
-	3,  // 12: hypershell.v1.CITrustService.CreateCITrust:input_type -> hypershell.v1.CreateCITrustRequest
-	5,  // 13: hypershell.v1.CITrustService.UpdateCITrust:input_type -> hypershell.v1.UpdateCITrustRequest
-	7,  // 14: hypershell.v1.CITrustService.DeleteCITrust:input_type -> hypershell.v1.DeleteCITrustRequest
-	9,  // 15: hypershell.v1.CITrustService.ListCITrusts:input_type -> hypershell.v1.ListCITrustsRequest
-	11, // 16: hypershell.v1.CITrustService.WatchCITrusts:input_type -> hypershell.v1.WatchCITrustsRequest
-	2,  // 17: hypershell.v1.CITrustService.GetCITrust:output_type -> hypershell.v1.GetCITrustResponse
-	4,  // 18: hypershell.v1.CITrustService.CreateCITrust:output_type -> hypershell.v1.CreateCITrustResponse
-	6,  // 19: hypershell.v1.CITrustService.UpdateCITrust:output_type -> hypershell.v1.UpdateCITrustResponse
-	8,  // 20: hypershell.v1.CITrustService.DeleteCITrust:output_type -> hypershell.v1.DeleteCITrustResponse
-	10, // 21: hypershell.v1.CITrustService.ListCITrusts:output_type -> hypershell.v1.ListCITrustsResponse
-	12, // 22: hypershell.v1.CITrustService.WatchCITrusts:output_type -> hypershell.v1.WatchCITrustsResponse
-	17, // [17:23] is the sub-list for method output_type
-	11, // [11:17] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	0,  // 11: hypershell.v1.ListPendingCITrustRevocationsResponse.items:type_name -> hypershell.v1.CITrust
+	19, // 12: hypershell.v1.ListPendingCITrustRevocationsResponse.metadata:type_name -> hypershell.v1.ListMeta
+	1,  // 13: hypershell.v1.CITrustService.GetCITrust:input_type -> hypershell.v1.GetCITrustRequest
+	3,  // 14: hypershell.v1.CITrustService.CreateCITrust:input_type -> hypershell.v1.CreateCITrustRequest
+	5,  // 15: hypershell.v1.CITrustService.UpdateCITrust:input_type -> hypershell.v1.UpdateCITrustRequest
+	7,  // 16: hypershell.v1.CITrustService.DeleteCITrust:input_type -> hypershell.v1.DeleteCITrustRequest
+	9,  // 17: hypershell.v1.CITrustService.ListCITrusts:input_type -> hypershell.v1.ListCITrustsRequest
+	11, // 18: hypershell.v1.CITrustService.WatchCITrusts:input_type -> hypershell.v1.WatchCITrustsRequest
+	13, // 19: hypershell.v1.CITrustService.ListPendingCITrustRevocations:input_type -> hypershell.v1.ListPendingCITrustRevocationsRequest
+	15, // 20: hypershell.v1.CITrustService.FinalizeCITrustDeletion:input_type -> hypershell.v1.FinalizeCITrustDeletionRequest
+	2,  // 21: hypershell.v1.CITrustService.GetCITrust:output_type -> hypershell.v1.GetCITrustResponse
+	4,  // 22: hypershell.v1.CITrustService.CreateCITrust:output_type -> hypershell.v1.CreateCITrustResponse
+	6,  // 23: hypershell.v1.CITrustService.UpdateCITrust:output_type -> hypershell.v1.UpdateCITrustResponse
+	8,  // 24: hypershell.v1.CITrustService.DeleteCITrust:output_type -> hypershell.v1.DeleteCITrustResponse
+	10, // 25: hypershell.v1.CITrustService.ListCITrusts:output_type -> hypershell.v1.ListCITrustsResponse
+	12, // 26: hypershell.v1.CITrustService.WatchCITrusts:output_type -> hypershell.v1.WatchCITrustsResponse
+	14, // 27: hypershell.v1.CITrustService.ListPendingCITrustRevocations:output_type -> hypershell.v1.ListPendingCITrustRevocationsResponse
+	16, // 28: hypershell.v1.CITrustService.FinalizeCITrustDeletion:output_type -> hypershell.v1.FinalizeCITrustDeletionResponse
+	21, // [21:29] is the sub-list for method output_type
+	13, // [13:21] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_hypershell_v1_ci_trusts_proto_init() }
@@ -1248,7 +1552,7 @@ func file_hypershell_v1_ci_trusts_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hypershell_v1_ci_trusts_proto_rawDesc), len(file_hypershell_v1_ci_trusts_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

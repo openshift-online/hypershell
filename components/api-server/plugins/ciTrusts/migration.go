@@ -1,6 +1,8 @@
 package ciTrusts
 
 import (
+	"fmt"
+
 	"gorm.io/gorm"
 
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -221,6 +223,53 @@ func migrationAddSourcePath() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return tx.Exec("ALTER TABLE ci_trusts DROP COLUMN IF EXISTS source_path").Error
+		},
+	}
+}
+
+// migrationAddRevocation adds the nullable revocation context columns of a
+// CITrust tombstone (ci-trust-ext-api.spec.md PLAT-CITR-29). It is additive:
+// live rows keep NULL. A row that was soft-deleted before this change has no
+// revocation context, and no later code path can revoke it from a context, so
+// the migration marks it finalized: it does not block a CIProvider delete, it
+// is not listed as pending, and the orphan sweep removes its artifacts
+// (PLAT-CITR-29, "Tombstones from before durable deletion"). The partial index
+// serves ListPendingCITrustRevocations and the pending gauge. Raw idempotent
+// SQL is used instead of AutoMigrate (SDLC-CONF-02).
+func migrationAddRevocation() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026122810000002",
+		Migrate: func(tx *gorm.DB) error {
+			stmts := []string{
+				`ALTER TABLE ci_trusts
+					ADD COLUMN IF NOT EXISTS revocation_state text,
+					ADD COLUMN IF NOT EXISTS revocation_cluster_id text,
+					ADD COLUMN IF NOT EXISTS revocation_gateway_client_id text,
+					ADD COLUMN IF NOT EXISTS revocation_forge text,
+					ADD COLUMN IF NOT EXISTS revocation_idp_alias text`,
+				`UPDATE ci_trusts SET revocation_state = 'finalized'
+					WHERE deleted_at IS NOT NULL AND revocation_state IS NULL`,
+				`CREATE INDEX IF NOT EXISTS idx_ci_trusts_revocation_pending
+					ON ci_trusts (revocation_cluster_id)
+					WHERE revocation_state = 'pending'`,
+			}
+			for _, stmt := range stmts {
+				if err := tx.Exec(stmt).Error; err != nil {
+					return fmt.Errorf("migrate ci_trusts revocation columns: %w", err)
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				DROP INDEX IF EXISTS idx_ci_trusts_revocation_pending;
+				ALTER TABLE ci_trusts
+					DROP COLUMN IF EXISTS revocation_state,
+					DROP COLUMN IF EXISTS revocation_cluster_id,
+					DROP COLUMN IF EXISTS revocation_gateway_client_id,
+					DROP COLUMN IF EXISTS revocation_forge,
+					DROP COLUMN IF EXISTS revocation_idp_alias
+			`).Error
 		},
 	}
 }
