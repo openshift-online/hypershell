@@ -78,6 +78,20 @@ class VertexProviderTests(unittest.TestCase):
             self.assertTrue(any('SECRET-' in ''.join(v for k, v in e.items() if k.startswith('HYPERSHELL_VERTEX_'))
                                 for e in secret_envs))
 
+    def test_seed_credential_is_named_not_inline(self):
+        # SDLC-HOST-09.05 / AGT-EXT-01: the OpenShell v0.1.14 CLI rejects
+        # --credential KEY=VALUE; the seed value goes through the environment.
+        for creds, key in ((SA, vp.SA_KEY), (ADC, vp.ADC_KEY)):
+            with self.subTest(key=key):
+                fake = FakeOpenShell()
+                self.run_ensure(creds, fake)
+                argv, env = next((a, e) for a, e in fake.calls if a[3:5] == ['provider', 'create'])
+                index = argv.index('--credential')
+                self.assertEqual(argv[index + 1], key)
+                self.assertNotIn(vp.SEED_VALUE, ' '.join(argv))
+                self.assertFalse(any('=' in a for a in argv if a.startswith(key)))
+                self.assertEqual(env[key], vp.SEED_VALUE)
+
     def test_existing_provider_is_updated_not_recreated(self):
         fake = FakeOpenShell(exists=True)
         self.run_ensure(SA, fake)

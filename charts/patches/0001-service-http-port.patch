@@ -166,12 +166,12 @@ index 0000000..9321dd5
 +            name: http
 +          any: true
 diff --git a/values.yaml b/values.yaml
-index 37ed6c1..517dde5 100644
+index fc74a22..aadb415 100644
 --- a/values.yaml
 +++ b/values.yaml
-@@ -338,6 +338,13 @@ service:
+@@ -343,6 +343,13 @@ service:
    loadBalancerSourceRanges: []
-   # -- appProtocol on the gateway and per-replica Service gRPC ports. Gateway API implementations read it to pick the backend protocol. Envoy Gateway accepts `grpc`. Traefik needs `kubernetes.io/h2c` when the pod serves plaintext (server.disableTls=true) and `https` when the pod serves TLS. Set to "" to omit the field.
+   # -- appProtocol on the gateway, peer, and per-replica Service API ports. Gateway API implementations read it to pick the backend protocol. Envoy Gateway accepts `grpc`. Traefik needs `kubernetes.io/h2c` when the pod serves plaintext (server.disableTls=true) and `https` when the pod serves TLS. For native gateway TLS through Istio sidecars, use `tcp`. Set to "" to omit the field.
    appProtocol: grpc
 +  # -- Gateway HTTP/1.1 service port for sandbox-service (ExposeService) and
 +  #    WebSocket traffic. It targets the same pod port as the gRPC port but

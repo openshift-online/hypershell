@@ -11,21 +11,6 @@ release:
   namespace: my-namespace
 
 tests:
-  - it: requires no additional Secret reads to drain disabled pools
-    template: templates/role.yaml
-    set:
-      gatewayConfig:
-        openshell.drivers.kubernetes:
-          warm_pool:
-            enabled: false
-    asserts:
-      - contains:
-          path: rules
-          content:
-            apiGroups: [""]
-            resources: ["secrets"]
-            verbs: ["create", "delete"]
-
   - it: requires no additional Secret reads for template pools by default
     template: templates/role.yaml
     set:

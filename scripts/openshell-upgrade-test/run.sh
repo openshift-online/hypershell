@@ -64,7 +64,8 @@ openshell_tag() { ( source "$1/OPENSHELL_VERSION" && echo "${OPENSHELL_TAG}" ); 
 # Where Konflux pushes the images of every main commit that changes a component.
 KONFLUX_REGISTRY=quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main
 
-# Resolve published base images, allowing source-identical pipeline-only gaps.
+# Resolve published base images, allowing pipeline-only gaps and, for the
+# controller, gaps that change only API code it does not import.
 # shellcheck source=image-resolver.sh
 source "${SCRIPT_DIR}/image-resolver.sh"
 
@@ -305,8 +306,11 @@ make_provider() {
   # The CLI runs with the work directory as its current directory, in a
   # container or locally, so a relative path works in both.
   osh "${gw}" provider profile import --file up-echo.yaml 2>&1 | quiet >&2
-  osh "${gw}" provider create --name up-cred --type up-echo \
-    --credential "ECHO_PASSWORD=${ECHO_SECRET}" 2>&1 | quiet >&2
+  # The CLI takes the credential by name and reads its value from the
+  # environment variable of that name; OpenShell v0.1.14 rejects an inline
+  # KEY=VALUE (AGT-EXT-01). osh forwards ECHO_PASSWORD to a CLI container.
+  ECHO_PASSWORD="${ECHO_SECRET}" osh "${gw}" provider create --name up-cred --type up-echo \
+    --credential ECHO_PASSWORD 2>&1 | quiet >&2
   osh "${gw}" provider list 2>&1 | awk '{print $1}' | grep -qx up-cred
 }
 

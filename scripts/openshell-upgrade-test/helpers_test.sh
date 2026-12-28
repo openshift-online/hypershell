@@ -93,4 +93,57 @@ ensure_run_identity
 ensure_run_identity
 [[ ${GW_MAIN} != "${first}" ]]
 [[ $(cat "${UPGRADE_TEST_DIR}/identity") == "${GW_MAIN#up-plain-}" ]]
+# AGT-EXT-01: a CLI container gets a provider credential by name through its
+# environment, never as a value on the command line; the OpenShell v0.1.14 CLI
+# rejects --credential KEY=VALUE, so make_provider must use the name-only form.
+gwjson() { printf '%s\n' '{"name":"up-plain","namespace":"gateway-namespace","oidc":"{\"client_id\":\"cid\",\"issuer\":\"https://issuer\"}","route_address":"https://gw.example"}'; }
+token() { echo test-token; }
+# Read the variable in a child process, as docker and podman do, so a set but
+# unexported variable fails the check.
+fake_engine() {
+  printf '%s\n' "$*" > "${tmp}/engine-args"
+  printenv ECHO_PASSWORD > "${tmp}/engine-env" || : > "${tmp}/engine-env"
+}
+mkdir -p "${UPGRADE_TEST_DIR}"
+CONTAINER_ENGINE=fake_engine UPGRADE_TEST_CLI=container CLI_TAG=v0 UPGRADE_TEST_CLI_RUN_ARGS=
+forwarded='forwarded-by-name'
+ECHO_PASSWORD="${forwarded}" osh up-plain provider create --name up-cred --credential ECHO_PASSWORD
+grep -q -- ' -e ECHO_PASSWORD ' "${tmp}/engine-args"
+grep -q -- '--credential ECHO_PASSWORD$' "${tmp}/engine-args"
+if grep -qF -- "${forwarded}" "${tmp}/engine-args"; then
+  echo 'osh put a credential value on the engine command line' >&2
+  exit 1
+fi
+[[ $(cat "${tmp}/engine-env") == "${forwarded}" ]]
+osh up-plain provider list
+if grep -q -- '-e ECHO_PASSWORD' "${tmp}/engine-args"; then
+  echo 'osh forwarded an unset credential variable' >&2
+  exit 1
+fi
+# make_provider itself, through osh. run.sh dispatches on its first argument
+# and cannot be sourced, so load only the function body.
+eval "$(sed -n '/^make_provider() {/,/^}/p' "${root}/scripts/openshell-upgrade-test/run.sh")"
+declare -F make_provider >/dev/null
+fake_cli() {
+  case " $* " in
+    *' provider list '*) [[ -f "${tmp}/created" ]] && echo up-cred; return 0 ;;
+    *' provider create '*)
+      printf '%s\n' "$*" > "${tmp}/create-args"
+      printenv ECHO_PASSWORD > "${tmp}/create-env" || : > "${tmp}/create-env"
+      : > "${tmp}/created" ;;
+  esac
+}
+CONTAINER_ENGINE=fake_cli
+make_provider up-plain
+grep -q -- ' -e ECHO_PASSWORD .*--credential ECHO_PASSWORD$' "${tmp}/create-args"
+if grep -qF -- "${ECHO_SECRET}" "${tmp}/create-args"; then
+  echo 'make_provider put the credential value on the CLI command line' >&2
+  exit 1
+fi
+[[ $(cat "${tmp}/create-env") == "${ECHO_SECRET}" ]]
+if grep -nE -- '--credential[= ]+"?[^ "]+=[^ "]' "${root}/scripts/openshell-upgrade-test/run.sh" \
+    "${root}/scripts/openshell-upgrade-test/lib.sh"; then
+  echo 'the upgrade test passes an inline --credential KEY=VALUE' >&2
+  exit 1
+fi
 echo 'upgrade-test helpers: passed'

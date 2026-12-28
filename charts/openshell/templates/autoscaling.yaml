@@ -1,0 +1,105 @@
+{{/* SPDX-License-Identifier: Apache-2.0 */}}
+{{- include "openshell.validateValues" . }}
+{{- $root := . }}
+{{- range $c := include "openshell.autoscalingComponents" . | fromYamlArray }}
+{{- if $c.enabled }}
+{{- $a := $c.settings }}
+---
+{{- if eq $c.provider "keda" }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+{{- else }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+{{- end }}
+metadata:
+  name: {{ $c.name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "openshell.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $c.component }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: {{ $c.kind }}
+    name: {{ $c.name }}
+  {{- if eq $c.provider "keda" }}
+  pollingInterval: {{ $root.Values.keda.pollingInterval }}
+  minReplicaCount: {{ $a.minReplicas }}
+  maxReplicaCount: {{ $a.maxReplicas }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      name: {{ include "openshell.kedaHpaName" $c.name }}
+      {{- with $a.behavior }}
+      behavior:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  triggers:
+    {{- with $a.targetCPUUtilizationPercentage }}
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        containerName: {{ $c.containerName }}
+        value: {{ . | quote }}
+    {{- end }}
+    {{- if or $a.targetMemoryAverageValue $a.targetMemoryUtilizationPercentage }}
+    - type: memory
+      metricType: {{ ternary "AverageValue" "Utilization" (not (empty $a.targetMemoryAverageValue)) }}
+      metadata:
+        containerName: {{ $c.containerName }}
+        value: {{ ($a.targetMemoryAverageValue | default $a.targetMemoryUtilizationPercentage) | quote }}
+    {{- end }}
+    {{- $context := dict "root" $root "component" $c.component }}
+    {{- $triggers := list (dict "name" "membership-guard" "type" "Value" "threshold" 1 "query" (include "openshell.kedaDownscaleGuardQuery" $context)) }}
+    {{- if include "openshell.capacityScalingEnabled" (dict "root" $root "settings" $a) }}
+    {{- $triggers = prepend $triggers (dict "name" "capacity" "type" "AverageValue" "threshold" (divf $a.targetCapacityUtilizationPercentage 100) "query" (include "openshell.kedaCapacityQuery" $context)) }}
+    {{- end }}
+    {{- range $trigger := $triggers }}
+    - type: prometheus
+      name: {{ $trigger.name }}
+      metricType: {{ $trigger.type }}
+      metadata:
+        serverAddress: {{ $root.Values.keda.prometheus.serverAddress | quote }}
+        threshold: {{ $trigger.threshold | quote }}
+        ignoreNullValues: "false"
+        {{- if $root.Values.keda.prometheus.authenticationRef }}
+        authModes: {{ $root.Values.keda.prometheus.authModes | quote }}
+        {{- end }}
+        query: {{ $trigger.query | quote }}
+      {{- with $root.Values.keda.prometheus.authenticationRef }}
+      authenticationRef:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+  {{- else }}
+  minReplicas: {{ $a.minReplicas }}
+  maxReplicas: {{ $a.maxReplicas }}
+  metrics:
+    {{- range $resource, $field := dict "cpu" "targetCPUUtilizationPercentage" "memory" "targetMemoryUtilizationPercentage" }}
+    {{- with get $a $field }}
+    - type: Resource
+      resource:
+        name: {{ $resource }}
+        target:
+          type: Utilization
+          averageUtilization: {{ . }}
+    {{- end }}
+    {{- end }}
+    {{- with $a.targetMemoryAverageValue }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: AverageValue
+          averageValue: {{ . | quote }}
+    {{- end }}
+    {{- with $a.metrics }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $a.behavior }}
+  behavior:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}

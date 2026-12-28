@@ -677,6 +677,32 @@ Set `supervisor_topology: node` in `gatewayConfig.openshell.drivers.kubernetes`
 to run one shared supervisor per node as a DaemonSet. See the
 [per-node supervisor guide](https://docs.nvidia.com/openshell/latest/kubernetes/high-availability#run-one-supervisor-per-node).
 
+Select `autoscaling.provider: keda` for gateway CPU/memory scaling in any
+supervisor topology. Gateway capacity scaling defaults to 75% for shared
+supervisors; set `autoscaling.targetCapacityUtilizationPercentage: null` to
+disable that trigger. The chart automatically omits it for dedicated
+supervisors. Dedicated supervisors remain gateway-managed; node DaemonSets follow
+their eligible nodes. Neither gets a supervisor autoscaler.
+For a shared supervisor Deployment, `supervisor.autoscaling.provider: keda`
+combines its resource and capacity targets with membership guarding.
+Install KEDA, Prometheus, and Metrics Server separately.
+Set `keda.prometheus.serverAddress` and preserve the scraper labels
+described in the [KEDA autoscaling guide](https://docs.nvidia.com/openshell/latest/kubernetes/high-availability#autoscale-on-cpu-memory-and-capacity-with-keda).
+The shared supervisor Deployment capacity target also defaults to 75%.
+KEDA owns the HPAs, and the chart omits
+its native HPAs. Scale-down waits for settled OpenShell membership and enough
+live capacity to remove one member, including when shared topologies disable
+the gateway capacity trigger; KEDA policies must remove at most one Pod
+per period. The autoscaling guide describes the required observation interval.
+Scaling follows the cluster's standard HPA tolerance. With the usual 10%
+tolerance, a 75% capacity target starts scale-up above approximately 82.5%.
+
+The default `provider: hpa` remains available without KEDA or Prometheus and
+uses CPU/memory resource metrics only. Both providers support CPU utilization
+and absolute memory targets; gateways also support memory utilization. Set a
+target to null to disable it. When falling back to the native gateway HPA,
+keep supervisor bounds within the minimum gateway count's capacity.
+
 ## Secure metrics scraping
 
 Metrics are enabled by default on `service.metricsPort: 9090`. Set
@@ -774,10 +800,25 @@ The gateway verifies supervisor JWT-SVIDs with JWT bundles fetched from the
 SPIFFE Workload API, so this path does not require access to the SPIRE OIDC
 discovery endpoint or its TLS CA.
 
-For `supervisor_topology: gateway`, configure
-`gatewayConfig.openshell.gateway.spiffe_broker` instead. Only the gateway mounts
-the CSI Workload API socket and obtains stable sandbox identities through the
-Broker API; shared supervisors receive final access tokens.
+Shared supervisors use the gateway's SPIFFE broker for both topologies.
+To use it with dedicated supervisors, enable gateway TLS, use an HTTPS
+`grpc_endpoint`, remove the supervisor socket setting
+and select `gateway` explicitly. Configuring the broker alone leaves dedicated
+supervisors on the Workload API. Explicit `workload_api` requires the socket.
+
+```yaml
+gatewayConfig:
+  openshell.drivers.kubernetes:
+    provider_spiffe_identity_source: gateway
+  openshell.gateway.spiffe_broker:
+    spiffe_id_prefix: spiffe://example.org/openshell
+    endpoint: https://spire-broker.spire.svc:8443
+    server_spiffe_id_prefix: spiffe://example.org/spire/agent/k8s_psat/cluster
+    workload_api_socket_path: /spiffe-workload-api/spire-agent.sock
+```
+
+Only the gateway mounts the CSI socket and calls token endpoints in this mode.
+Restart existing sandboxes to apply the selection.
 Set `node_local_port: 8443` instead of `endpoint` to use the gateway's local
 agent directly. The chart injects its node address from `status.hostIP`;
 the agent must expose its Broker port on that address. This path needs no
@@ -792,11 +833,14 @@ for peer identity policies, multi-node registrations, and authorization.
 | affinity | object | `{}` | Affinity rules for the gateway pod. |
 | agentSandbox.preflight.enabled | bool | `true` | Check the live cluster for a supported Agent Sandbox API before rendering gateway resources. Disable only for offline rendering and linting. |
 | autoscaling.behavior | object | `{"scaleDown":{"policies":[{"periodSeconds":120,"type":"Pods","value":1}],"stabilizationWindowSeconds":300}}` | HPA scaling behavior. Scale-down hands the removed pod's supervisor sessions to the remaining replicas, so the default removes at most one replica every two minutes after a five-minute stabilization window. Helm merges maps: set autoscaling.behavior.scaleDown to null to drop the default. |
-| autoscaling.enabled | bool | `false` | Render a HorizontalPodAutoscaler and stop rendering spec.replicas. |
+| autoscaling.enabled | bool | `false` | Enable autoscaling and stop rendering spec.replicas. The selected provider renders a native HPA or a KEDA ScaledObject. |
 | autoscaling.maxReplicas | int | `4` | Maximum gateway replicas. Each replica opens up to database_max_connections + database_lock_max_connections PostgreSQL connections (14 with the defaults; set them under gatewayConfig.openshell.gateway); size the database for rollouts at this count, as the High Availability guide describes. With a Deployment and the default pool sizes, the default of 4 needs `max_connections` of at least 126, more than the PostgreSQL default of 100. |
 | autoscaling.metrics | list | `[]` | Additional autoscaling/v2 MetricSpec entries appended verbatim, such as Pods metrics served by prometheus-adapter. |
 | autoscaling.minReplicas | int | `2` | Minimum gateway replicas. Use 2 or more to survive a pod failure. |
+| autoscaling.provider | string | `"hpa"` | Replica controller: hpa or keda, independent of supervisor topology. KEDA supports CPU/memory and optional shared supervisor capacity. |
 | autoscaling.targetCPUUtilizationPercentage | int | `80` | Target average CPU utilization, as a percentage of resources.requests.cpu. Set to null to disable. Requires resources.requests.cpu, or resources.limits.cpu, which Kubernetes copies into the request. |
+| autoscaling.targetCapacityUtilizationPercentage | int | `75` | KEDA target shared supervisor members as a percentage of maxMembersPerGateway per gateway replica. Defaults to 75 for shared supervisor Deployments and DaemonSets; null disables the capacity trigger. Omitted automatically for dedicated supervisors, which use gateway CPU/memory scaling. |
+| autoscaling.targetMemoryAverageValue | string | `nil` | Absolute average memory working set per gateway container for either provider. Mutually exclusive with targetMemoryUtilizationPercentage. |
 | autoscaling.targetMemoryUtilizationPercentage | int | `nil` | Target average memory utilization, as a percentage of resources.requests.memory. Null disables it. Requires resources.requests.memory, or resources.limits.memory, which Kubernetes copies into the request. |
 | certManager.caSecretName | string | `"openshell-ca-tls"` | Secret created for the intermediate CA (Certificate with isCA: true). |
 | certManager.certificateDuration | string | `"8760h"` | Duration for cert-manager-issued certificates. |
@@ -836,6 +880,12 @@ for peer identity policies, multi-node registrations, and authorization.
 | grpcRoute.hostnames | list | `[]` | Hostnames the API route matches on. Required for TLS passthrough; otherwise leave empty to match all hosts. |
 | grpcRoute.replicaRouting.enabled | bool | `false` | Route requests carrying an `x-openshell-replica` header straight to that gateway replica. The CLI sets the header on long-lived sandbox connections (SSH, port forwards, exec) using the owner the gateway reports, so they skip the relay through a peer replica. Renders one Service per replica. Requires workload.kind=statefulset, workload.allowMultiReplicaStatefulSet=true, and at most 15 replicas. |
 | imagePullSecrets | list | `[]` | Image pull secrets attached to gateway and helper pods. |
+| keda.pollingInterval | int | `15` | KEDA polling interval in seconds. Active replica scaling also follows the HPA sync interval. |
+| keda.prometheus.authModes | string | `"bearer"` | Prometheus authentication modes when authenticationRef is set, e.g. bearer, basic, or tls. |
+| keda.prometheus.authenticationRef | object | `{}` | Optional existing KEDA TriggerAuthentication reference (name and optional kind). |
+| keda.prometheus.metricLabels | object | `{}` | Additional exact-match labels applied to OpenShell membership and capacity queries, such as cluster for a multi-cluster Prometheus. |
+| keda.prometheus.serverAddress | string | `""` | Prometheus query API base URL, required when either autoscaling provider is keda. |
+| keda.prometheus.snapshotMaxAgeSeconds | int | `60` | Maximum age of successfully refreshed OpenShell gateway membership and pool snapshots, in seconds. |
 | metrics.enabled | bool | `true` | Enable the dedicated Prometheus metrics listener and its container and Service ports. |
 | metrics.tls.certSecretName | string | `""` | Kubernetes TLS Secret with tls.crt and tls.key. Empty reuses server.tls.certSecretName. |
 | metrics.tls.clientCaSecretName | string | `""` | Secret with ca.crt for verifying metrics scraper client certificates. It must not contain the gateway client CA. The chart rejects reusing the gateway client CA and client TLS Secret names; the check is by name only and cannot detect a different Secret holding the same CA. Required when requireClientCert is true. |
@@ -1028,7 +1078,7 @@ for peer identity policies, multi-node registrations, and authorization.
 | server.workspaceDefaultStorageSize | string | `""` | Default storage size for the workspace PVC in sandbox pods. Uses Kubernetes quantity syntax (e.g. "2Gi", "10Gi", "500Mi"). Empty = built-in default (2Gi). |
 | server.workspaceStorageClass | string | `""` | Kubernetes StorageClass for the workspace PVC in sandbox pods. Empty (default) = omit storageClassName, using the cluster's default StorageClass. Set this on clusters with no default StorageClass, otherwise the workspace PVC stays Pending and the sandbox never starts. |
 | service.annotations | object | `{}` | Annotations for the gateway Service, such as cloud load balancer settings. |
-| service.appProtocol | string | `"grpc"` | appProtocol on the gateway and per-replica Service gRPC ports. Gateway API implementations read it to pick the backend protocol. Envoy Gateway accepts `grpc`. Traefik needs `kubernetes.io/h2c` when the pod serves plaintext (server.disableTls=true) and `https` when the pod serves TLS. Set to "" to omit the field. |
+| service.appProtocol | string | `"grpc"` | appProtocol on the gateway, peer, and per-replica Service API ports. Gateway API implementations read it to pick the backend protocol. Envoy Gateway accepts `grpc`. Traefik needs `kubernetes.io/h2c` when the pod serves plaintext (server.disableTls=true) and `https` when the pod serves TLS. For native gateway TLS through Istio sidecars, use `tcp`. Set to "" to omit the field. |
 | service.healthPort | int | `8081` | Gateway health service port. |
 | service.loadBalancerClass | string | `""` | Load balancer implementation (spec.loadBalancerClass). Requires service.type=LoadBalancer. Immutable while the Service remains a LoadBalancer, including an unset class; choose at creation or when converting another Service type. |
 | service.loadBalancerSourceRanges | list | `[]` | Client CIDR ranges for the load balancer. Requires service.type=LoadBalancer. Enforcement depends on the controller and does not restrict allocated node ports. |
@@ -1042,9 +1092,12 @@ for peer identity policies, multi-node registrations, and authorization.
 | storageClass.preflight.enabled | bool | `false` | On a fresh StatefulSet install with no server.dataStorageClass, check for a default StorageClass. The Helm identity must be allowed to list StorageClasses. |
 | supervisor.affinity | object | `{}` | Affinity rules for the shared supervisor pod, rendered only when gatewayConfig selects supervisor_topology = "gateway" or "node". Top-level affinity applies only to the gateway pod. |
 | supervisor.autoscaling.behavior | object | `{"scaleDown":{"policies":[{"periodSeconds":120,"type":"Pods","value":1}],"stabilizationWindowSeconds":300}}` | HPA scaling behavior. Remove at most one member every two minutes, after a five-minute stabilization window, to allow ownership handoff. |
-| supervisor.autoscaling.enabled | bool | `false` | Enable memory-based autoscaling of the shared supervisor Deployment. Requires supervisor_topology = "gateway" and the Kubernetes resource metrics API (usually Metrics Server). When enabled, the HPA owns the replica count and supervisor.replicas is ignored. |
-| supervisor.autoscaling.maxReplicas | int | `4` | Maximum supervisor replicas. Must not exceed the gateway replica count * supervisor.pool.maxMembersPerGateway. |
+| supervisor.autoscaling.enabled | bool | `false` | Enable CPU/memory autoscaling of the shared supervisor Deployment, with capacity scaling when provider is keda. Requires supervisor_topology = "gateway". CPU/memory triggers use the resource metrics API (usually Metrics Server). When enabled, the HPA owns the replica count and supervisor.replicas is ignored. |
+| supervisor.autoscaling.maxReplicas | int | `4` | Maximum supervisor replicas. Must fit the minimum gateway count's capacity unless gateway KEDA capacity scaling is enabled, which uses the maximum gateway count. |
 | supervisor.autoscaling.minReplicas | int | `2` | Minimum supervisor replicas. Keep at least 2 for failover capacity. |
+| supervisor.autoscaling.provider | string | `"hpa"` | Replica controller: hpa (CPU/memory) or keda (CPU, memory, and allocated sandbox capacity). |
+| supervisor.autoscaling.targetCPUUtilizationPercentage | string | `nil` | Target CPU utilization against supervisor.resources.requests.cpu for either provider. Null disables the CPU trigger. |
+| supervisor.autoscaling.targetCapacityUtilizationPercentage | int | `75` | KEDA target allocated sandbox slots as a percentage of maxInstancesPerMember per replica. |
 | supervisor.autoscaling.targetMemoryAverageValue | string | `"512Mi"` | Target average memory working set per supervisor Pod, as a positive Kubernetes quantity. This is an absolute value, not a percentage of requests. Scaling up adds capacity for new sandboxes; it does not move existing sandboxes away from a busy member. |
 | supervisor.extraEnv | list | `[]` | Additional environment variables for shared supervisors, such as OPENSHELL_OTLP_METRICS_ENDPOINT. Entries can read from a Secret with valueFrom. The chart reserves OPENSHELL_METRICS_PORT and OPENSHELL_METRICS_BIND_ADDRESS. |
 | supervisor.image.digest | string | `""` | Supervisor image digest. When set, this takes precedence over tag. |
@@ -1067,7 +1120,7 @@ for peer identity policies, multi-node registrations, and authorization.
 | supervisor.pool.maxMembersPerGateway | int | `32` | Most supervisors one gateway replica serves, rendered as [openshell.gateway.supervisor_pool] max_members_per_gateway. Must be a positive integer. The pool runs at most gateway replicas times maxMembersPerGateway times maxInstancesPerMember sandboxes, never more than 131072. |
 | supervisor.priorityClassName | string | `""` | PriorityClass of the shared supervisor Pods, such as system-node-critical for node supervisors; empty omits it. |
 | supervisor.recoveryTimeoutSeconds | int | `60` | Seconds a sandbox workload stays frozen after losing its pool member's supervision before the sandbox runtime terminates it, rendered as [openshell.gateway.supervisor_pool] recovery_timeout_secs. Must be an integer from 30 to 300. Null leaves the gateway's pool default of 60 seconds. |
-| supervisor.replicas | int | `1` | Shared supervisor pool members, used only when gatewayConfig selects supervisor_topology = "gateway". The gateway always coordinates the shared supervisor as a high-availability pool: when a member fails or leaves, another member takes over its sandboxes without restarting their workloads. 1 has no failover; use 2 or more to survive losing a member. Only the supervisor Deployment's replica count depends on this value, so changing it neither restarts the gateway nor replaces running members. Ignored when supervisor.autoscaling.enabled is true or supervisor_topology = "node". Must not exceed replicaCount * supervisor.pool.maxMembersPerGateway. |
+| supervisor.replicas | int | `1` | Shared supervisor pool members, used only when gatewayConfig selects supervisor_topology = "gateway". The gateway always coordinates the shared supervisor as a high-availability pool: when a member fails or leaves, another member takes over its sandboxes without restarting their workloads. 1 has no failover; use 2 or more to survive losing a member. Only the supervisor Deployment's replica count depends on this value, so changing it neither restarts the gateway nor replaces running members. Ignored when supervisor.autoscaling.enabled is true or supervisor_topology = "node". Must fit the gateway capacity bound described in the High Availability guide. |
 | supervisor.requireIdentityToken | bool | `false` | Refuse gateway-topology supervisors that attach without their pod-bound identity token. The node topology always requires it. |
 | supervisor.resources | object | `{}` | Resources of each shared supervisor container, unset by default. Memory grows with the sandboxes a supervisor runs; for the default of 128 sandboxes, request 250m CPU and 768Mi memory, and allow for failover. Refer to Size Sandbox Capacity in the High Availability guide. |
 | supervisor.sandboxRuntime.boundaryPort | int | `5500` | Workload boundary TLS listener port. |

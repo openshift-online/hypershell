@@ -16,6 +16,8 @@ refresh material this helper loads:
 
 The credentials file stays on the host. Secret values reach `openshell` only
 through the child environment (`--secret-material-env`), never argv or logs.
+The seed credential of a new provider is named the same way: `--credential KEY`
+with the value in the environment variable `KEY` (SDLC-HOST-09.05).
 
 Usage:
   vertex_provider.py ensure --fullsend-dir DIR --credentials-file FILE \
@@ -37,6 +39,7 @@ PROFILE_FILE = 'profiles/google-cloud.yaml'
 PROVIDER_FILE = 'providers/hypershell-vertex.yaml'
 SA_KEY = 'GCP_SA_ACCESS_TOKEN'
 ADC_KEY = 'GCP_ADC_ACCESS_TOKEN'
+SEED_VALUE = 'pending-refresh'
 HEALTHY = {'refreshed', 'active', 'ok', 'healthy'}
 
 
@@ -101,8 +104,11 @@ def ensure_provider(openshell, creds, project, region):
     config = ['--config', f'project_id={project}'] + (['--config', f'region={region}'] if region else [])
     if not exists:
         # Seed a non-secret placeholder; the gateway replaces it on the first refresh.
+        # The CLI takes the key by name and reads its value from the environment
+        # variable of the same name (SDLC-HOST-09.05, AGT-EXT-01): OpenShell
+        # v0.1.14 rejects an inline --credential KEY=VALUE.
         openshell('provider', 'create', '--name', PROVIDER, '--type', PROFILE_ID, *config,
-                  '--credential', f'{creds["key"]}=pending-refresh')
+                  '--credential', creds['key'], env={creds['key']: SEED_VALUE})
     else:
         openshell('provider', 'update', PROVIDER, *config)
     args = ['provider', 'refresh', 'configure', PROVIDER, '--credential-key', creds['key'],

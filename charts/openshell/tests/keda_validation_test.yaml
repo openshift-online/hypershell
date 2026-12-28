@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: KEDA configuration validation
+templates:
+  - templates/autoscaling.yaml
+capabilities:
+  majorVersion: 1
+  minorVersion: 33
+values:
+  - ../ci/values-keda.yaml
+tests:
+  - it: rejects an unknown controller
+    set:
+      autoscaling.provider: unknown
+      supervisor.autoscaling.maxReplicas: 4
+    asserts:
+      - failedTemplate:
+          errorMessage: autoscaling.provider must be hpa or keda
+  - it: requires Prometheus
+    set:
+      keda.prometheus.serverAddress: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: keda.prometheus.serverAddress must be a Prometheus HTTP(S) URL
+  - it: requires the metrics endpoint
+    set:
+      metrics.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: KEDA autoscaling requires metrics.enabled = true
+  - it: rejects an allocation target above one hundred percent
+    set:
+      autoscaling.targetCapacityUtilizationPercentage: 101
+    asserts:
+      - failedTemplate:
+          errorMessage: autoscaling.targetCapacityUtilizationPercentage must be an integer between 1 and 100
+  - it: rejects zero allocation targets
+    set:
+      supervisor.autoscaling.targetCapacityUtilizationPercentage: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.autoscaling.targetCapacityUtilizationPercentage must be an integer between 1 and 100
+  - it: rejects CPU utilization without a CPU request
+    set:
+      supervisor.resources: null
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.autoscaling.targetCPUUtilizationPercentage requires a positive supervisor.resources.requests.cpu (or supervisor.resources.limits.cpu)
+  - it: rejects ambiguous memory targets
+    set:
+      autoscaling.targetMemoryUtilizationPercentage: 80
+    asserts:
+      - failedTemplate:
+          errorMessage: choose targetMemoryAverageValue or targetMemoryUtilizationPercentage, not both
+  - it: validates supervisor bounds against maximum gateway capacity
+    set:
+      autoscaling.maxReplicas: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.autoscaling.maxReplicas (6) exceeds autoscaling.maxReplicas (2) * supervisor.pool.maxMembersPerGateway (2) = 4; add gateway replicas or raise maxMembersPerGateway
+  - it: prevents removing multiple members before observing their departure
+    set:
+      supervisor.autoscaling.behavior.scaleDown.policies[0]:
+        type: Pods
+        value: 2
+        periodSeconds: 120
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.autoscaling.behavior.scaleDown must remove at most one Pod per period for KEDA membership safety
+  - it: prevents percentage removals with an unbounded batch size
+    set:
+      autoscaling.behavior.scaleDown.policies[0]:
+        type: Percent
+        value: 50
+        periodSeconds: 120
+    asserts:
+      - failedTemplate:
+          errorMessage: autoscaling.behavior.scaleDown must remove at most one Pod per period for KEDA membership safety
+  - it: waits for stale membership observations to expire between removals
+    set:
+      autoscaling.behavior.scaleDown.policies[0]:
+        type: Pods
+        value: 1
+        periodSeconds: 60
+    asserts:
+      - failedTemplate:
+          errorMessage: autoscaling.behavior.scaleDown.policies[0].periodSeconds must be at least 120 (max(30 seconds for membership expiry, membership_settle_secs) + snapshotMaxAgeSeconds + twice pollingInterval)
+  - it: preserves membership expiry safety when the timed guard is disabled
+    set:
+      gatewayConfig:
+        openshell.gateway:
+          membership_settle_secs: 0
+      autoscaling.behavior.scaleDown.policies[0]:
+        type: Pods
+        value: 1
+        periodSeconds: 119
+    asserts:
+      - failedTemplate:
+          errorMessage: autoscaling.behavior.scaleDown.policies[0].periodSeconds must be at least 120 (max(30 seconds for membership expiry, membership_settle_secs) + snapshotMaxAgeSeconds + twice pollingInterval)
+  - it: accounts for a longer configured guard between removals
+    set:
+      gatewayConfig:
+        openshell.gateway:
+          membership_settle_secs: 90
+    asserts:
+      - failedTemplate:
+          errorMessage: autoscaling.behavior.scaleDown.policies[0].periodSeconds must be at least 180 (max(30 seconds for membership expiry, membership_settle_secs) + snapshotMaxAgeSeconds + twice pollingInterval)
+  - it: rejects a negative membership settling interval
+    set:
+      gatewayConfig:
+        openshell.gateway:
+          membership_settle_secs: -1
+    asserts:
+      - failedTemplate:
+          errorMessage: gatewayConfig.openshell.gateway.membership_settle_secs must be an integer between 0 and 4294967295
+  - it: rejects a fractional membership settling interval
+    set:
+      gatewayConfig:
+        openshell.gateway:
+          membership_settle_secs: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: gatewayConfig.openshell.gateway.membership_settle_secs must be an integer between 0 and 4294967295
+  - it: accepts disabling only the timed guard
+    set:
+      gatewayConfig:
+        openshell.gateway:
+          membership_settle_secs: 0
+    asserts:
+      - isKind:
+          of: ScaledObject
+        documentIndex: 0
+  - it: disallows removing the KEDA scale-in policy
+    set:
+      autoscaling.behavior.scaleDown: null
+    asserts:
+      - failedTemplate:
+          errorMessage: 'autoscaling.behavior.scaleDown requires exactly one Pods policy with value 1 for KEDA membership safety, or selectPolicy: Disabled'
+  - it: supports disabling scale-in altogether
+    set:
+      autoscaling.behavior.scaleDown.selectPolicy: Disabled
+      autoscaling.behavior.scaleDown.policies: null
+    asserts:
+      - equal:
+          path: spec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.selectPolicy
+          value: Disabled
+        documentIndex: 0

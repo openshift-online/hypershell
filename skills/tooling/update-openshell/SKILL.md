@@ -684,6 +684,7 @@ does, the item is `needs-decision`:
 | Gateway interceptor method allowlist | The gateway rejects an interceptor binding to a method outside its allowlist, and an older gateway can crash on it | upstream `crates/openshell-gateway-interceptors/src/routes.rs`; `internal/policyinterceptor/` bindings and `bindings_test.go` |
 | Gateway database migrations | Each gateway migrates its own PostgreSQL database on start, forward only. A rollback to an older tag then runs against a newer schema | `crates/openshell-server/migrations/postgres/`; per-gateway database (`openshell-gateway-database.spec.md`). Record new migrations in the impact report so a rollback decision knows about them |
 | Image availability on Quay | A midstream tag can exist on GitHub before all its images are on Quay | Check gateway, supervisor, sandbox and CLI for the target tag (Step 1); pin the newest tag that has all four |
+| CLI flags used by HyperShell scripts | A breaking CLI change (`fix(cli)!` or `feat(cli)!` in the range) fails a HyperShell caller only at run time: no build, chart or unit test notices. The hosted workflow installs the CLI from `FULLSEND_OPENSHELL_VERSION`, and the upgrade test's `fresh` phase drives the new gateway with the new CLI. Find them with `git log --oneline <CURRENT_TAG>..<TARGET_TAG> \| grep -E '\(cli\)!:'` | `.hypershell/execute-sdlc/{vertex_provider,github_provider,hosted_dispatch}.py`, `scripts/openshell-upgrade-test/{run,lib}.sh` (`make_provider`, `osh`), the web-console runbook commands (`components/web-console/app/application/docs/runbook-commands.ts`), the gateway connect help (`components/cli/pkg/gatewayconnect/gatewayconnect.go`, `--from-gcloud-adc`), the gateway UI connection steps (`packages/gateway-management-ui/src/gateways/{gateway-connections.ts,gateway-connection-steps.tsx}`, `--from-existing`, `--from-gcloud-adc`), `tests/e2e/cli_parity_phases.go` (`--runtime-credentials`), the env forwarding in `scripts/install-openshell.sh`, `skills/deploy/ibm-cluster/SKILL.md`, and the external fullsend binary pinned by `FULLSEND_VERSION` in `.github/workflows/fullsend.yml` (its `internal/sandbox/sandbox.go` builds `provider create`/`update` arguments). Grep every `--credential` and `--from-*`, and pass credentials by name only (AGT-EXT-01) |
 
 Note: there is no `components/control-plane/manifests/gateway/` directory in
 the current architecture (a 2026-11-04 correction - see the Learnings log).
@@ -732,6 +733,53 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.14-rhaiv.0 (2026-12-28, v0.1.13-rhaiv.3 -> v0.1.14-rhaiv.0, Fullsend
+  code phase of #1614 on spec PR #1615):** Two caller fixes and a chart patch
+  refresh. No control-plane behavior change.
+  - **Breaking CLI change.** Upstream #6844 (`fix(cli)!`) rejects an inline
+    `--credential KEY=VALUE` on `provider create` and `provider update`; the
+    CLI reads the value of `--credential KEY` from the environment variable
+    `KEY`. The v0.1.13 CLI accepts the name-only form too, so the fix works on
+    both releases. Two callers used the inline form:
+    `.hypershell/execute-sdlc/vertex_provider.py` (the seed credential of a
+    new `hypershell-vertex` provider, SDLC-HOST-09.05) and `make_provider` in
+    `scripts/openshell-upgrade-test/run.sh`. In container mode `osh` passed
+    the CLI only `HOME` and `OPENSHELL_GATEWAY_INSECURE`, so it now forwards
+    `ECHO_PASSWORD` by name when set. `scripts/test_vertex_provider.py` and
+    `scripts/openshell-upgrade-test/helpers_test.sh` assert that no value is in
+    the arguments. The control plane does not run the `openshell` CLI, so
+    AGT-EXT-01 needed no Go change. The fullsend binary pinned at v0.55.0 already
+    passes `--credential KEY` with the value in the child environment, and
+    `KEY=` only for an empty value, which v0.1.14 still accepts (on update it
+    removes the credential, as before). Added "CLI flags used by HyperShell
+    scripts" to the Contract surfaces: a CLI break fails no build or chart
+    test.
+  - **Patch refresh.** The `values.yaml` hunk of `0001-service-http-port.patch`
+    did not apply: upstream #6807 rewrote its context line, the
+    `service.appProtocol` comment ("gateway, peer, and per-replica Service API
+    ports"). Only the context line changed; the patch was regenerated from a
+    pristine chart so its line numbers are exact. `0002` applies at an
+    offset; `0003` applies exactly. The new `tests/service_app_protocol_test.yaml` asserts only
+    `spec.ports[0]`, so the `http` port does not break it.
+  - **Rendered objects.** With the controller's computed values in managed,
+    shared and operator mode, `helm template` of the old and new charts
+    differ only in the random KEK (the live chart keeps the existing Secret
+    through `lookup`), a quoted `appProtocol: "grpc"` on the peer headless
+    Service (the same string), and the empty `hpa.yaml`/`supervisor-hpa.yaml`
+    headers, now `autoscaling.yaml` (upstream #6587, #6864; autoscaling stays
+    off). Existing gateways see only the image tags change.
+  - **Range.** 55 commits. The `routes.rs`, migration, RBAC, `_toml.tpl` and
+    `service.yaml` diffs are empty; the proto changes add fields only. A
+    rollback to v0.1.13-rhaiv.3 is a tag change only.
+  - **Images.** Quay was reachable. Gateway, supervisor, sandbox and CLI exist
+    for the tag, and the ROKS mirror digests were refreshed. Console stays on
+    v0.1.6 (line 0.1, digest equals the pin).
+  - **Tooling.** `helm` and the `helm-unittest` plugin were built from source;
+    `helm unittest charts/openshell` passed 710 of 710 tests.
+  - **Coverage gap.** The live upgrade test still skips the managed service
+    exposure checks until #1497 is done, so a green run does not prove
+    OSG-SVCX-06, OSG-SVXT-07 or OSG-RTXT-01.
 
 - **v0.1.13-rhaiv.3 (2026-12-22, v0.1.13-rhaiv.2 -> v0.1.13-rhaiv.3, Fullsend
   code phase of #1590 on spec PR #1591):** Chart patch refresh and a new

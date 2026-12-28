@@ -3,7 +3,7 @@
 
 suite: gateway autoscaling
 templates:
-  - templates/hpa.yaml
+  - templates/autoscaling.yaml
   - templates/deployment.yaml
   - templates/statefulset.yaml
   - templates/gateway-config.yaml
@@ -13,7 +13,7 @@ release:
 
 tests:
   - it: renders no HorizontalPodAutoscaler by default
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     asserts:
       - hasDocuments:
           count: 0
@@ -26,7 +26,7 @@ tests:
           value: 1
 
   - it: renders an autoscaling/v2 HPA targeting the Deployment from the CI overlay
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     values:
       - ../ci/values-autoscaling.yaml
     asserts:
@@ -91,7 +91,7 @@ tests:
           path: spec.replicas
 
   - it: renders memory utilization only when configured
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     values:
       - ../ci/values-autoscaling.yaml
     set:
@@ -108,7 +108,7 @@ tests:
                 averageUtilization: 70
 
   - it: renders only custom metrics when utilization targets are disabled
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     set:
       workload.kind: deployment
       server.externalDbSecret: my-pg-secret
@@ -131,7 +131,7 @@ tests:
           value: Pods
 
   - it: merges a scale-up policy with the default scale-down behavior
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     values:
       - ../ci/values-autoscaling.yaml
     set:
@@ -147,7 +147,7 @@ tests:
           value: 300
 
   - it: omits behavior when set to null
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     values:
       - ../ci/values-autoscaling.yaml
     set:
@@ -157,7 +157,7 @@ tests:
           path: spec.behavior
 
   - it: targets a multi-replica StatefulSet with the explicit override
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     set:
       server.externalDbSecret: my-pg-secret
       workload.allowMultiReplicaStatefulSet: true
@@ -215,7 +215,7 @@ tests:
       autoscaling.maxReplicas: 1
     asserts:
       - failedTemplate:
-          errorPattern: "autoscaling.maxReplicas must be greater than or equal to autoscaling.minReplicas"
+          errorPattern: "autoscaling.maxReplicas must be an integer greater than or equal to minReplicas"
 
   - it: fails when minReplicas is below one
     template: templates/statefulset.yaml
@@ -225,7 +225,7 @@ tests:
       autoscaling.minReplicas: 0
     asserts:
       - failedTemplate:
-          errorPattern: "autoscaling.minReplicas must be at least 1"
+          errorPattern: "autoscaling.minReplicas must be an integer of at least 1"
 
   - it: fails when no autoscaling metric is configured
     template: templates/statefulset.yaml
@@ -236,7 +236,7 @@ tests:
       autoscaling.targetCPUUtilizationPercentage: null
     asserts:
       - failedTemplate:
-          errorPattern: "autoscaling.enabled requires targetCPUUtilizationPercentage, targetMemoryUtilizationPercentage, or autoscaling.metrics"
+          errorPattern: "autoscaling.enabled requires at least one metric target"
 
   - it: fails when a CPU target has no CPU request
     template: templates/statefulset.yaml
@@ -329,7 +329,7 @@ tests:
           errorPattern: "autoscaling.targetMemoryUtilizationPercentage requires a positive resources.requests.memory"
 
   - it: accepts CPU and memory limits in place of requests
-    template: templates/hpa.yaml
+    template: templates/autoscaling.yaml
     set:
       workload.kind: deployment
       server.externalDbSecret: my-pg-secret

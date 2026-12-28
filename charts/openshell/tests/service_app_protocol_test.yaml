@@ -4,11 +4,36 @@ suite: gateway Service appProtocol
 templates:
   - templates/service.yaml
   - templates/replica-services.yaml
+  - templates/peer-service.yaml
 release:
   name: openshell
   namespace: my-namespace
 
 tests:
+  - it: uses the same opaque TCP hint for peer traffic inside a service mesh
+    template: templates/peer-service.yaml
+    set:
+      service.appProtocol: tcp
+    asserts:
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: tcp
+
+  - it: omits the peer protocol hint when explicitly empty
+    template: templates/peer-service.yaml
+    set:
+      service.appProtocol: ""
+    asserts:
+      - notExists:
+          path: spec.ports[0].appProtocol
+
+  - it: retains the default peer protocol hint
+    template: templates/peer-service.yaml
+    asserts:
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: grpc
+
   - it: defaults the gateway Service gRPC port to appProtocol grpc
     template: templates/service.yaml
     asserts:
