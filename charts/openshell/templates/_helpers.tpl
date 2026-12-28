@@ -552,13 +552,20 @@ node topology defaults to more than the kubelet's default maxPods.
 {{- end }}
 
 {{/*
-Refuse more supervisors than the fewest gateway replicas can serve:
+Refuse more supervisors than the gateway replica bound can serve:
 supervisor.replicas, or supervisor.autoscaling.maxReplicas, must not exceed
-the gateway replica count * supervisor.pool.maxMembersPerGateway.
+the gateway replica count * supervisor.pool.maxMembersPerGateway. A gateway
+KEDA capacity trigger uses the maximum gateway count because it grows that
+pool; resource-only scaling uses the minimum.
 */}}
 {{- define "openshell.validateSupervisorMembers" -}}
 {{- $members := int64 (include "openshell.supervisorMaxMembersPerGateway" .) -}}
 {{- $gateways := int64 (include "openshell.minReplicas" .) -}}
+{{- $gatewaySource := include "openshell.minReplicasSource" . -}}
+{{- if and (eq (include "openshell.autoscalingEnabled" .) "true") (eq (include "openshell.autoscalingProvider" .Values.autoscaling) "keda") (include "openshell.capacityScalingEnabled" (dict "root" . "settings" .Values.autoscaling)) -}}
+{{- $gateways = int64 (include "openshell.maxReplicas" .) -}}
+{{- $gatewaySource = include "openshell.maxReplicasSource" . -}}
+{{- end -}}
 {{- $served := mul $gateways $members -}}
 {{- $source := "supervisor.replicas" -}}
 {{- $supervisors := 0 -}}
@@ -569,7 +576,7 @@ the gateway replica count * supervisor.pool.maxMembersPerGateway.
 {{- $supervisors = int64 (include "openshell.supervisorReplicas" .) -}}
 {{- end -}}
 {{- if gt $supervisors $served -}}
-{{- fail (printf "%s (%d) exceeds %s (%d) * supervisor.pool.maxMembersPerGateway (%d) = %d; add gateway replicas or raise maxMembersPerGateway" $source $supervisors (include "openshell.minReplicasSource" .) $gateways $members $served) -}}
+{{- fail (printf "%s (%d) exceeds %s (%d) * supervisor.pool.maxMembersPerGateway (%d) = %d; add gateway replicas or raise maxMembersPerGateway" $source $supervisors $gatewaySource $gateways $members $served) -}}
 {{- end -}}
 {{- end }}
 
@@ -929,16 +936,34 @@ Validate chart values that Helm would otherwise accept silently.
 {{- if and (include "openshell.supervisorEnabled" .) (get $kubernetes "provider_spiffe_workload_api_socket_path") (empty $broker) -}}
 {{- fail "shared supervisor SPIFFE grants require spiffe_broker; remove provider_spiffe_workload_api_socket_path from the shared supervisor" -}}
 {{- end -}}
-{{- if $broker -}}
-{{- if not (include "openshell.supervisorEnabled" .) -}}
-{{- fail "spiffe_broker requires supervisor_topology=gateway or node" -}}
+{{- if hasKey $kubernetes "provider_spiffe_identity_source" -}}
+{{- $source := get $kubernetes "provider_spiffe_identity_source" -}}
+{{- $socket := get $kubernetes "provider_spiffe_workload_api_socket_path" -}}
+{{- if not (has $source (list "gateway" "workload_api")) -}}
+{{- fail "provider_spiffe_identity_source must be gateway or workload_api" -}}
+{{- else if eq $source "gateway" -}}
+{{- if empty $broker -}}
+{{- fail "provider_spiffe_identity_source=gateway requires openshell.gateway.spiffe_broker" -}}
 {{- end -}}
+{{- if $socket -}}
+{{- fail "provider_spiffe_identity_source=gateway conflicts with provider_spiffe_workload_api_socket_path" -}}
+{{- end -}}
+{{- if and (not (include "openshell.supervisorEnabled" .)) (or .Values.server.disableTls (not (hasPrefix "https://" (get $kubernetes "grpc_endpoint")))) -}}
+{{- fail "provider_spiffe_identity_source=gateway requires gateway TLS and an HTTPS grpc_endpoint" -}}
+{{- end -}}
+{{- else if include "openshell.supervisorEnabled" . -}}
+{{- fail "provider_spiffe_identity_source=workload_api requires dedicated supervisors" -}}
+{{- else if empty $socket -}}
+{{- fail "provider_spiffe_identity_source=workload_api requires provider_spiffe_workload_api_socket_path" -}}
+{{- end -}}
+{{- end -}}
+{{- if $broker -}}
 {{- include "openshell.validateSpiffeBroker" (dict "broker" $broker) -}}
 {{- end -}}
 {{- if hasKey (get (.Values.gatewayConfig | default dict) "openshell.drivers.kubernetes" | default dict) "shared_supervisor" -}}
 {{- fail "shared_supervisor is rendered by the chart; set only supervisor_topology" -}}
 {{- end -}}
-{{- include "openshell.validateSupervisorAutoscaling" . -}}
+{{- include "openshell.validateAutoscalers" . -}}
 {{- $pdb := get (.Values.supervisor | default dict) "podDisruptionBudget" | default dict -}}
 {{- if not (kindIs "map" $pdb) -}}
 {{- fail "supervisor.podDisruptionBudget must be a map" -}}
@@ -963,7 +988,6 @@ Validate chart values that Helm would otherwise accept silently.
 {{- if and (eq $workloadKind "deployment") (not .Values.server.externalDbSecret) -}}
 {{- fail "workload.kind=deployment requires server.externalDbSecret; use workload.kind=statefulset for the default SQLite database." -}}
 {{- end -}}
-{{- include "openshell.validateAutoscaling" . -}}
 {{- if and (gt $maxReplicas 1) (not .Values.server.externalDbSecret) -}}
 {{- fail (printf "%s > 1 requires server.externalDbSecret; multiple gateway replicas cannot share the default per-pod SQLite database." $maxReplicasSource) -}}
 {{- end -}}

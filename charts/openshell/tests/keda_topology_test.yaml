@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: Gateway KEDA is independent of supervisor topology
+release:
+  name: openshell
+  namespace: openshell
+templates:
+  - templates/autoscaling.yaml
+  - templates/supervisor.yaml
+capabilities:
+  majorVersion: 1
+  minorVersion: 33
+values:
+  - fixtures/keda-resource-only-values.yaml
+tests:
+  - it: renders only a gateway scaler for dedicated supervisors
+    template: templates/autoscaling.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.scaleTargetRef.name
+          value: openshell
+      - lengthEqual:
+          path: spec.triggers
+          count: 3
+      - equal:
+          path: spec.triggers[2].name
+          value: membership-guard
+      - notMatchRegex:
+          path: spec.triggers[2].metadata.query
+          pattern: supervisor_pool
+      - matchRegex:
+          path: spec.triggers[2].metadata.query
+          pattern: gateway_membership_stable
+  - it: renders no shared supervisor workload in dedicated mode
+    template: templates/supervisor.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: allows gateway resource scaling with shared supervisor Deployments
+    template: templates/autoscaling.yaml
+    set:
+      autoscaling.targetCapacityUtilizationPercentage: null
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - hasDocuments:
+          count: 1
+      - lengthEqual:
+          path: spec.triggers
+          count: 3
+      - matchRegex:
+          path: spec.triggers[2].metadata.query
+          pattern: supervisor_pool_max_members_per_gateway
+  - it: allows gateway resource scaling with a supervisor DaemonSet
+    template: templates/autoscaling.yaml
+    set:
+      autoscaling.targetCapacityUtilizationPercentage: null
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.scaleTargetRef.kind
+          value: Deployment
+      - matchRegex:
+          path: spec.triggers[2].metadata.query
+          pattern: supervisor_pool_max_members_per_gateway
+  - it: leaves the node supervisor as a DaemonSet without replicas
+    template: templates/supervisor.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - isKind:
+          of: DaemonSet
+      - notExists:
+          path: spec.replicas
+  - it: enables gateway capacity scaling by default with node supervisors
+    template: templates/autoscaling.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - hasDocuments:
+          count: 1
+      - lengthEqual:
+          path: spec.triggers
+          count: 4
+      - equal:
+          path: spec.triggers[2].name
+          value: capacity
+      - equal:
+          path: spec.triggers[2].metadata.threshold
+          value: "0.75"
+      - matchRegex:
+          path: spec.triggers[2].metadata.query
+          pattern: supervisor_pool_members
+      - matchRegex:
+          path: spec.triggers[3].metadata.query
+          pattern: supervisor_pool_downscale_safe
+  - it: enables gateway capacity scaling by default with shared supervisor Deployments
+    template: templates/autoscaling.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - hasDocuments:
+          count: 1
+      - lengthEqual:
+          path: spec.triggers
+          count: 4
+      - equal:
+          path: spec.triggers[2].name
+          value: capacity
+      - equal:
+          path: spec.triggers[2].metadata.threshold
+          value: "0.75"
+      - matchRegex:
+          path: spec.triggers[3].metadata.query
+          pattern: supervisor_pool_max_members_per_gateway
+  - it: bounds supervisor replicas by maximum gateways with the default capacity trigger
+    template: templates/autoscaling.yaml
+    set:
+      supervisor.autoscaling.enabled: true
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.triggers[2].name
+          value: capacity
+        documentIndex: 0
+      - equal:
+          path: spec.maxReplicas
+          value: 6
+        documentIndex: 1

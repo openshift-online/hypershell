@@ -6,7 +6,5 @@
 gatewayConfig:
   openshell.drivers.kubernetes:
     warm_pool:
-      enabled: true
-      revision: 2
       max_size: 2
       refill_per_pass: 2

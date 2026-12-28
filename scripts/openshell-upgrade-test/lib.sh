@@ -332,6 +332,10 @@ osh() {
     extra=${UPGRADE_TEST_CLI_RUN_ARGS}
     [[ -z "${extra}" && "${UPGRADE_TEST_DRIVER}" == kind ]] && extra=$(kind_cli_run_args "${host}" "${issuer}")
     chmod -R a+rwX "${dir}"
+    # A provider credential reaches the CLI only through its environment
+    # (--credential KEY reads KEY), so pass it on by name; the value stays off
+    # the engine's command line.
+    [[ -n "${ECHO_PASSWORD:-}" ]] && extra="${extra} -e ECHO_PASSWORD"
     # shellcheck disable=SC2086  # extra is a list of engine arguments
     "${CONTAINER_ENGINE}" run --rm ${extra} \
       -v "${dir}:/home/cli:Z" -v "${WORK}:/work:ro,Z" -w /work \

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+workload:
+  kind: deployment
+server:
+  disableTls: false
+  externalDbSecret: openshell-e2e-postgres-credentials
+gatewayConfig:
+  openshell.drivers.kubernetes:
+    supervisor_topology: gateway
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi
+autoscaling:
+  enabled: true
+  provider: keda
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 80
+  targetMemoryAverageValue: 768Mi
+  targetCapacityUtilizationPercentage: 75
+supervisor:
+  metrics:
+    enabled: true
+  pool:
+    maxInstancesPerMember: 4
+    maxMembersPerGateway: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+  autoscaling:
+    enabled: true
+    provider: keda
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 80
+    targetMemoryAverageValue: 512Mi
+    targetCapacityUtilizationPercentage: 75
+keda:
+  prometheus:
+    serverAddress: http://openshell-prometheus-server.observability.svc.cluster.local

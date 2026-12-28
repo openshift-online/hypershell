@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Overlay values-keda.yaml. Real allocations are the only scaling trigger,
+# so a passing E2E test cannot be explained by unrelated CPU/memory load.
+resources:
+  requests:
+    memory: 128Mi
+autoscaling:
+  targetCPUUtilizationPercentage: null
+  targetMemoryAverageValue: null
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+    scaleDown:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+supervisor:
+  resources:
+    requests:
+      memory: 128Mi
+  autoscaling:
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: null
+    targetMemoryAverageValue: null
+    behavior:
+      scaleUp:
+        stabilizationWindowSeconds: 0
+      scaleDown:
+        stabilizationWindowSeconds: 60
+        policies:
+          - type: Pods
+            value: 1
+            periodSeconds: 60
+keda:
+  pollingInterval: 5
+  prometheus:
+    snapshotMaxAgeSeconds: 20

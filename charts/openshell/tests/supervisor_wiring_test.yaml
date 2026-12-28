@@ -10,6 +10,82 @@ release:
   name: openshell
   namespace: gateway
 tests:
+  - it: renders gateway identity for dedicated supervisors
+    template: templates/gateway-config.yaml
+    values: [../ci/values-dedicated-spiffe.yaml]
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: 'provider_spiffe_identity_source\s*=\s*"gateway"'
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: 'supervisor_topology|provider_spiffe_workload_api_socket_path'
+  - it: allows staging the broker without switching dedicated supervisors
+    template: templates/gateway-config.yaml
+    set:
+      gatewayConfig:
+        openshell.gateway.spiffe_broker:
+          spiffe_id_prefix: spiffe://example.org/openshell
+          endpoint: https://spire-broker.spire.svc:8443
+          server_spiffe_id: spiffe://example.org/spire/agent/node
+          workload_api_socket_path: /spiffe-workload-api/spire-agent.sock
+    asserts:
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: 'provider_spiffe_identity_source'
+  - it: rejects a supervisor socket with gateway identity
+    template: templates/statefulset.yaml
+    values: [../ci/values-dedicated-spiffe.yaml]
+    set:
+      server.providerTokenGrants.spiffe.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "provider_spiffe_identity_source=gateway conflicts with provider_spiffe_workload_api_socket_path"
+  - it: rejects a plaintext endpoint for gateway provider tokens
+    template: templates/statefulset.yaml
+    values: [../ci/values-dedicated-spiffe.yaml]
+    set:
+      server.grpcEndpoint: http://gateway:8080
+    asserts:
+      - failedTemplate:
+          errorMessage: "provider_spiffe_identity_source=gateway requires gateway TLS and an HTTPS grpc_endpoint"
+  - it: rejects unknown identity source
+    template: templates/statefulset.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          provider_spiffe_identity_source: auto
+    asserts:
+      - failedTemplate:
+          errorMessage: "provider_spiffe_identity_source must be gateway or workload_api"
+  - it: rejects gateway identity without a broker
+    template: templates/statefulset.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          provider_spiffe_identity_source: gateway
+    asserts:
+      - failedTemplate:
+          errorMessage: "provider_spiffe_identity_source=gateway requires openshell.gateway.spiffe_broker"
+  - it: rejects explicit Workload API without a socket
+    template: templates/statefulset.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          provider_spiffe_identity_source: workload_api
+    asserts:
+      - failedTemplate:
+          errorMessage: "provider_spiffe_identity_source=workload_api requires provider_spiffe_workload_api_socket_path"
+  - it: rejects Workload API on a shared supervisor
+    template: templates/statefulset.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          provider_spiffe_identity_source: workload_api
+          supervisor_topology: gateway
+    asserts:
+      - failedTemplate:
+          errorMessage: "provider_spiffe_identity_source=workload_api requires dedicated supervisors"
   - it: accepts a cluster-scoped Broker peer prefix
     template: templates/statefulset.yaml
     set:

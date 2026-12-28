@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: Gateway topology and capacity trigger validation
+templates:
+  - templates/autoscaling.yaml
+capabilities:
+  majorVersion: 1
+  minorVersion: 33
+values:
+  - fixtures/keda-resource-only-values.yaml
+tests:
+  - it: rejects supervisor autoscaling for dedicated supervisors
+    template: templates/autoscaling.yaml
+    set:
+      supervisor.autoscaling.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.autoscaling.enabled requires supervisor_topology = gateway
+  - it: rejects supervisor autoscaling for node supervisors
+    template: templates/autoscaling.yaml
+    set:
+      supervisor.autoscaling.enabled: true
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: node
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.autoscaling.enabled requires supervisor_topology = gateway
+  - it: rejects a resource-only scaler with no resource targets
+    template: templates/autoscaling.yaml
+    set:
+      autoscaling.targetCPUUtilizationPercentage: null
+      autoscaling.targetMemoryAverageValue: null
+    asserts:
+      - failedTemplate:
+          errorMessage: autoscaling requires at least one CPU, memory, or capacity target
+  - it: bounds supervisor replicas by minimum gateways without a capacity trigger
+    template: templates/autoscaling.yaml
+    set:
+      supervisor.autoscaling.enabled: true
+      autoscaling.targetCapacityUtilizationPercentage: null
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.autoscaling.maxReplicas (6) exceeds autoscaling.minReplicas (2) * supervisor.pool.maxMembersPerGateway (2) = 4; add gateway replicas or raise maxMembersPerGateway

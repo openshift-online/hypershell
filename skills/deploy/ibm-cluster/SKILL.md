@@ -261,17 +261,17 @@ unnecessary:
 skopeo copy --remove-signatures --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
   docker://docker.io/library/postgres:18 docker://$REG/openshift/postgres:18
 # Source images are pinned by digest, read from the Quay tag API on the
-# v0.1.13-rhaiv.3 bump (gateway, supervisor and sandbox of tag v0.1.13-rhaiv.3).
+# v0.1.14-rhaiv.0 bump (gateway, supervisor and sandbox of tag v0.1.14-rhaiv.0).
 # skopeo rejects a reference with both a tag and a digest, so the source names
 # only the digest and the destination keeps the tag. When a bump run cannot
 # reach Quay, use tag-only sources (a mutable last-resort fallback) and say so
 # here; never pair a new tag with an old digest.
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-gateway@sha256:dfb915221d010db7e4549ba55b472d0933815a0d7876ef8aede77116a329eb84    docker://$REG/openshift/openshell-gateway:v0.1.13-rhaiv.3
+  docker://quay.io/opendatahub/odh-openshell-gateway@sha256:7be06e9ea8fc9fbfe4d8e54e78601a16daeab867fe386612dd728f49c6f99786    docker://$REG/openshift/openshell-gateway:v0.1.14-rhaiv.0
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-supervisor@sha256:b5bed02d92c4ce6138d31aee741a8cc7adb0e81d25b716857bf9d90254e2e533 docker://$REG/openshift/openshell-supervisor:v0.1.13-rhaiv.3
+  docker://quay.io/opendatahub/odh-openshell-supervisor@sha256:e6057114b329d4572d47fc2877e0e1444bdbef64c49a828ef4b6ed78ec956741 docker://$REG/openshift/openshell-supervisor:v0.1.14-rhaiv.0
 skopeo copy --dest-tls-verify=false --dest-creds "pusher:$(oc -n hypershell create token pusher)" \
-  docker://quay.io/opendatahub/odh-openshell-sandbox@sha256:4f5c5cf24da7fd3ce69aebdbe0edfc42631757acbc2abe9142aa4bd909b40af8 docker://$REG/openshift/openshell-sandbox-runtime:v0.1.13-rhaiv.3
+  docker://quay.io/opendatahub/odh-openshell-sandbox@sha256:d2b399d0eb01e169586ba7c3c2c5244c9b06eb2234f514e8bcb71238c0ea668c docker://$REG/openshift/openshell-sandbox-runtime:v0.1.14-rhaiv.0
 oc -n openshift get is    # expect openshell-gateway, openshell-supervisor, openshell-sandbox-runtime, postgres
 ```
 

@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+# Child sandboxes on, for the child-sandboxes feature suite. The gateway also
+# writes its OCSF events as JSONL to a directory on the node, where the suite
+# reads the audit event of an MCP tool call. The directory must exist and be
+# writable by the gateway's user (UID 1000).
+gatewayConfig:
+  openshell.gateway:
+    experimental_enable_child_sandboxes: true
+
+server:
+  extraEnv:
+    - name: OPENSHELL_OCSF_JSON
+      value: "1"
+    - name: OPENSHELL_OCSF_LOG_DIR
+      value: /var/log/openshell/ocsf
+  extraVolumes:
+    - name: ocsf-jsonl
+      hostPath:
+        path: /var/lib/openshell-test/ocsf
+        type: Directory
+  extraVolumeMounts:
+    - name: ocsf-jsonl
+      mountPath: /var/log/openshell/ocsf

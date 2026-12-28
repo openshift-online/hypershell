@@ -45,7 +45,7 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_AWS_REGION` | variable | no | `us-east-1` | Region of the credential secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | variable | no | `hypershell/fullsend/github-app/` | Secrets Manager name prefix; the secret for a role is `<prefix><role>` |
 | `FULLSEND_AWS_SECRET_ROOT` | variable | no | `hypershell/fullsend/` | Prefix of the `vertex` (SDLC-HOST-09) and `jira` (SDLC-HOST-10) secrets |
-| `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.13-rhaiv.3` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
+| `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.14-rhaiv.0` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
 | `FULLSEND_API_URL` | variable | no | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the run's gateway and serves the CI token broker (SDLC-HOST-08) |
 | `FULLSEND_SERVICE_ACCOUNT` | variable | no | `fullsend-hosted` | PlatformServiceAccount the run acts as through the CI token broker (SDLC-HOST-08) |
 | `FULLSEND_CI_PROVIDER` | variable | no | `github-actions` | `CIProvider` name the workflow sends to the CI token broker |
@@ -548,7 +548,12 @@ Vertex endpoints and credential inspection policy.
 
 Before the run's agents start, the workflow SHALL create or update that
 provider on the gateway and load the service-account key from the
-`<root>vertex` secret as its refresh material. The gateway itself SHALL mint
+`<root>vertex` secret as its refresh material. When the provider does not yet
+exist, the workflow SHALL create it with a non-secret seed value for its
+credential key, passed by name (`--credential KEY`) with the value in the
+environment variable `KEY` of the `openshell` process, never as an inline
+`KEY=value` argument (AGT-EXT-01). The gateway replaces the seed on its first
+refresh. The gateway itself SHALL mint
 and refresh the access token from that material for the life of the run. The
 key SHALL exist only in AWS Secrets Manager, on the runner, and on the gateway,
 never in the repository, its GitHub secrets, logs, or a sandbox. The service
@@ -573,6 +578,14 @@ reference that variable.
 - GIVEN an agent run that lasts longer than one Google access token's lifetime
 - WHEN the token nears expiry
 - THEN the gateway SHALL refresh it from its refresh material without the runner or the sandbox taking part
+
+#### Scenario: SDLC-HOST-09.05 -- First run creates the provider with a named seed credential
+
+- GIVEN a run's gateway that has no `hypershell-vertex` provider
+- WHEN the workflow creates the provider before the agents start
+- THEN the `openshell provider create` arguments SHALL contain `--credential` followed by the credential key alone
+- AND the seed value SHALL reach the CLI only through the environment variable that has that key's name
+- AND the creation SHALL succeed with the pinned OpenShell CLI
 
 ### Requirement: SDLC-HOST-10 -- Lifecycle mode and Jira credential
 
