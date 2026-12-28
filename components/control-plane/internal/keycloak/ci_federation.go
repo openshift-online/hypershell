@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -250,30 +249,6 @@ func (c *Client) EnsureCIFederation(ctx context.Context, spec CIFederationSpec) 
 	return nil
 }
 
-// DeleteCIFederation revokes a CITrust. It removes the per-trust subject mapper
-// (a), which is the authoritative revocation: the deleted subject can no longer
-// land in the trust's group, so it holds no role and is rejected default-deny
-// (the CITrust-delete-revokes-exchange requirement). The per-trust group and its
-// role binding (c) and the gateway client's exchange opt-in (b) are left in
-// place: the empty group grants nothing without a matching subject mapper, and
-// the exchange opt-in is shared by every trust on the gateway client.
-//
-// Tolerant delete: an empty idp_alias or trust id means there is nothing this
-// reconciler can resolve to revoke (e.g. the CIProvider was already torn down, so
-// its adopted alias is unknowable), and an already-gone mapper is a no-op. Since
-// the WatchCITrusts stream does not resync deletes, a hard error here would wedge
-// the delete forever, so these are treated as already-revoked rather than failed.
-func (c *Client) DeleteCIFederation(ctx context.Context, spec CIFederationSpec) error {
-	if spec.IdpAlias == "" || spec.TrustID == "" {
-		slog.InfoContext(ctx, "Keycloak CI federation delete has no idp_alias to resolve, nothing to revoke", "trust_id", spec.TrustID)
-		return nil
-	}
-	if err := c.deleteCITrustIdpMapper(ctx, spec.IdpAlias, spec.TrustID); err != nil {
-		return fmt.Errorf("delete CI trust subject mapper: %w", err)
-	}
-	return nil
-}
-
 func (s CIFederationSpec) validate() error {
 	switch {
 	case s.TrustID == "":
@@ -391,24 +366,6 @@ func (c *Client) ensureCITrustIdpMapper(ctx context.Context, spec CIFederationSp
 	body, _ := json.Marshal(desired)
 	if _, err := c.doRequest(ctx, http.MethodPost, base, body); err != nil {
 		return fmt.Errorf("create IdP mapper %q: %w", name, err)
-	}
-	return nil
-}
-
-func (c *Client) deleteCITrustIdpMapper(ctx context.Context, idpAlias, trustID string) error {
-	name := ciTrustMapperPrefix + trustID
-	existing, err := c.findIdpMapper(ctx, idpAlias, name)
-	if err != nil {
-		return err
-	}
-	if existing == nil {
-		slog.InfoContext(ctx, "Keycloak CI trust mapper not found on IdP, nothing to delete", "name", name, "idp_alias", idpAlias)
-		return nil
-	}
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s/mappers/%s",
-		c.realm, url.PathEscape(idpAlias), url.PathEscape(existing.ID))
-	if _, err := c.doRequest(ctx, http.MethodDelete, path, nil); err != nil {
-		return fmt.Errorf("delete IdP mapper %q: %w", name, err)
 	}
 	return nil
 }

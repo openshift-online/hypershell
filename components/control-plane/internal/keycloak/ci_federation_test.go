@@ -142,6 +142,10 @@ func newFakeCIKeycloak(t *testing.T) (*httptest.Server, *fakeCIKeycloak) {
 		switch r.Method {
 		case http.MethodGet:
 			state.requests = append(state.requests, "GET mappers")
+			if !state.idpExists {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
 			out := make([]idpMapper, 0, len(state.idpMappers))
 			for _, m := range state.idpMappers {
 				out = append(out, m)
@@ -197,11 +201,22 @@ func newFakeCIKeycloak(t *testing.T) (*httptest.Server, *fakeCIKeycloak) {
 			state.requests = append(state.requests, "GET groups")
 			w.Header().Set("Content-Type", "application/json")
 			search := r.URL.Query().Get("search")
-			if id, ok := state.groups[search]; ok {
-				_ = json.NewEncoder(w).Encode([]keycloakGroup{{ID: id, Name: search}})
+			if r.URL.Query().Get("exact") == "true" {
+				if id, ok := state.groups[search]; ok {
+					_ = json.NewEncoder(w).Encode([]keycloakGroup{{ID: id, Name: search}})
+					return
+				}
+				_ = json.NewEncoder(w).Encode([]keycloakGroup{})
 				return
 			}
-			_ = json.NewEncoder(w).Encode([]keycloakGroup{})
+			// Keycloak's non-exact search is a substring match.
+			out := make([]keycloakGroup, 0)
+			for name, id := range state.groups {
+				if strings.Contains(name, search) {
+					out = append(out, keycloakGroup{ID: id, Name: name})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(out)
 		case http.MethodPost:
 			state.requests = append(state.requests, "POST groups")
 			var g keycloakGroup
@@ -329,9 +344,8 @@ func newFakeCIKeycloak(t *testing.T) (*httptest.Server, *fakeCIKeycloak) {
 				Policies []string `json:"policies"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&rep)
-			if state.permPolicies[permID] == nil {
-				state.permPolicies[permID] = map[string]bool{}
-			}
+			// Keycloak replaces the policy set with the PUT list.
+			state.permPolicies[permID] = map[string]bool{}
 			for _, id := range rep.Policies {
 				state.permPolicies[permID][id] = true
 			}
@@ -373,6 +387,8 @@ func newFakeCIKeycloak(t *testing.T) (*httptest.Server, *fakeCIKeycloak) {
 			var rep map[string]json.RawMessage
 			_ = json.NewDecoder(r.Body).Decode(&rep)
 			if raw, ok := rep["attributes"]; ok {
+				// Keycloak replaces the attribute map with the PUT one.
+				state.gatewayAttrs = map[string]string{}
 				_ = json.Unmarshal(raw, &state.gatewayAttrs)
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -389,6 +405,16 @@ func newFakeCIKeycloak(t *testing.T) (*httptest.Server, *fakeCIKeycloak) {
 		state.mu.Lock()
 		defer state.mu.Unlock()
 		rest := strings.TrimPrefix(r.URL.Path, groupsPrefix)
+		if r.Method == http.MethodDelete && !strings.Contains(rest, "/") {
+			state.requests = append(state.requests, "DELETE group")
+			for name, id := range state.groups {
+				if id == rest {
+					delete(state.groups, name)
+				}
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		marker := "/role-mappings/clients/"
 		idx := strings.Index(rest, marker)
 		if idx < 0 || r.Method != http.MethodPost {
@@ -625,39 +651,6 @@ func TestEnsureCIFederation_TighterClaimsIncluded(t *testing.T) {
 	assertClaim(t, claims, "ref_protected", "true")
 }
 
-func TestDeleteCIFederation_RemovesSubjectMapper(t *testing.T) {
-	server, state := newFakeCIKeycloak(t)
-	client := ciTestClient(server)
-
-	if err := client.EnsureCIFederation(t.Context(), githubSpec()); err != nil {
-		t.Fatalf("EnsureCIFederation: %v", err)
-	}
-	if _, ok := state.idpMappers["citrust-trust-123"]; !ok {
-		t.Fatal("precondition: mapper should exist")
-	}
-
-	if err := client.DeleteCIFederation(t.Context(), githubSpec()); err != nil {
-		t.Fatalf("DeleteCIFederation: %v", err)
-	}
-	if _, ok := state.idpMappers["citrust-trust-123"]; ok {
-		t.Error("subject mapper should be removed on delete")
-	}
-	// The per-trust group binding is left in place (inert without the mapper); the
-	// mapper removal is the authoritative revocation.
-	if len(state.groupRoleMappings) == 0 {
-		t.Error("per-trust group binding should survive the mapper delete")
-	}
-}
-
-func TestDeleteCIFederation_MissingMapperIsNoOp(t *testing.T) {
-	server, _ := newFakeCIKeycloak(t)
-	client := ciTestClient(server)
-
-	if err := client.DeleteCIFederation(t.Context(), githubSpec()); err != nil {
-		t.Fatalf("DeleteCIFederation on absent mapper should be a no-op, got %v", err)
-	}
-}
-
 // TestEnsureCIFederation_SameOwnerDifferentReposDoNotCrossInherit is the
 // regression lock for finding 1: two CITrusts under the same owner but for
 // different repositories with different roles must each land their role on their
@@ -814,20 +807,6 @@ func TestEnsureCIFederation_MissingRoleIsRetryable(t *testing.T) {
 	var notFound *ClientNotFoundError
 	if !errors.As(err, &notFound) {
 		t.Errorf("error = %v, want a ClientNotFoundError so the caller retries", err)
-	}
-}
-
-// TestDeleteCIFederation_EmptyIdPAliasIsNoOp locks finding 4: a delete with no
-// resolvable idp_alias (the CIProvider is already gone) is a tolerant no-op, not
-// a hard error that would wedge the delete given WatchCITrusts does not resync.
-func TestDeleteCIFederation_EmptyIdPAliasIsNoOp(t *testing.T) {
-	server, _ := newFakeCIKeycloak(t)
-	client := ciTestClient(server)
-
-	spec := githubSpec()
-	spec.IdpAlias = ""
-	if err := client.DeleteCIFederation(t.Context(), spec); err != nil {
-		t.Fatalf("delete with empty idp_alias should be a no-op, got %v", err)
 	}
 }
 
