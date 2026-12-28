@@ -264,6 +264,13 @@ The test SHALL use the event base commit, publish its report as an artifact,
 and clean up its fixtures before the existing teardown. A failed regular E2E
 SHALL skip the upgrade test. The automatic test SHALL NOT require retention or
 post an upgrade report comment on the pull request.
+The old stack SHALL run main's Konflux images for the event base commit. When
+main published no image for that commit, the test SHALL use the image of the
+newest earlier main commit whose image build inputs equal the base's, and SHALL
+fail when there is none. For the controller image these inputs are the paths
+its Dockerfile copies, but for API server and CLI Go code only the packages the
+controller binaries import. When the test cannot list those packages, all
+copied API server code counts as input.
 
 The teardown that ends a non-retained cycle SHALL be the last step of
 Tests / E2E / OpenShift, after diagnostics, so the suite has a live target.
@@ -376,6 +383,14 @@ SHALL preserve any active per-namespace component swap the same way
 - AND it SHALL periodically log the Namespace phase, deletion timestamp, finalizers, and conditions while waiting
 - AND the single polling deadline expiring SHALL fail teardown
 - AND it SHALL NOT wait through `oc delete project --wait=true` or retry the same accepted deletion with another blocking delete
+
+#### Scenario: CICD-PREN-02.10 -- Upgrade test keeps the base controller image across an API-only commit
+
+- GIVEN the event base commit of an OpenShell upgrade pull request changes only an API server package that the controller binaries do not import
+- AND main published no controller image for that commit, but did for the commit before it
+- WHEN Tests / E2E / OpenShift runs the upgrade test
+- THEN the old stack SHALL run the earlier commit's controller image
+- AND had the base commit changed a package that the controller imports, the test SHALL NOT use the earlier image
 
 ### Requirement: CICD-PREN-03 -- Extend and Destroy Controls
 

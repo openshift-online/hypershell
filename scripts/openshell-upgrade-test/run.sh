@@ -64,7 +64,8 @@ openshell_tag() { ( source "$1/OPENSHELL_VERSION" && echo "${OPENSHELL_TAG}" ); 
 # Where Konflux pushes the images of every main commit that changes a component.
 KONFLUX_REGISTRY=quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main
 
-# Resolve published base images, allowing source-identical pipeline-only gaps.
+# Resolve published base images, allowing pipeline-only gaps and, for the
+# controller, gaps that change only API code it does not import.
 # shellcheck source=image-resolver.sh
 source "${SCRIPT_DIR}/image-resolver.sh"
 

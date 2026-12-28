@@ -10,6 +10,12 @@ git -C "${tmp}/repo" config user.name test
 git -C "${tmp}/repo" config user.email test@example.com
 printf 'source\n' > "${tmp}/repo/components/control-plane/app"
 printf 'api source\n' > "${tmp}/repo/components/api-server/pkg/app"
+cat > "${tmp}/repo/components/control-plane/Dockerfile" <<'DOCKERFILE'
+RUN cd components/control-plane/tools/helm && go build -o /usr/local/bin/helm helm.sh/helm/v3/cmd/helm
+RUN cd components/control-plane && go build -o /workspace/controller \
+    ./cmd/controller
+RUN cd components/control-plane && go list -deps ./internal/verifier > /workspace/inputs
+DOCKERFILE
 git -C "${tmp}/repo" add .
 git -C "${tmp}/repo" commit -qm 'source'
 source_sha=$(git -C "${tmp}/repo" rev-parse HEAD)
@@ -22,17 +28,24 @@ cat > "${tmp}/bin/skopeo" <<'STUB'
 [[ "${3##*:}" == "${PUBLISHED_SHA}" ]]
 STUB
 chmod +x "${tmp}/bin/skopeo"
-# Stand in for "go list": print GO_STUB_DIRS (repository-relative) as package
-# directories, plus a control-plane and a standard-library directory that the
-# resolver must drop. Fail, like Go without a module, when it is unset.
+# Stand in for "go list": log the call, then print GO_STUB_DIRS
+# (repository-relative, "-" for none) as package directories, plus a
+# control-plane and a standard-library directory that the resolver must drop.
+# Fail, like Go without a module, when it is unset or GOARCH is
+# GO_STUB_FAIL_ARCH.
 cat > "${tmp}/bin/go" <<'STUB'
 #!/usr/bin/env bash
+echo "${GOOS} ${GOARCH} ${CGO_ENABLED} ${GOWORK} ${GOFLAGS} $*" >> "${GO_STUB_LOG}"
 test -n "${GO_STUB_DIRS:-}" || exit 1
+test "${GOARCH}" != "${GO_STUB_FAIL_ARCH:-}" || exit 1
 root=$(cd ../.. && pwd -P)
 printf '%s\n' /usr/lib/golang/src/fmt "${root}/components/control-plane/internal/app"
-for d in ${GO_STUB_DIRS}; do printf '%s\n' "${root}/${d}"; done
+for d in ${GO_STUB_DIRS}; do
+  test "${d}" = - || printf '%s\n' "${root}/${d}"
+done
 STUB
 chmod +x "${tmp}/bin/go"
+export GO_STUB_LOG="${tmp}/go.log"
 export PATH="${tmp}/bin:${PATH}" KONFLUX_REGISTRY=registry.example/test PUBLISHED_SHA="${source_sha}"
 source "${root}/scripts/openshell-upgrade-test/image-resolver.sh"
 ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml)
@@ -90,6 +103,40 @@ fi
 # The controller compiles only the API packages it imports. A change to a
 # plugin it does not import (an API-only fix) keeps the prior image valid.
 export GO_STUB_DIRS=components/api-server/pkg
+: > "${GO_STUB_LOG}"
+ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml)
+test "${ref}" = "${KONFLUX_REGISTRY}/hypershell-control-plane-main:${pipeline_sha}"
+# Go lists the Dockerfile's packages for each image architecture, the way
+# the image build runs it.
+expected='linux amd64 0 off -mod=readonly list -deps -f {{.Dir}} ./cmd/controller ./internal/verifier
+linux arm64 0 off -mod=readonly list -deps -f {{.Dir}} ./cmd/controller ./internal/verifier'
+test "$(cat "${GO_STUB_LOG}")" = "${expected}"
+# Any doubt about the controller's packages restores the full comparison.
+for mode in fail-arm64 no-api-packages local-changes unread-dockerfile; do
+  case "${mode}" in
+    fail-arm64) export GO_STUB_FAIL_ARCH=arm64 ;;
+    no-api-packages) export GO_STUB_DIRS=- ;;
+    local-changes) printf 'edit\n' > "${tmp}/repo/components/control-plane/app" ;;
+    unread-dockerfile)
+      printf 'RUN cd components/control-plane && go build -o /workspace/x .\n' \
+        >> "${tmp}/repo/components/control-plane/Dockerfile"
+      git -C "${tmp}/repo" commit -qam 'build an unread package' ;;
+  esac
+  if main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml \
+    2> "${tmp}/err"; then
+    echo "incorrectly accepted an image (${mode})" >&2
+    exit 1
+  fi
+  if ! grep -q 'comparing all copied API code' "${tmp}/err"; then
+    echo "did not fall back to the full comparison (${mode})" >&2
+    cat "${tmp}/err" >&2
+    exit 1
+  fi
+  unset GO_STUB_FAIL_ARCH
+  export GO_STUB_DIRS=components/api-server/pkg
+  git -C "${tmp}/repo" checkout -q -- .
+done
+git -C "${tmp}/repo" reset -q --hard HEAD~1
 ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml)
 test "${ref}" = "${KONFLUX_REGISTRY}/hypershell-control-plane-main:${pipeline_sha}"
 # A change to an imported API package still cannot be crossed.
@@ -101,4 +148,10 @@ if main_image "${tmp}/repo" hypershell-control-plane-main components/control-pla
   exit 1
 fi
 unset GO_STUB_DIRS
+# The packages read from the real controller Dockerfile.
+real_packages=$(python3 "${root}/scripts/openshell-upgrade-test/controller_go_packages.py" \
+  "${root}/components/control-plane/Dockerfile")
+test "${real_packages}" = './cmd/hypershell-controller
+./cmd/hypershell-policy-interceptor
+./internal/appsverifier'
 echo 'image resolver: passed'

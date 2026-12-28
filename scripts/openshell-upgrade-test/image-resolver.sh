@@ -2,21 +2,31 @@
 # Resolve a commit-tagged Konflux image whose build inputs match the base tree.
 # Pipeline-only commits may not publish a tag; never cross a source change.
 
-# The Go packages components/control-plane/Dockerfile builds or records.
-CONTROLLER_GO_PACKAGES=(./cmd/hypershell-controller ./cmd/hypershell-policy-interceptor ./internal/appsverifier)
+IMAGE_RESOLVER_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Print, relative to the worktree, each in-repository package directory outside
 # components/control-plane that the controller image's Go builds import, for
 # every architecture the image is built for. Fails when Go cannot list them.
-# Listing the base tree is enough: when those directories (and go.mod) match
-# another commit, their imports match too, so that commit has the same graph.
+# The packages come from the worktree's own controller Dockerfile, and Go runs
+# without a workspace or module updates, as that build does. Listing the base
+# tree is enough: when those directories (and go.mod) match another commit,
+# their imports match too, so that commit has the same graph. The worktree must
+# be clean so the listing reads the committed tree that git diff compares.
 controller_go_dirs() {
   local wt=$1 root arch out dir all=""
+  local -a packages
   root=$(cd "${wt}" && pwd -P) || return 1
   command -v go >/dev/null || return 1
+  if [[ -n "$(git -C "${root}" status --porcelain)" ]]; then
+    echo "${wt} has local changes" >&2
+    return 1
+  fi
+  out=$(python3 "${IMAGE_RESOLVER_DIR}/controller_go_packages.py" "${root}/components/control-plane/Dockerfile") \
+    || return 1
+  mapfile -t packages <<< "${out}"
   for arch in amd64 arm64; do
-    out=$(cd "${root}/components/control-plane" && CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
-      go list -deps -f '{{.Dir}}' "${CONTROLLER_GO_PACKAGES[@]}") || return 1
+    out=$(cd "${root}/components/control-plane" && GOWORK=off GOFLAGS=-mod=readonly CGO_ENABLED=0 \
+      GOOS=linux GOARCH="${arch}" go list -deps -f '{{.Dir}}' "${packages[@]}") || return 1
     all+="${out}"$'\n'
   done
   while IFS= read -r dir; do
