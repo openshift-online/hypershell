@@ -100,27 +100,27 @@ if main_image "${tmp}/repo" hypershell-control-plane-main components/control-pla
   echo 'incorrectly accepted an image when the controller packages are unknown' >&2
   exit 1
 fi
-# The controller compiles only the API packages it imports. A change to a
-# plugin it does not import (an API-only fix) keeps the prior image valid.
+# The controller compiles only the API packages its module imports. A change
+# to a plugin it does not import (an API-only fix) keeps the prior image valid.
 export GO_STUB_DIRS=components/api-server/pkg
 : > "${GO_STUB_LOG}"
 ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml)
 test "${ref}" = "${KONFLUX_REGISTRY}/hypershell-control-plane-main:${pipeline_sha}"
-# Go lists the Dockerfile's packages for each image architecture, the way
-# the image build runs it.
-expected='linux amd64 0 off -mod=readonly list -deps -f {{.Dir}} ./cmd/controller ./internal/verifier
-linux arm64 0 off -mod=readonly list -deps -f {{.Dir}} ./cmd/controller ./internal/verifier'
+# Go lists the whole controller module for each image architecture, the way
+# the image build runs Go.
+expected='linux amd64 0 off -mod=readonly list -deps -f {{.Dir}} ./...
+linux arm64 0 off -mod=readonly list -deps -f {{.Dir}} ./...'
 test "$(cat "${GO_STUB_LOG}")" = "${expected}"
 # Any doubt about the controller's packages restores the full comparison.
-for mode in fail-arm64 no-api-packages local-changes unread-dockerfile; do
+for mode in fail-arm64 no-api-packages local-changes build-tags; do
   case "${mode}" in
     fail-arm64) export GO_STUB_FAIL_ARCH=arm64 ;;
     no-api-packages) export GO_STUB_DIRS=- ;;
     local-changes) printf 'edit\n' > "${tmp}/repo/components/control-plane/app" ;;
-    unread-dockerfile)
-      printf 'RUN cd components/control-plane && go build -o /workspace/x .\n' \
+    build-tags)
+      printf 'RUN cd components/control-plane && go build -tags fips -o /workspace/x ./cmd/x\n' \
         >> "${tmp}/repo/components/control-plane/Dockerfile"
-      git -C "${tmp}/repo" commit -qam 'build an unread package' ;;
+      git -C "${tmp}/repo" commit -qam 'build with tags' ;;
   esac
   if main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml \
     2> "${tmp}/err"; then
@@ -148,10 +148,31 @@ if main_image "${tmp}/repo" hypershell-control-plane-main components/control-pla
   exit 1
 fi
 unset GO_STUB_DIRS
-# The packages read from the real controller Dockerfile.
-real_packages=$(python3 "${root}/scripts/openshell-upgrade-test/controller_go_packages.py" \
-  "${root}/components/control-plane/Dockerfile")
-test "${real_packages}" = './cmd/hypershell-controller
-./cmd/hypershell-policy-interceptor
-./internal/appsverifier'
+# The real controller Dockerfile is a plain build of the control-plane module,
+# also when a comment sits inside a continued RUN.
+controller_build_is_plain "${root}/components/control-plane/Dockerfile"
+cat > "${tmp}/Dockerfile" <<'DOCKERFILE'
+RUN cd components/control-plane && \
+# build the controller
+    go build -o /w/c ./cmd/c
+DOCKERFILE
+controller_build_is_plain "${tmp}/Dockerfile"
+# Builds that can compile packages outside the module's graph are refused.
+bad_builds=(
+  'RUN cd components/control-plane && go build -tags fips ./cmd/c'
+  'ENV GOFLAGS=-tags=fips'
+  'ENV GOEXPERIMENT=boringcrypto'
+  'RUN <<EOF'
+  'RUN cd components/api-server && go build ./cmd/api'
+  'RUN go build ./components/api-server/cmd/api'
+  'RUN cd components/control-plane && go -C ../api-server build .'
+  'RUN cd components/control-plane/tools/helm && go build helm && cd ../../../api-server && go build .'
+)
+for build in "${bad_builds[@]}"; do
+  printf '%s\n' "${build}" > "${tmp}/Dockerfile"
+  if controller_build_is_plain "${tmp}/Dockerfile" 2> /dev/null; then
+    echo "incorrectly accepted the build: ${build}" >&2
+    exit 1
+  fi
+done
 echo 'image resolver: passed'

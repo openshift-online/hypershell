@@ -2,31 +2,56 @@
 # Resolve a commit-tagged Konflux image whose build inputs match the base tree.
 # Pipeline-only commits may not publish a tag; never cross a source change.
 
-IMAGE_RESOLVER_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Succeed when the controller Dockerfile builds Go only from the control-plane
+# module, with default build settings. Then every package it compiles is in the
+# graph of that module's packages. Comments are dropped and continuations
+# joined first, as Docker does.
+controller_build_is_plain() {
+  local dockerfile=$1 text line
+  text=$(grep -v '^[[:space:]]*#' "${dockerfile}" | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}') || return 1
+  while IFS= read -r line; do
+    # Settings that can change which files or packages a build selects.
+    if grep -Eq -- '-tags|GOFLAGS|GOEXPERIMENT|go +-C|<<' <<< "${line}"; then
+      echo "the controller Dockerfile changes Go build settings: ${line:0:120}" >&2
+      return 1
+    fi
+    # A directory change outside the control-plane module.
+    if grep -Eo 'cd +[^ ;&|]+' <<< "${line}" | grep -Evq '^cd +components/control-plane(/[^ ]*)?$'; then
+      echo "the controller Dockerfile builds outside components/control-plane: ${line:0:120}" >&2
+      return 1
+    fi
+    # A Go build that does not run in the control-plane module.
+    if grep -Eq '(^|[^[:alnum:]_-])go +(build|install|list|run|generate)([^[:alnum:]_-]|$)' <<< "${line}" \
+      && ! grep -Eq 'cd +components/control-plane( |$)' <<< "${line}" \
+      && ! grep -Eq 'cd +components/control-plane/tools/helm( |$)' <<< "${line}"; then
+      echo "the controller Dockerfile runs Go outside components/control-plane: ${line:0:120}" >&2
+      return 1
+    fi
+  done <<< "${text}"
+}
 
 # Print, relative to the worktree, each in-repository package directory outside
-# components/control-plane that the controller image's Go builds import, for
-# every architecture the image is built for. Fails when Go cannot list them.
-# The packages come from the worktree's own controller Dockerfile, and Go runs
-# without a workspace or module updates, as that build does. Listing the base
-# tree is enough: when those directories (and go.mod) match another commit,
-# their imports match too, so that commit has the same graph. The worktree must
-# be clean so the listing reads the committed tree that git diff compares.
+# components/control-plane that the controller module's packages import, for
+# every architecture the image is built for. Fails when Go cannot list them or
+# the Dockerfile is not a plain build of that module. Listing the whole module
+# can only list more than the image compiles; nested modules such as
+# tools/helm sit under components/control-plane, which is compared whole. Go
+# runs without a workspace or module updates, as the image build does. Listing
+# the base tree is enough: when those directories (and go.mod) match another
+# commit, their imports match too, so that commit has the same graph. The
+# worktree must be clean so the listing reads the committed tree.
 controller_go_dirs() {
   local wt=$1 root arch out dir all=""
-  local -a packages
   root=$(cd "${wt}" && pwd -P) || return 1
   command -v go >/dev/null || return 1
   if [[ -n "$(git -C "${root}" status --porcelain)" ]]; then
     echo "${wt} has local changes" >&2
     return 1
   fi
-  out=$(python3 "${IMAGE_RESOLVER_DIR}/controller_go_packages.py" "${root}/components/control-plane/Dockerfile") \
-    || return 1
-  mapfile -t packages <<< "${out}"
+  controller_build_is_plain "${root}/components/control-plane/Dockerfile" || return 1
   for arch in amd64 arm64; do
     out=$(cd "${root}/components/control-plane" && GOWORK=off GOFLAGS=-mod=readonly CGO_ENABLED=0 \
-      GOOS=linux GOARCH="${arch}" go list -deps -f '{{.Dir}}' "${packages[@]}") || return 1
+      GOOS=linux GOARCH="${arch}" go list -deps -f '{{.Dir}}' ./...) || return 1
     all+="${out}"$'\n'
   done
   while IFS= read -r dir; do
@@ -50,12 +75,12 @@ main_image() {
         components/cli/go.mod components/cli/go.sum components/cli/pkg/kustomize
         charts/openshell OPENSHELL_VERSION Dockerfile)
       # The image copies all API Go code but compiles only the packages the
-      # controller imports. A main commit that changes another API package
+      # control-plane module imports. A main commit that changes another API package
       # (an API-only fix) publishes no controller image, and the image of
       # the commit before it is still the base's controller.
       if go_dirs=$(controller_go_dirs "${wt}") && [[ -n "${go_dirs}" ]]; then
         mapfile -t -O "${#inputs[@]}" inputs <<< "${go_dirs}"
-        echo "comparing the API packages the controller imports: $(tr '\n' ' ' <<< "${go_dirs}")" >&2
+        echo "comparing the API packages the controller module imports: $(tr '\n' ' ' <<< "${go_dirs}")" >&2
       else
         echo "cannot list the controller's Go packages; comparing all copied API code" >&2
         inputs+=(components/api-server/cmd components/api-server/pkg components/api-server/plugins)
