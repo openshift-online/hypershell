@@ -1,19 +1,55 @@
 #!/usr/bin/env bash
 # Resolve a commit-tagged Konflux image whose build inputs match the base tree.
 # Pipeline-only commits may not publish a tag; never cross a source change.
+
+# The Go packages components/control-plane/Dockerfile builds or records.
+CONTROLLER_GO_PACKAGES=(./cmd/hypershell-controller ./cmd/hypershell-policy-interceptor ./internal/appsverifier)
+
+# Print, relative to the worktree, each in-repository package directory outside
+# components/control-plane that the controller image's Go builds import, for
+# every architecture the image is built for. Fails when Go cannot list them.
+# Listing the base tree is enough: when those directories (and go.mod) match
+# another commit, their imports match too, so that commit has the same graph.
+controller_go_dirs() {
+  local wt=$1 root arch out dir all=""
+  root=$(cd "${wt}" && pwd -P) || return 1
+  command -v go >/dev/null || return 1
+  for arch in amd64 arm64; do
+    out=$(cd "${root}/components/control-plane" && CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
+      go list -deps -f '{{.Dir}}' "${CONTROLLER_GO_PACKAGES[@]}") || return 1
+    all+="${out}"$'\n'
+  done
+  while IFS= read -r dir; do
+    case "${dir}" in
+      "${root}/components/control-plane" | "${root}/components/control-plane/"*) ;;
+      "${root}/"*) printf '%s\n' "${dir#"${root}/"}" ;;
+    esac
+  done <<< "${all}" | sort -u
+}
+
 main_image() {
-  local wt=$1 name=$2 sha ref tree grep_status
+  local wt=$1 name=$2 sha ref tree grep_status go_dirs
   shift 2
   local -a inputs
   case "${name}" in
     hypershell-control-plane-main)
-      # Match the API paths COPY'd by components/control-plane/Dockerfile;
-      # docs alongside those paths do not change the controller image.
+      # Match the paths COPY'd by components/control-plane/Dockerfile; docs
+      # alongside those paths do not change the controller image.
       inputs=(components/control-plane components/api-server/go.mod components/api-server/go.sum
-        components/api-server/cmd components/api-server/pkg components/api-server/plugins
         components/api-server/openapi components/api-server/proto
         components/cli/go.mod components/cli/go.sum components/cli/pkg/kustomize
-        charts/openshell OPENSHELL_VERSION Dockerfile) ;;
+        charts/openshell OPENSHELL_VERSION Dockerfile)
+      # The image copies all API Go code but compiles only the packages the
+      # controller imports. A main commit that changes another API package
+      # (an API-only fix) publishes no controller image, and the image of
+      # the commit before it is still the base's controller.
+      if go_dirs=$(controller_go_dirs "${wt}") && [[ -n "${go_dirs}" ]]; then
+        mapfile -t -O "${#inputs[@]}" inputs <<< "${go_dirs}"
+        echo "comparing the API packages the controller imports: $(tr '\n' ' ' <<< "${go_dirs}")" >&2
+      else
+        echo "cannot list the controller's Go packages; comparing all copied API code" >&2
+        inputs+=(components/api-server/cmd components/api-server/pkg components/api-server/plugins)
+      fi ;;
     hypershell-api-server-main)
       inputs=(components/api-server) ;;
     *) echo "unsupported image ${name}" >&2; return 1 ;;

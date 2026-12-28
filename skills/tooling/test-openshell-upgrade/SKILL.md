@@ -107,7 +107,11 @@ Use `--new-ref <ref>` for a local branch, and `--base-ref` when the base is not
 On Kind this builds the images and loads them into the cluster. On a PR
 environment it builds nothing: the new images are the ones CI deployed there,
 and the old images are main's Konflux builds for the base commit, picked the way
-CI picks them. Any other cluster must pull them from a registry, so pass the
+CI picks them. A main commit that changes only API code the controller does not
+import publishes no controller image. The script then takes the image of the
+newest earlier commit whose controller inputs match the base: the paths the
+controller Dockerfile copies, but only the API packages that `go list` shows the
+controller imports. Any other cluster must pull them from a registry, so pass the
 four images yourself:
 `--old-controller-image`, `--new-controller-image`, `--old-api-image`,
 `--new-api-image`. For a PR these are the CI images of the base commit and of
