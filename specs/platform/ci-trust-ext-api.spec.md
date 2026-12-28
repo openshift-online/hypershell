@@ -2061,6 +2061,27 @@ revoke the trust; every other control plane SHALL skip the delete as complete. T
 revocation SHALL use the recorded revocation context and SHALL NOT require that the
 referenced `Gateway` or `CIProvider` still exists.
 
+**Gateway endpoint.** The revocation context does not record the gateway namespace or
+endpoint. To remove workspace membership (PLAT-CITR-28), the control plane SHALL read the
+`Gateway` with `GatewayService/GetGateway` and `include_deleted` set, the read of the
+gateway deletion path. When that read reports `NOT_FOUND`, or the `Gateway` has no
+namespace, its workspace is absent and the step is complete. When the read fails, the
+state is unknown: the step SHALL fail and SHALL be retried (STD-RCON-08). When the
+recorded IdP alias is empty, the CIProvider was never realized and no subject mapper can
+exist, so the mapper step is complete. Source: the "Resolved gaps" of the spec review
+verdict on issue #1611
+(https://github.com/openshift-online/hypershell/issues/1611#issuecomment-8145577076).
+
+**Tombstones from before durable deletion.** A `CITrust` soft-deleted before this
+requirement has no revocation context. The API server SHALL treat each such row as a
+finalized tombstone; the migration that adds the revocation context SHALL mark them
+finalized. Such a row is not pending, so it does not block a `CIProvider` delete,
+`ListPendingCITrustRevocations` does not return it, it is not counted in
+`hypershell_ci_trust_revocations_pending`, and the sweep of PLAT-CITR-30 classifies its
+remaining artifacts as orphaned and removes them. Source: the "Resolved gaps" of the spec
+review verdict on issue #1611
+(https://github.com/openshift-online/hypershell/issues/1611#issuecomment-8145577076).
+
 **Recovery.** The reconcile queue SHALL retry a failed revocation with bounded backoff
 (STD-RCON-04) until it completes. On every `WatchCITrusts` (re)connect and on every
 periodic CITrust resync (`control-plane.spec.md`, CTRL-CORE-20), the control plane SHALL
@@ -2140,6 +2161,22 @@ revocations that do not complete, for example on an instance with
 - WHEN the control plane of cluster c-2 receives the delete event for T1
 - THEN it SHALL make no Keycloak or gateway change for T1 and SHALL treat the delete as complete
 - AND T1 SHALL stay revocation-pending until the control plane of c-1 finalizes it
+
+#### Scenario: PLAT-CITR-29.08 -- The workspace step reads the gateway including deleted
+
+- GIVEN the tombstone of T1 on gw-1, with workspace provisioning enabled
+- WHEN the control plane of the revocation cluster removes T1's workspace membership
+- THEN it SHALL read gw-1 with `GetGateway` and `include_deleted` set, and remove the members from that gateway's workspace
+- AND when that read reports `NOT_FOUND`, it SHALL treat the membership as absent and continue the revocation
+- AND when that read fails, it SHALL NOT call `FinalizeCITrustDeletion`, and T1 SHALL stay revocation-pending
+
+#### Scenario: PLAT-CITR-29.09 -- A trust deleted before durable deletion is finalized
+
+- GIVEN a `CITrust` T3 that was soft-deleted before durable deletion, with no revocation context
+- WHEN the API server migrates to durable deletion
+- THEN T3 SHALL be a finalized tombstone, and `ListPendingCITrustRevocations` SHALL NOT return it
+- AND T3 SHALL NOT block the delete of its `CIProvider`
+- AND the PLAT-CITR-30 sweep SHALL classify T3's remaining mapper and group as orphaned and remove them
 
 ---
 

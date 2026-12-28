@@ -74,10 +74,14 @@ type revocationGatewaySvc struct {
 	pb.GatewayServiceClient
 	gateways        map[string]*pb.Gateway
 	includedDeleted bool
+	getErr          error
 }
 
 func (s *revocationGatewaySvc) GetGateway(_ context.Context, req *pb.GetGatewayRequest, _ ...grpc.CallOption) (*pb.GetGatewayResponse, error) {
 	s.includedDeleted = req.GetIncludeDeleted()
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
 	gw, ok := s.gateways[req.GetId()]
 	if !ok {
 		return nil, status.Error(codes.NotFound, "gateway not found")
@@ -223,7 +227,7 @@ func TestCITrustDelete_FailedLiveTrustReadKeepsPending(t *testing.T) {
 	}
 }
 
-// Verifies: PLAT-CITR-28.04
+// Verifies: PLAT-CITR-28.04, PLAT-CITR-29.08
 func TestCITrustDelete_RemovesWorkspaceMembersNotHeldByOtherTrust(t *testing.T) {
 	kc := &fakeCIKeycloak{groupMembers: map[string][]string{
 		"gh-acme-citrust-t1": {"s-1", "s-2"},
@@ -254,7 +258,7 @@ func TestCITrustDelete_RemovesWorkspaceMembersNotHeldByOtherTrust(t *testing.T) 
 	}
 }
 
-// Verifies: PLAT-CITR-29.05
+// Verifies: PLAT-CITR-29.05, PLAT-CITR-29.08
 func TestCITrustDelete_GoneGatewayIsAbsent(t *testing.T) {
 	kc := &fakeCIKeycloak{groupMembers: map[string][]string{"gh-acme-citrust-t1": {"s-1"}}}
 	trusts := &revocationTrustSvc{}
@@ -273,6 +277,27 @@ func TestCITrustDelete_GoneGatewayIsAbsent(t *testing.T) {
 	}
 	if !slices.Equal(trusts.finalized, []string{"t1"}) {
 		t.Errorf("finalized = %v, want [t1]", trusts.finalized)
+	}
+}
+
+// Verifies: PLAT-CITR-29.08
+func TestCITrustDelete_FailedGatewayReadKeepsPending(t *testing.T) {
+	kc := &fakeCIKeycloak{groupMembers: map[string][]string{"gh-acme-citrust-t1": {"s-1"}}}
+	trusts := &revocationTrustSvc{}
+	r, gw := newRevocationTestReconciler(kc, trusts)
+	r.workspaceProvisioning = true
+	gw.getErr = status.Error(codes.Unavailable, "api server down")
+
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{
+		Type: watcher.EventDeleted, ResourceID: "t1", Resource: pendingTombstone("t1", "acme/app", testClusterID),
+	}); err == nil {
+		t.Fatal("a failed gateway read must be a retryable error")
+	}
+	if len(trusts.finalized) != 0 {
+		t.Errorf("finalized = %v, want none while the gateway read fails", trusts.finalized)
+	}
+	if slices.Contains(kc.calls, "group") {
+		t.Errorf("the group must stay until its members are removed; calls = %v", kc.calls)
 	}
 }
 

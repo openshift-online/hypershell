@@ -227,6 +227,13 @@ func migrationAddSourcePath() *gormigrate.Migration {
 	}
 }
 
+// FinalizeLegacyTombstonesSQL marks every CITrust soft-deleted before durable
+// deletion a finalized tombstone (PLAT-CITR-29, "Tombstones from before durable
+// deletion"). It is idempotent. migrationAddRevocation runs it; it is exported
+// so the integration test can apply it to a row it creates after the migration.
+const FinalizeLegacyTombstonesSQL = `UPDATE ci_trusts SET revocation_state = 'finalized'
+	WHERE deleted_at IS NOT NULL AND revocation_state IS NULL`
+
 // migrationAddRevocation adds the nullable revocation context columns of a
 // CITrust tombstone (ci-trust-ext-api.spec.md PLAT-CITR-29). It is additive:
 // live rows keep NULL. A row that was soft-deleted before this change has no
@@ -247,8 +254,7 @@ func migrationAddRevocation() *gormigrate.Migration {
 					ADD COLUMN IF NOT EXISTS revocation_gateway_client_id text,
 					ADD COLUMN IF NOT EXISTS revocation_forge text,
 					ADD COLUMN IF NOT EXISTS revocation_idp_alias text`,
-				`UPDATE ci_trusts SET revocation_state = 'finalized'
-					WHERE deleted_at IS NOT NULL AND revocation_state IS NULL`,
+				FinalizeLegacyTombstonesSQL,
 				`CREATE INDEX IF NOT EXISTS idx_ci_trusts_revocation_pending
 					ON ci_trusts (revocation_cluster_id)
 					WHERE revocation_state = 'pending'`,
