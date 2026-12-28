@@ -11,6 +11,14 @@ func ciTrustToProto(t *CITrust) *pb.CITrust {
 		// Only control-plane reads return a tombstone (PLAT-CITR-29).
 		out.Deleted = true
 		out.RevocationState = t.RevocationState
+		if out.RevocationState == nil {
+			// A tombstone without a revocation state predates durable deletion
+			// (or was written by an older API server during a rolling update):
+			// it is finalized, so the orphan sweep removes its artifacts
+			// (PLAT-CITR-29, "Tombstones from before durable deletion").
+			finalized := RevocationStateFinalized
+			out.RevocationState = &finalized
+		}
 		out.RevocationClusterId = t.RevocationClusterID
 		out.RevocationGatewayClientId = t.RevocationGatewayClientID
 		out.RevocationForge = t.RevocationForge

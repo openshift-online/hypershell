@@ -2074,13 +2074,19 @@ verdict on issue #1611
 
 **Tombstones from before durable deletion.** A `CITrust` soft-deleted before this
 requirement has no revocation context. The API server SHALL treat each such row as a
-finalized tombstone; the migration that adds the revocation context SHALL mark them
-finalized. Such a row is not pending, so it does not block a `CIProvider` delete,
+finalized tombstone: the migration that adds the revocation context SHALL mark them
+finalized, and a control-plane read SHALL report a tombstone without a revocation state
+as finalized, which also covers a row an older API server soft-deletes during a rolling
+update. Such a row is not pending, so it does not block a `CIProvider` delete,
 `ListPendingCITrustRevocations` does not return it, it is not counted in
 `hypershell_ci_trust_revocations_pending`, and the sweep of PLAT-CITR-30 classifies its
 remaining artifacts as orphaned and removes them. Source: the "Resolved gaps" of the spec
 review verdict on issue #1611
 (https://github.com/openshift-online/hypershell/issues/1611#issuecomment-8145577076).
+A live `CITrust` whose `Gateway` was soft-deleted before the `Gateway` delete cascaded to
+its CITrusts SHALL become a tombstone through a migration, with the revocation context
+read from the deleted `Gateway` and the `CIProvider` as a delete records it: pending when
+the `Gateway` had a cluster, finalized otherwise.
 
 **Recovery.** The reconcile queue SHALL retry a failed revocation with bounded backoff
 (STD-RCON-04) until it completes. On every `WatchCITrusts` (re)connect and on every

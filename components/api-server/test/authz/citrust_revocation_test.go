@@ -161,3 +161,72 @@ func TestCITrustLegacyTombstoneIsFinalized(t *testing.T) {
 	Expect(pendingIDs(t, svc, cluster)).To(BeEmpty())
 	Expect(svc.FinalizeDeletion(ctx, id)).To(BeNil())
 }
+
+// A Gateway delete cascades to its CITrusts as revocation-pending tombstones,
+// and the pending tombstone blocks the delete of its CIProvider until the
+// revocation is finalized.
+// Verifies: PLAT-CITR-05.03, PLAT-CITR-29
+func TestGatewayDeleteTombstonesItsCITrusts(t *testing.T) {
+	RegisterTestingT(t)
+	h, _ := test.RegisterIntegration(t)
+	ctx := context.Background()
+	session := h.DBFactory.New(ctx)
+	env := environments.Environment()
+	svc := ciTrusts.Service(&env.Services)
+	cluster := "cluster-rev-" + short()
+	providerID, gatewayID := revocationFixture(t, session, cluster)
+	id := revocationTrust(t, session, providerID, gatewayID)
+
+	Expect(gateways.Service(&env.Services).Delete(ctx, gatewayID)).To(BeNil())
+
+	tomb, svcErr := svc.GetIncludingDeleted(ctx, id)
+	Expect(svcErr).To(BeNil())
+	Expect(tomb.IsTombstone()).To(BeTrue(), "the Gateway delete must cascade to its CITrusts")
+	Expect(tomb.RevocationState).To(HaveValue(Equal(ciTrusts.RevocationStatePending)))
+	Expect(tomb.RevocationClusterID).To(HaveValue(Equal(cluster)))
+	Expect(pendingIDs(t, svc, cluster)).To(ConsistOf(id))
+
+	providers := ciProviders.Service(&env.Services)
+	svcErr = providers.Delete(ctx, providerID)
+	Expect(svcErr).NotTo(BeNil())
+	Expect(svcErr.Code).To(Equal(errors.ErrorConflict), "a pending revocation must block the CIProvider delete")
+
+	Expect(svc.FinalizeDeletion(ctx, id)).To(BeNil())
+	Expect(providers.Delete(ctx, providerID)).To(BeNil())
+}
+
+// A live CITrust whose Gateway was deleted before the cascade existed becomes
+// a revocation-pending tombstone through the migration, with the context of
+// the deleted Gateway.
+// Verifies: PLAT-CITR-29
+func TestCITrustOfPreviouslyDeletedGatewayIsTombstoned(t *testing.T) {
+	RegisterTestingT(t)
+	h, _ := test.RegisterIntegration(t)
+	ctx := context.Background()
+	session := h.DBFactory.New(ctx)
+	svc := ciTrusts.Service(&environments.Environment().Services)
+	cluster := "cluster-rev-" + short()
+	providerID, gatewayID := revocationFixture(t, session, cluster)
+	id := revocationTrust(t, session, providerID, gatewayID)
+	_, otherGateway := revocationFixture(t, session, cluster)
+	liveID := revocationTrust(t, session, providerID, otherGateway)
+	// The pre-change Gateway delete: the row only, no cascade.
+	Expect(session.Delete(&gateways.Gateway{Meta: api.Meta{ID: gatewayID}}).Error).NotTo(HaveOccurred())
+
+	Expect(session.Exec(ciTrusts.TombstoneTrustsOfDeletedGatewaysSQL).Error).NotTo(HaveOccurred())
+
+	tomb, svcErr := svc.GetIncludingDeleted(ctx, id)
+	Expect(svcErr).To(BeNil())
+	Expect(tomb.IsTombstone()).To(BeTrue())
+	Expect(tomb.RevocationState).To(HaveValue(Equal(ciTrusts.RevocationStatePending)))
+	Expect(tomb.RevocationGatewayClientID).To(HaveValue(Equal(gatewayID)))
+	Expect(tomb.RevocationForge).To(HaveValue(Equal("github")))
+	Expect(pendingIDs(t, svc, cluster)).To(ConsistOf(id))
+	live, svcErr := svc.Get(ctx, liveID)
+	Expect(svcErr).To(BeNil(), "a trust on a live gateway stays live")
+	Expect(live.IsTombstone()).To(BeFalse())
+
+	// Idempotent.
+	Expect(session.Exec(ciTrusts.TombstoneTrustsOfDeletedGatewaysSQL).Error).NotTo(HaveOccurred())
+	Expect(pendingIDs(t, svc, cluster)).To(ConsistOf(id))
+}

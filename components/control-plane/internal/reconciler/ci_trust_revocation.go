@@ -315,6 +315,7 @@ func (r *CITrustReconciler) workspaceMembersOfOtherTrusts(ctx context.Context, i
 // read, so a caller never decides from a partial list.
 func (r *CITrustReconciler) listLiveCITrusts(ctx context.Context) ([]*pb.CITrust, error) {
 	var out []*pb.CITrust
+	firstTotal := -1
 	for page := int32(1); ; page++ {
 		resp, err := r.ciTrustSvc.ListCITrusts(ctx, &pb.ListCITrustsRequest{Page: page, Size: ciTrustListPageSize})
 		if err != nil {
@@ -323,7 +324,21 @@ func (r *CITrustReconciler) listLiveCITrusts(ctx context.Context) ([]*pb.CITrust
 		items := resp.GetItems()
 		out = append(out, items...)
 		total := int(resp.GetMetadata().GetTotal())
+		if resp.GetMetadata() != nil {
+			// Offset pages are not one snapshot: a delete between pages shifts
+			// the rows and can skip a live trust. A changed or mismatched total
+			// makes the read incomplete, so a shared artifact is kept and the
+			// caller retries (PLAT-CITR-28: a complete and successful read).
+			if firstTotal < 0 {
+				firstTotal = total
+			} else if total != firstTotal {
+				return nil, fmt.Errorf("list CI trusts: the list changed during the read (total %d, then %d)", firstTotal, total)
+			}
+		}
 		if len(items) < ciTrustListPageSize || (total > 0 && len(out) >= total) {
+			if resp.GetMetadata() != nil && len(out) != total {
+				return nil, fmt.Errorf("list CI trusts: read %d trusts, but the total is %d", len(out), total)
+			}
 			return out, nil
 		}
 	}
@@ -374,7 +389,10 @@ func (r *CITrustReconciler) classifyCITrustID(ctx context.Context, id string) or
 	if trust == nil {
 		return orphanUnknown
 	}
-	if trust.GetDeleted() && trust.GetRevocationState() == ciTrustRevocationFinalized {
+	// A tombstone that is not pending is finalized. A tombstone without a
+	// revocation state predates durable deletion and is finalized too
+	// (PLAT-CITR-29, "Tombstones from before durable deletion").
+	if trust.GetDeleted() && trust.GetRevocationState() != ciTrustRevocationPending {
 		return orphanRemovable
 	}
 	return orphanKept
@@ -390,6 +408,15 @@ func (r *CITrustReconciler) SweepOrphans(ctx context.Context) error {
 		return nil
 	}
 	classes := make(map[string]orphanClass)
+	// A trust in the live list is kept without a per-candidate read. When the
+	// list fails, every candidate is classified by its own read instead.
+	if live, err := r.listLiveCITrusts(ctx); err == nil {
+		for _, t := range live {
+			classes[t.GetMetadata().GetId()] = orphanKept
+		}
+	} else {
+		slog.WarnContext(ctx, "CITrust orphan sweep could not list the live trusts, classifying each candidate by its own read", "error", err)
+	}
 	classify := func(id string) orphanClass {
 		if c, ok := classes[id]; ok {
 			return c

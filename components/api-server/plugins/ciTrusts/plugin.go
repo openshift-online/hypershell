@@ -97,6 +97,7 @@ func init() {
 	db.RegisterMigration(migrationAddSourcePath())
 	db.RegisterMigration(migrationAddSubjectEvents())
 	db.RegisterMigration(migrationAddRevocation())
+	db.RegisterMigration(migrationTombstoneTrustsOfDeletedGateways())
 }
 
 // ciTrustGRPCResources declares every CITrustService method for authorization.

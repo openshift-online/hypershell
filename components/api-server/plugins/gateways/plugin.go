@@ -91,19 +91,18 @@ func (l ServiceLocator) GatewayClusterLookup() roleBindings.GatewayClusterLookup
 }
 
 // gatewayBindingCleaner deletes a gateway's role bindings through the role
-// bindings plugin, looked up per call so it follows the service registry. It
-// is a no-op when that plugin is absent.
+// bindings plugin, looked up per call so it follows the service registry, and
+// cascades the delete to the gateway's CITrusts. Each step is a no-op when its
+// plugin is absent.
 func gatewayBindingCleaner(s *environments.Services) GatewayBindingCleaner {
 	return func(ctx context.Context, gatewayID string) *errors.ServiceError {
-		rbService := roleBindings.Service(s)
-		if rbService == nil {
-			return nil
+		if rbService := roleBindings.Service(s); rbService != nil {
+			removed, svcErr := rbService.DeleteGatewayBindings(ctx, gatewayID)
+			if svcErr != nil {
+				return svcErr
+			}
+			slog.InfoContext(ctx, "Deleted role bindings of deleted gateway", "gateway_id", gatewayID, "count", removed)
 		}
-		removed, svcErr := rbService.DeleteGatewayBindings(ctx, gatewayID)
-		if svcErr != nil {
-			return svcErr
-		}
-		slog.InfoContext(ctx, "Deleted role bindings of deleted gateway", "gateway_id", gatewayID, "count", removed)
 		return deleteGatewayCITrusts(ctx, s, gatewayID)
 	}
 }

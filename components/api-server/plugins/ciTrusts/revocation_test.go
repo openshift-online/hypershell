@@ -1,0 +1,67 @@
+package ciTrusts
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"gorm.io/gorm"
+)
+
+// A tombstone without a revocation state predates durable deletion, or was
+// written by an older API server during a rolling update; the control plane
+// sees it as finalized, so the orphan sweep removes its artifacts.
+// Verifies: PLAT-CITR-29.09
+func TestCITrustToProto_TombstoneWithoutStateIsFinalized(t *testing.T) {
+	trust := &CITrust{Name: "ct"}
+	trust.DeletedAt = gorm.DeletedAt{Valid: true}
+	got := ciTrustToProto(trust)
+	if !got.GetDeleted() || got.GetRevocationState() != RevocationStateFinalized {
+		t.Errorf("deleted=%v state=%q, want true, %q", got.GetDeleted(), got.GetRevocationState(), RevocationStateFinalized)
+	}
+	pending := RevocationStatePending
+	trust.RevocationState = &pending
+	if got := ciTrustToProto(trust); got.GetRevocationState() != RevocationStatePending {
+		t.Errorf("state = %q, want pending", got.GetRevocationState())
+	}
+	live := &CITrust{Name: "live", RevocationState: &pending}
+	if got := ciTrustToProto(live); got.GetDeleted() || got.RevocationState != nil {
+		t.Errorf("a live trust must carry no revocation context: %+v", got)
+	}
+}
+
+type countingRevocationDao struct {
+	RevocationDao
+	rows []PendingRevocationCount
+	err  error
+}
+
+func (d countingRevocationDao) CountPendingRevocations(ctx context.Context) ([]PendingRevocationCount, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, context.DeadlineExceeded
+	}
+	return d.rows, d.err
+}
+
+// Verifies: PLAT-CITR-29.04
+func TestRevocationCollector_ExportsPendingByCluster(t *testing.T) {
+	c := newRevocationCollector(countingRevocationDao{rows: []PendingRevocationCount{
+		{ClusterID: "c-1", Count: 2}, {ClusterID: "c-2", Count: 1},
+	}})
+	want := `
+# HELP hypershell_ci_trust_revocations_pending Number of deleted CITrusts whose access revocation is pending, by revocation cluster.
+# TYPE hypershell_ci_trust_revocations_pending gauge
+hypershell_ci_trust_revocations_pending{cluster_id="c-1"} 2
+hypershell_ci_trust_revocations_pending{cluster_id="c-2"} 1
+`
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want)); err != nil {
+		t.Fatal(err)
+	}
+	reg := prometheus.NewPedanticRegistry()
+	reg.MustRegister(newRevocationCollector(countingRevocationDao{err: context.Canceled}))
+	if _, err := reg.Gather(); err == nil {
+		t.Error("a failed count must surface as a collection error, not a zero gauge")
+	}
+}

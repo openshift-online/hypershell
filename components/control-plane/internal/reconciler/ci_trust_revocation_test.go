@@ -32,12 +32,14 @@ type revocationTrustSvc struct {
 	pending     []*pb.CITrust
 	finalized   []string
 	finalizeErr error
+	gets        []string
 }
 
 func (s *revocationTrustSvc) GetCITrust(_ context.Context, req *pb.GetCITrustRequest, _ ...grpc.CallOption) (*pb.GetCITrustResponse, error) {
 	if !req.GetIncludeDeleted() {
 		return nil, status.Error(codes.InvalidArgument, "test expects include_deleted")
 	}
+	s.gets = append(s.gets, req.GetId())
 	if err := s.getErr[req.GetId()]; err != nil {
 		return nil, err
 	}
@@ -509,5 +511,62 @@ func TestCITrustSweepOrphans_FailedReadKeepsExchangeAuthorizations(t *testing.T)
 	}
 	if len(kc.removedExchange) != 0 {
 		t.Errorf("no exchange authorization may change after a failed read; got %v", kc.removedExchange)
+	}
+}
+
+// Verifies: PLAT-CITR-29.09, PLAT-CITR-30
+func TestCITrustSweepOrphans_LegacyTombstoneRemovedLiveTrustNotRead(t *testing.T) {
+	legacy := pendingTombstone("legacy", "acme/app", testClusterID)
+	legacy.RevocationState = nil
+	kc := &fakeCIKeycloak{
+		sweepMappers: map[string][]keycloak.CITrustArtifact{"github-actions": {
+			{ID: "m-legacy", Name: "citrust-legacy", TrustID: "legacy"},
+			{ID: "m-live", Name: "citrust-live", TrustID: "live"},
+		}},
+	}
+	trusts := &revocationTrustSvc{
+		records: map[string]*pb.CITrust{"legacy": legacy},
+		// A read of the live trust would be unknown; the live list keeps it
+		// without that read.
+		getErr: map[string]error{"live": status.Error(codes.Unavailable, "down")},
+		live:   []*pb.CITrust{liveTrust("live", "acme/app", "gw-1")},
+	}
+	r, _ := newRevocationTestReconciler(kc, trusts)
+
+	if err := r.SweepOrphans(t.Context()); err != nil {
+		t.Fatalf("SweepOrphans: %v", err)
+	}
+	if want := []string{"m-legacy"}; !slices.Equal(kc.deletedMapperIDs, want) {
+		t.Errorf("deleted mappers = %v, want %v", kc.deletedMapperIDs, want)
+	}
+	if slices.Contains(trusts.gets, "live") {
+		t.Errorf("a trust in the live list must not be read again; reads = %v", trusts.gets)
+	}
+}
+
+// pagedTrustSvc serves ListCITrusts pages whose total changes between pages.
+type pagedTrustSvc struct {
+	pb.CITrustServiceClient
+	totals []int32
+}
+
+func (s *pagedTrustSvc) ListCITrusts(_ context.Context, req *pb.ListCITrustsRequest, _ ...grpc.CallOption) (*pb.ListCITrustsResponse, error) {
+	items := make([]*pb.CITrust, req.GetSize())
+	for i := range items {
+		items[i] = liveTrust(fmt.Sprintf("t%d-%d", req.GetPage(), i), "acme/app", "gw-1")
+	}
+	return &pb.ListCITrustsResponse{Items: items, Metadata: &pb.ListMeta{Page: req.GetPage(), Total: s.totals[req.GetPage()-1]}}, nil
+}
+
+// Verifies: PLAT-CITR-28
+func TestListLiveCITrusts_ChangedTotalIsIncomplete(t *testing.T) {
+	r := &CITrustReconciler{ciTrustSvc: &pagedTrustSvc{totals: []int32{2 * ciTrustListPageSize, 2*ciTrustListPageSize - 1}}}
+	if _, err := r.listLiveCITrusts(t.Context()); err == nil {
+		t.Fatal("a total that changes between pages must make the read incomplete")
+	}
+	r = &CITrustReconciler{ciTrustSvc: &pagedTrustSvc{totals: []int32{2 * ciTrustListPageSize, 2 * ciTrustListPageSize}}}
+	got, err := r.listLiveCITrusts(t.Context())
+	if err != nil || len(got) != 2*ciTrustListPageSize {
+		t.Fatalf("stable pages = %d, %v; want %d, nil", len(got), err, 2*ciTrustListPageSize)
 	}
 }

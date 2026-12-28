@@ -3,6 +3,7 @@ package ciTrusts
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -25,6 +26,9 @@ type revocationCollector struct {
 	desc *prometheus.Desc
 }
 
+// revocationCollectTimeout bounds the pending-count query of one scrape.
+const revocationCollectTimeout = 5 * time.Second
+
 func newRevocationCollector(dao RevocationDao) *revocationCollector {
 	return &revocationCollector{
 		dao: dao,
@@ -40,7 +44,10 @@ func newRevocationCollector(dao RevocationDao) *revocationCollector {
 func (c *revocationCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.desc }
 
 func (c *revocationCollector) Collect(ch chan<- prometheus.Metric) {
-	rows, err := c.dao.CountPendingRevocations(context.Background())
+	// Bound the query so a slow database cannot stall a /metrics scrape.
+	ctx, cancel := context.WithTimeout(context.Background(), revocationCollectTimeout)
+	defer cancel()
+	rows, err := c.dao.CountPendingRevocations(ctx)
 	if err != nil {
 		ch <- prometheus.NewInvalidMetric(c.desc, err)
 		return
