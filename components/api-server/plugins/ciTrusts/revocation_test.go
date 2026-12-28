@@ -129,6 +129,8 @@ func TestGatewayKeycloakClientID_FallsBackToTheGatewayID(t *testing.T) {
 		"array value":     {str(`["kc-1"]`), "gw-1"},
 		"number id":       {str(`{"client_id":5}`), "gw-1"},
 		"not json":        {str(`{client_id`), "gw-1"},
+		"other key case":  {str(`{"CLIENT_ID":"kc-1"}`), "gw-1"},
+		"null client_id":  {str(`{"client_id":null}`), "gw-1"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

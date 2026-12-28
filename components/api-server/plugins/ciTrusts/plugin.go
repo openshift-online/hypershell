@@ -93,10 +93,10 @@ func init() {
 			}
 			return nil
 		}
-		handler := NewCITrustGRPCHandler(Service(envServices), extsearch.Service(envServices), brokerFunc)
+		handler := &ciTrustGRPCHandler{service: Service(envServices), generic: extsearch.Service(envServices), brokerFunc: brokerFunc}
 		if rbac.Enforced() {
 			resolver := clusterSubjectResolver{services: envServices}
-			handler.(*ciTrustGRPCHandler).controlPlaneCaller = func(ctx context.Context) (bool, error) {
+			handler.controlPlaneCaller = func(ctx context.Context) (bool, error) {
 				return rbac.IsRegisteredClusterCallerGRPC(ctx, resolver)
 			}
 		}

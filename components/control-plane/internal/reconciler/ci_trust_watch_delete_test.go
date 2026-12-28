@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 )
 
 // deleteWatchServer is an API server for the durable CITrust delete path. Its
@@ -39,6 +40,9 @@ type deleteWatchServer struct {
 	tombstones map[string]*pb.CITrust
 	finalized  []string
 	reads      []string
+	// onFinalize, when set, runs inside FinalizeCITrustDeletion before the
+	// tombstone is marked finalized.
+	onFinalize func(id string)
 }
 
 func newDeleteWatchServer() *deleteWatchServer {
@@ -97,7 +101,7 @@ func (s *deleteWatchServer) GetCITrust(_ context.Context, req *pb.GetCITrustRequ
 	if !ok {
 		return nil, status.Error(codes.NotFound, "not found")
 	}
-	return &pb.GetCITrustResponse{CiTrust: ct}, nil
+	return &pb.GetCITrustResponse{CiTrust: proto.Clone(ct).(*pb.CITrust)}, nil
 }
 
 func (s *deleteWatchServer) ListPendingCITrustRevocations(_ context.Context, req *pb.ListPendingCITrustRevocationsRequest) (*pb.ListPendingCITrustRevocationsResponse, error) {
@@ -107,7 +111,7 @@ func (s *deleteWatchServer) ListPendingCITrustRevocations(_ context.Context, req
 	var items []*pb.CITrust
 	for _, ct := range s.tombstones {
 		if ct.GetRevocationState() == ciTrustRevocationPending && ct.GetRevocationClusterId() == req.GetClusterId() {
-			items = append(items, ct)
+			items = append(items, proto.Clone(ct).(*pb.CITrust))
 		}
 	}
 	return &pb.ListPendingCITrustRevocationsResponse{Items: items, Metadata: &pb.ListMeta{Total: int32(len(items))}}, nil
@@ -119,6 +123,9 @@ func (s *deleteWatchServer) FinalizeCITrustDeletion(_ context.Context, req *pb.F
 	ct, ok := s.tombstones[req.GetId()]
 	if !ok {
 		return nil, status.Error(codes.NotFound, "not found")
+	}
+	if s.onFinalize != nil {
+		s.onFinalize(req.GetId())
 	}
 	ct.RevocationState = strptr(ciTrustRevocationFinalized)
 	s.finalized = append(s.finalized, req.GetId())
@@ -272,31 +279,22 @@ func TestWatchCITrusts_LostDeleteEventIsRecoveredBySeedAndResync(t *testing.T) {
 func TestWatchCITrusts_FailedRevocationIsRetriedBeforeFinalize(t *testing.T) {
 	srv := newDeleteWatchServer()
 	kc := &syncCIKeycloak{groupFails: 1}
+	var groupsAtFinalize []string
+	srv.onFinalize = func(string) { _, groupsAtFinalize, _ = kc.revocations() }
 	runDeleteWatch(t, srv, kc, time.Hour)
 
 	srv.addTombstone(pendingTombstone("t1", "acme/app", testClusterID))
 	srv.events <- &pb.WatchCITrustsResponse{Type: pb.EventType_EVENT_TYPE_DELETED, ResourceId: "t1"}
 
-	// The first attempt fails at the group removal and must not finalize.
-	deadline := time.After(10 * time.Second)
-	for {
-		if _, _, attempts := kc.revocations(); attempts >= 1 {
-			break
-		}
-		select {
-		case <-deadline:
-			t.Fatal("the revocation was never attempted")
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
-	// The queue retries after its base backoff (seconds), so the tombstone
-	// stays pending well past the failed attempt.
-	time.Sleep(200 * time.Millisecond)
-	if finalized, _ := srv.snapshot(); slices.Contains(finalized, "t1") {
-		t.Fatalf("finalized after a failed group removal; finalized=%v", finalized)
-	}
-
+	// The first attempt fails at the group removal. Finalize must come only
+	// after a retried group removal succeeded.
 	waitFinalized(t, srv, "t1")
+	srv.mu.Lock()
+	atFinalize := slices.Clone(groupsAtFinalize)
+	srv.mu.Unlock()
+	if !slices.Equal(atFinalize, []string{"gh-acme-citrust-t1"}) {
+		t.Errorf("finalized before the group was removed; groups at finalize = %v", atFinalize)
+	}
 	_, groups, attempts := kc.revocations()
 	if attempts < 2 {
 		t.Errorf("group removal attempts = %d, want a retry after the failure", attempts)

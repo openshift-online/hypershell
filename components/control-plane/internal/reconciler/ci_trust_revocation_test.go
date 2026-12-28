@@ -381,6 +381,57 @@ func TestCITrustDelete_OwnFinalizedTombstoneIsRevokedNotFinalized(t *testing.T) 
 	}
 }
 
+// For a finalized tombstone of this cluster, a failed workspace membership step
+// does not keep the group, and with it the gateway role of its members.
+// Verifies: PLAT-CITR-29.10
+func TestCITrustDelete_OwnFinalizedTombstoneRemovesGroupWhenMembersFail(t *testing.T) {
+	tomb := pendingTombstone("t1", "acme/app", testClusterID)
+	tomb.RevocationState = strptr(ciTrustRevocationFinalized)
+	kc := &fakeCIKeycloak{groupMembers: map[string][]string{"gh-acme-citrust-t1": {"s-1"}}}
+	trusts := &revocationTrustSvc{}
+	r, gw := newRevocationTestReconciler(kc, trusts)
+	r.workspaceProvisioning = true
+	gw.getErr = status.Error(codes.Unavailable, "api server down")
+
+	err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{Type: watcher.EventDeleted, ResourceID: "t1", Resource: tomb})
+	if err == nil {
+		t.Fatal("a failed workspace membership step must return an error so the queue retries it")
+	}
+	if !slices.Equal(kc.deletedGroups, []string{"gh-acme-citrust-t1"}) {
+		t.Errorf("the group must be removed even though the members step failed; groups=%v calls=%v", kc.deletedGroups, kc.calls)
+	}
+	if len(kc.removedExchange) != 1 {
+		t.Errorf("the exchange authorization must be removed; exchange=%v", kc.removedExchange)
+	}
+	if len(trusts.finalized) != 0 {
+		t.Errorf("a finalized tombstone is not finalized again; finalized=%v", trusts.finalized)
+	}
+}
+
+// A finalized tombstone of this cluster whose recorded client id does not
+// belong to the gateway: the mapper and group are removed and the delete is
+// complete, so the queue does not retry it forever.
+// Verifies: PLAT-CITR-29.10
+func TestCITrustDelete_OwnFinalizedTombstoneWithForeignClientIDIsComplete(t *testing.T) {
+	tomb := pendingTombstone("t1", "acme/app", testClusterID)
+	tomb.RevocationState = strptr(ciTrustRevocationFinalized)
+	tomb.RevocationGatewayClientId = strptr("realm-management")
+	kc := &fakeCIKeycloak{}
+	trusts := &revocationTrustSvc{}
+	r, _ := newRevocationTestReconciler(kc, trusts)
+	r.workspaceProvisioning = true
+
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{Type: watcher.EventDeleted, ResourceID: "t1", Resource: tomb}); err != nil {
+		t.Fatalf("Handle delete: %v", err)
+	}
+	if want := []string{"mapper", "group"}; !slices.Equal(kc.calls, want) {
+		t.Errorf("calls = %v, want %v", kc.calls, want)
+	}
+	if len(kc.removedExchange) != 0 || len(trusts.finalized) != 0 {
+		t.Errorf("no exchange removal and no finalize; exchange=%v finalized=%v", kc.removedExchange, trusts.finalized)
+	}
+}
+
 // A recorded client id that does not belong to the gateway does not stop the
 // mapper and group removal; the steps that use the gateway client are not run
 // and the tombstone stays pending.

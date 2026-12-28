@@ -2073,11 +2073,17 @@ read the tombstone again with `GetCITrust` and `include_deleted` set, and revoke
 When that read fails, the control plane SHALL return a retryable error and SHALL NOT
 report success (CTRL-WDEL-04). When the read reports `NOT_FOUND`, or a finalized
 tombstone without a revocation cluster, the delete is complete. For a finalized
-tombstone whose revocation cluster is its own cluster, a trust that was never reported
-realized, the control plane SHALL still bring the trust's artifacts to their revoked
-state (PLAT-CITR-28) from the revocation context, to remove what a partial realization
-left, and SHALL retry a failed step with bounded backoff. It need not call
-`FinalizeCITrustDeletion` for it. Source: the code review on issue #1611
+tombstone whose revocation cluster is its own cluster (a trust that was never reported
+realized, or a revocation that this control plane already finalized), the control plane
+SHALL still bring the trust's artifacts to their revoked state (PLAT-CITR-28) from the
+revocation context, to remove what a partial realization left, and SHALL retry a failed
+step with bounded backoff. A failed workspace membership step SHALL NOT stop the removal
+of the per-trust group and the gateway exchange authorization for such a tombstone. When
+its recorded gateway client id does not belong to the `Gateway`, the control plane SHALL
+remove the subject mapper and the per-trust group, SHALL skip the steps that use the
+gateway client, and SHALL treat the delete as complete, because no trust on that
+`Gateway` can be realized (PLAT-CITR-13). It need not call `FinalizeCITrustDeletion`
+for such a tombstone. Source: the code review on issue #1611
 (https://github.com/openshift-online/hypershell/issues/1611#issuecomment-8148785618).
 
 **Owner.** Only the control plane whose `cluster_id` equals the revocation cluster SHALL

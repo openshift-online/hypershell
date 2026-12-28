@@ -131,11 +131,12 @@ func (r *CITrustReconciler) handleDelete(ctx context.Context, id string, trust *
 			return nil
 		}
 		// A finalized tombstone of this cluster is a trust that was never
-		// reported realized (PLAT-CITR-29, "Delete event"). A partial
-		// realization can still have left artifacts, so they are revoked
-		// from the context; a failed step is retried. Nothing waits for it,
-		// so it is not finalized again.
-		if err := r.revokeCITrust(ctx, id, tomb); err != nil {
+		// reported realized, or a revocation this control plane already
+		// finalized (PLAT-CITR-29, "Delete event"). A partial realization can
+		// still have left artifacts, so they are revoked from the context,
+		// best effort; a failed step is retried. Nothing waits for it, so it
+		// is not finalized again.
+		if err := r.revokeCITrust(ctx, id, tomb, true); err != nil {
 			return fmt.Errorf("CITrust %s: revoke never-realized trust: %w", id, err)
 		}
 		slog.InfoContext(ctx, "Never-realized CITrust revoked", "ci_trust_id", id, "gateway_id", tomb.GetGatewayId())
@@ -147,7 +148,7 @@ func (r *CITrustReconciler) handleDelete(ctx context.Context, id string, trust *
 		return nil
 	}
 
-	if err := r.revokeCITrust(ctx, id, tomb); err != nil {
+	if err := r.revokeCITrust(ctx, id, tomb, false); err != nil {
 		return fmt.Errorf("CITrust %s: revoke: %w", id, err)
 	}
 	if _, err := r.ciTrustSvc.FinalizeCITrustDeletion(ctx, &pb.FinalizeCITrustDeletionRequest{Id: id}); err != nil {
@@ -169,8 +170,14 @@ func (r *CITrustReconciler) handleDelete(ctx context.Context, id string, trust *
 // not belong to the gateway, the steps that use the gateway client (the
 // workspace membership and the exchange authorization) are not run: the mapper
 // and the group are still removed, so no identity keeps the gateway role
-// through the trust, and an error keeps the tombstone pending.
-func (r *CITrustReconciler) revokeCITrust(ctx context.Context, id string, tomb *pb.CITrust) error {
+// through the trust.
+//
+// For a pending tombstone (bestEffort false) every step must succeed in order,
+// and a foreign client id is an error, so the tombstone stays pending. For a
+// finalized tombstone (bestEffort true) a failed workspace membership step does
+// not stop the later steps, and a foreign client id ends the revocation without
+// an error, because no trust on that gateway can have been realized.
+func (r *CITrustReconciler) revokeCITrust(ctx context.Context, id string, tomb *pb.CITrust, bestEffort bool) error {
 	gatewayID := tomb.GetGatewayId()
 	gatewayClientID := tomb.GetRevocationGatewayClientId()
 	clientOwned := isGatewayOwnedKeycloakClientID(gatewayClientID, gatewayID)
@@ -184,22 +191,41 @@ func (r *CITrustReconciler) revokeCITrust(ctx context.Context, id string, tomb *
 	groupName := keycloak.CIFederationSpec{TrustID: id, Workspace: workspace}.GroupName()
 
 	// 2. The workspace membership, read from the group before the group goes.
+	var membersErr error
 	if r.workspaceProvisioning && clientOwned {
 		if err := r.revokeWorkspaceMembers(ctx, id, gatewayID, gatewayClientID, workspace, groupName); err != nil {
-			return fmt.Errorf("remove workspace members: %w", err)
+			membersErr = fmt.Errorf("remove workspace members: %w", err)
+			if !bestEffort {
+				return membersErr
+			}
 		}
 	}
 
 	// 3. The per-trust group, with its members and its client-role mapping.
 	if _, err := r.keycloakClient.DeleteCITrustGroup(ctx, groupName); err != nil {
-		return fmt.Errorf("remove group %q: %w", groupName, err)
+		return errors.Join(membersErr, fmt.Errorf("remove group %q: %w", groupName, err))
 	}
 	if !clientOwned {
+		if bestEffort {
+			slog.WarnContext(ctx, "Recorded gateway client id does not belong to the gateway, skipping workspace membership and exchange authorization",
+				"ci_trust_id", id, "gateway_id", gatewayID, "gateway_client_id", gatewayClientID)
+			return nil
+		}
 		return fmt.Errorf("recorded gateway client id %q does not belong to gateway %s: workspace membership and exchange authorization not revoked",
 			gatewayClientID, gatewayID)
 	}
-
 	// 4. The gateway exchange authorization, when no other live trust needs it.
+	if err := r.revokeExchangeAuthorization(ctx, id, gatewayID, gatewayClientID); err != nil {
+		return errors.Join(membersErr, err)
+	}
+	return membersErr
+}
+
+// revokeExchangeAuthorization removes the gateway exchange authorization of a
+// deleted trust when no other live trust on the gateway needs it (PLAT-CITR-28,
+// step 4).
+func (r *CITrustReconciler) revokeExchangeAuthorization(ctx context.Context, id, gatewayID, gatewayClientID string) error {
+
 	readStart := time.Now()
 	live, err := r.listLiveCITrusts(ctx)
 	if err != nil {

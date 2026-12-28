@@ -384,21 +384,24 @@ func (s *sqlCITrustService) revocationContext(ctx context.Context, item *CITrust
 
 // GatewayKeycloakClientID returns the Keycloak client id of a gateway
 // (PLAT-CITR-13): the persisted oidc client_id, or the gateway id when none is
-// persisted. A value that is not a JSON object with a non-empty string
-// client_id falls back to the gateway id, as TombstoneTrustsOfDeletedGatewaysSQL
-// does, so a malformed value never blocks a delete or a Gateway cascade. The control plane checks the recorded value again before it
-// uses it.
+// persisted. A value that is not a JSON object with a non-empty string under the
+// exact key client_id falls back to the gateway id, as
+// TombstoneTrustsOfDeletedGatewaysSQL does, so a malformed value never blocks a
+// delete or a Gateway cascade. The control plane checks the recorded value again
+// before it uses it.
 func GatewayKeycloakClientID(gatewayID string, oidc *string) string {
 	if oidc == nil {
 		return gatewayID
 	}
-	var cfg struct {
-		ClientID string `json:"client_id"`
-	}
-	if err := json.Unmarshal([]byte(*oidc), &cfg); err != nil || cfg.ClientID == "" {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(*oidc), &fields); err != nil {
 		return gatewayID
 	}
-	return cfg.ClientID
+	var clientID string
+	if err := json.Unmarshal(fields["client_id"], &clientID); err != nil || clientID == "" {
+		return gatewayID
+	}
+	return clientID
 }
 
 // GetIncludingDeleted returns the CITrust even when it is a tombstone, with its
