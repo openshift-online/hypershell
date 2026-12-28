@@ -31,9 +31,33 @@ func (f *syncCIKeycloak) EnsureCIFederation(_ context.Context, spec keycloak.CIF
 	return nil
 }
 
-func (f *syncCIKeycloak) DeleteCIFederation(_ context.Context, _ keycloak.CIFederationSpec) error {
-	return nil
+func (f *syncCIKeycloak) RevokeCITrustMapper(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
 }
+
+func (f *syncCIKeycloak) DeleteCITrustGroup(_ context.Context, _ string) (bool, error) {
+	return false, nil
+}
+
+func (f *syncCIKeycloak) GatewayClientExists(_ context.Context, _ string) (bool, error) {
+	return true, nil
+}
+
+func (f *syncCIKeycloak) RemoveGatewayExchangeAuthorization(_ context.Context, _ keycloak.TokenExchangeMode, _, _ string) (bool, error) {
+	return false, nil
+}
+
+func (f *syncCIKeycloak) ListCITrustMappers(_ context.Context, _ string) ([]keycloak.CITrustArtifact, error) {
+	return nil, nil
+}
+
+func (f *syncCIKeycloak) ListCITrustGroups(_ context.Context) ([]keycloak.CITrustArtifact, error) {
+	return nil, nil
+}
+
+func (f *syncCIKeycloak) DeleteIdpMapper(_ context.Context, _, _ string) error { return nil }
+
+func (f *syncCIKeycloak) DeleteGroup(_ context.Context, _ string) error { return nil }
 
 func (f *syncCIKeycloak) Issuer() string {
 	return "https://keycloak.example.com/realms/hypershell"

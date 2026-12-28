@@ -156,3 +156,37 @@ func TestNormalizeEndpoint(t *testing.T) {
 		}
 	}
 }
+
+type removingOpenShell struct {
+	fakeOpenShell
+	removed []*openshellv1.RemoveWorkspaceMemberRequest
+	errFor  map[string]error
+}
+
+func (f *removingOpenShell) RemoveWorkspaceMember(_ context.Context, in *openshellv1.RemoveWorkspaceMemberRequest, _ ...grpc.CallOption) (*openshellv1.RemoveWorkspaceMemberResponse, error) {
+	if err := f.errFor[in.GetPrincipalSubject()]; err != nil {
+		return nil, err
+	}
+	f.removed = append(f.removed, in)
+	return &openshellv1.RemoveWorkspaceMemberResponse{}, nil
+}
+
+// Verifies: PLAT-CITR-28.04
+func TestRemoveMembers_RemovesEachAndToleratesAbsent(t *testing.T) {
+	f := &removingOpenShell{errFor: map[string]error{"gone": status.Error(codes.NotFound, "not a member")}}
+	s := &Session{cl: f, tok: "t"}
+	if err := s.RemoveMembers(context.Background(), "gh-acme", []string{"s-1", "", "gone"}); err != nil {
+		t.Fatalf("RemoveMembers: %v", err)
+	}
+	if len(f.removed) != 1 || f.removed[0].GetPrincipalSubject() != "s-1" || !f.removed[0].GetAllowMissing() {
+		t.Fatalf("removed = %v, want s-1 with allow_missing", f.removed)
+	}
+	if f.removed[0].GetWorkspaceScope().GetWorkspace() != "gh-acme" {
+		t.Errorf("workspace = %q, want gh-acme", f.removed[0].GetWorkspaceScope().GetWorkspace())
+	}
+
+	f.errFor["s-2"] = status.Error(codes.Unavailable, "down")
+	if err := s.RemoveMembers(context.Background(), "gh-acme", []string{"s-2"}); err == nil {
+		t.Fatal("a failed removal must be an error")
+	}
+}

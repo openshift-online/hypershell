@@ -15,6 +15,8 @@ type fakeGatewaySession struct {
 	members          map[string]openshellclient.Role
 	closed           bool
 	ensureErr        error
+	removed          []string
+	removedFrom      string
 }
 
 func (s *fakeGatewaySession) EnsureWorkspace(_ context.Context, name string) error {
@@ -24,6 +26,12 @@ func (s *fakeGatewaySession) EnsureWorkspace(_ context.Context, name string) err
 
 func (s *fakeGatewaySession) EnsureMembers(_ context.Context, _ string, want map[string]openshellclient.Role) error {
 	s.members = want
+	return nil
+}
+
+func (s *fakeGatewaySession) RemoveMembers(_ context.Context, workspace string, subjects []string) error {
+	s.removedFrom = workspace
+	s.removed = append(s.removed, subjects...)
 	return nil
 }
 
