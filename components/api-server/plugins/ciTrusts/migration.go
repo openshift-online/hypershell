@@ -269,6 +269,19 @@ func migrationTombstoneTrustsOfDeletedGateways() *gormigrate.Migration {
 	return &gormigrate.Migration{
 		ID: "2026122810000003",
 		Migrate: func(tx *gorm.DB) error {
+			// The gateways and ci_providers tables belong to other plugins. The
+			// server registers every plugin, and migrations run in id order, so
+			// both tables exist here. A test binary that links this plugin
+			// without one of them has no such table and no CITrust of a
+			// deleted Gateway to tombstone: skip the statement there instead
+			// of failing every migration of that binary.
+			var hasTables bool
+			if err := tx.Raw(`SELECT to_regclass('gateways') IS NOT NULL AND to_regclass('ci_providers') IS NOT NULL`).Scan(&hasTables).Error; err != nil {
+				return fmt.Errorf("tombstone the CITrusts of deleted gateways: look up the gateways and ci_providers tables: %w", err)
+			}
+			if !hasTables {
+				return nil
+			}
 			if err := tx.Exec(TombstoneTrustsOfDeletedGatewaysSQL).Error; err != nil {
 				return fmt.Errorf("tombstone the CITrusts of deleted gateways: %w", err)
 			}
