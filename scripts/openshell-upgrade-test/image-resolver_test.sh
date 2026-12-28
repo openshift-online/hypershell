@@ -11,10 +11,10 @@ git -C "${tmp}/repo" config user.email test@example.com
 printf 'source\n' > "${tmp}/repo/components/control-plane/app"
 printf 'api source\n' > "${tmp}/repo/components/api-server/pkg/app"
 cat > "${tmp}/repo/components/control-plane/Dockerfile" <<'DOCKERFILE'
-RUN cd components/control-plane/tools/helm && go build -o /usr/local/bin/helm helm.sh/helm/v3/cmd/helm
-RUN cd components/control-plane && go build -o /workspace/controller \
+RUN cd components/control-plane/tools/helm && CGO_ENABLED=0 go build -o /usr/local/bin/helm helm.sh/helm/v3/cmd/helm
+RUN cd components/control-plane && CGO_ENABLED=0 go build -o /workspace/controller \
     ./cmd/controller
-RUN cd components/control-plane && go list -deps ./internal/verifier > /workspace/inputs
+RUN cd components/control-plane && CGO_ENABLED=0 go list -deps ./internal/verifier > /workspace/inputs
 DOCKERFILE
 git -C "${tmp}/repo" add .
 git -C "${tmp}/repo" commit -qm 'source'
@@ -154,7 +154,7 @@ controller_build_is_plain "${root}/components/control-plane/Dockerfile"
 cat > "${tmp}/Dockerfile" <<'DOCKERFILE'
 RUN cd components/control-plane && \
 # build the controller
-    go build -o /w/c ./cmd/c
+    CGO_ENABLED=0 go build -o /w/c ./cmd/c
 DOCKERFILE
 controller_build_is_plain "${tmp}/Dockerfile"
 # Builds that can compile packages outside the module's graph are refused.
@@ -167,6 +167,17 @@ bad_builds=(
   'RUN go build ./components/api-server/cmd/api'
   'RUN cd components/control-plane && go -C ../api-server build .'
   'RUN cd components/control-plane/tools/helm && go build helm && cd ../../../api-server && go build .'
+  'RUN cd components/control-plane && CGO_ENABLED=0 go build ../api-server/cmd/api'
+  'RUN cd components/control-plane && CGO_ENABLED=0 go build github.com/openshift-online/hypershell/components/api-server/cmd/api'
+  'RUN cd components/control-plane && CGO_ENABLED=1 go build ./cmd/c'
+  'RUN cd components/control-plane && go build ./cmd/c'
+  'RUN cd components/control-plane && CGO_ENABLED=0 go build ./cmd/a && go build ./cmd/b'
+  'RUN cd components/control-plane && CGO_ENABLED=0 go build -overlay /o.json ./cmd/c'
+  'RUN cd components/control-plane && CGO_ENABLED=0 go build -modfile /go.mod ./cmd/c'
+  'RUN cd components/control-plane && CGO_ENABLED=0 go build ./cmd/c && cd /src/api && CGO_ENABLED=0 go build .'
+  'RUN CGO_ENABLED=0 go build ./components/api-server/cmd/api'
+  'RUN cd components/control-plane && make build'
+  'RUN cd components/control-plane && ./hack/build.sh'
 )
 for build in "${bad_builds[@]}"; do
   printf '%s\n' "${build}" > "${tmp}/Dockerfile"

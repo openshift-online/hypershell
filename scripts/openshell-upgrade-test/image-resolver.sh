@@ -7,12 +7,32 @@
 # graph of that module's packages. Comments are dropped and continuations
 # joined first, as Docker does.
 controller_build_is_plain() {
-  local dockerfile=$1 text line
+  local dockerfile=$1 text line go_runs cgo_off
+  local go_cmd='(^|[^[:alnum:]_-])go +(build|install|list|run|generate)([^[:alnum:]_-]|$)'
   text=$(grep -v '^[[:space:]]*#' "${dockerfile}" | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}') || return 1
   while IFS= read -r line; do
     # Settings that can change which files or packages a build selects.
-    if grep -Eq -- '-tags|GOFLAGS|GOEXPERIMENT|go +-C|<<' <<< "${line}"; then
+    if grep -Eq -- '-tags|GOFLAGS|GOEXPERIMENT|-overlay|-modfile|CGO_ENABLED=[^0]|go +-C|<<' <<< "${line}"; then
       echo "the controller Dockerfile changes Go build settings: ${line:0:120}" >&2
+      return 1
+    fi
+    # The listing runs with cgo off, so every Go command must too.
+    go_runs=$({ grep -Eo "${go_cmd}" <<< "${line}" || true; } | wc -l)
+    cgo_off=$({ grep -Eo 'CGO_ENABLED=0( |$)' <<< "${line}" || true; } | wc -l)
+    if (( cgo_off < go_runs )); then
+      echo "the controller Dockerfile runs Go without CGO_ENABLED=0: ${line:0:120}" >&2
+      return 1
+    fi
+    # Packages of another module, named by path or by import path.
+    if grep -Fq '../' <<< "${line}" \
+      || grep -Eo 'hypershell/components/[^/ ]*' <<< "${line}" | grep -vqx 'hypershell/components/control-plane'; then
+      echo "the controller Dockerfile names another module: ${line:0:120}" >&2
+      return 1
+    fi
+    # A build in the module through make or a script hides its Go commands.
+    if grep -Eq 'cd +components/control-plane( |$)' <<< "${line}" \
+      && grep -Eq '(^|[ ;&|])(make|sh|bash)( |$)|[^ ]\.sh( |$)' <<< "${line}"; then
+      echo "the controller Dockerfile builds through make or a script: ${line:0:120}" >&2
       return 1
     fi
     # A directory change outside the control-plane module.
@@ -21,7 +41,7 @@ controller_build_is_plain() {
       return 1
     fi
     # A Go build that does not run in the control-plane module.
-    if grep -Eq '(^|[^[:alnum:]_-])go +(build|install|list|run|generate)([^[:alnum:]_-]|$)' <<< "${line}" \
+    if grep -Eq "${go_cmd}" <<< "${line}" \
       && ! grep -Eq 'cd +components/control-plane( |$)' <<< "${line}" \
       && ! grep -Eq 'cd +components/control-plane/tools/helm( |$)' <<< "${line}"; then
       echo "the controller Dockerfile runs Go outside components/control-plane: ${line:0:120}" >&2

@@ -271,8 +271,8 @@ changed that image's build inputs, and SHALL fail otherwise. For the controller
 image these inputs are the paths its Dockerfile copies, but for API server and
 CLI Go code only the packages that the control-plane module imports. When the
 test cannot list those packages, or the Dockerfile builds Go outside that
-module or with non-default build settings, all copied API server code counts
-as input.
+module or with build settings the listing does not use, all copied API server
+code counts as input.
 
 The teardown that ends a non-retained cycle SHALL be the last step of
 Tests / E2E / OpenShift, after diagnostics, so the suite has a live target.
