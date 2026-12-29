@@ -7,7 +7,7 @@ agent: agents/reconcile.md
 description: "Sync phase state from GitHub labels to Jira status"
 role: coder
 slug: fullsend-reconcile
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:e1f0d3a8a12161bdd0ad4cfc24d56a952cb7b6541459ffc446eb76972fdcb3cf
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:491a570e40a70f3685e0cec39ce1c431dfbbd2ffedfed6656d07eaa2faef397f
 policy: policies/base.yaml
 providers:
   - github
