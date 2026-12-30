@@ -213,10 +213,7 @@ describe("cost calculations", () => {
   // "Gateway namespaces"
   // Verifies: WEB-COST-04
   it("matches managed workspace namespaces but not shared ones", () => {
-    const regex = gatewayNamespaceRegex([
-      gateway("a"),
-      gateway("b", "shared"),
-    ]);
+    const regex = gatewayNamespaceRegex([gateway("a"), gateway("b", "shared")]);
     const matches = (namespace: string) =>
       new RegExp(`^(?:${regex})$`, "u").test(namespace);
     expect(matches("openshell-a")).toBe(true);
