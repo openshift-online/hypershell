@@ -41,13 +41,6 @@ const (
 	// gateway:creator because a dedicated route and per-gateway certificate is a
 	// rate-limited resource.
 	RoleGatewayDedicatedRouteCreator = "gateway:dedicated-route-creator"
-	// RoleGatewayOperatorWorkspaceCreator is the platform-wide entitlement to
-	// select operator workspace mode at gateway create
-	// (GatewayCreateRequest.workspace_mode = operator). It is deliberately
-	// separate from gateway:creator because operator mode widens a gateway's
-	// access to external, operator-owned Kubernetes namespaces, identities,
-	// storage, and policies (SEC-RBAC-28 / OSG-OPWS-01). It grants nothing else.
-	RoleGatewayOperatorWorkspaceCreator = "gateway:operator-workspace-creator"
 	// RoleGatewayClusterTargeting is the platform-wide entitlement to send a gateway
 	// to a chosen cluster at create (SEC-RBAC-34): pin it by cluster_id, target it by
 	// the managed-cluster/<name> identity selector, or require a purpose/ label in
@@ -121,11 +114,10 @@ const (
 // binding whose role the JWT no longer carries, so a directly created binding would
 // not survive the caller's next sign-in.
 var JWTSyncedRoles = map[string]bool{
-	RolePlatformAdmin:                   true,
-	RoleGatewayCreator:                  true,
-	RoleGatewayDedicatedRouteCreator:    true,
-	RoleGatewayOperatorWorkspaceCreator: true,
-	RoleGatewayClusterTargeting:         true,
+	RolePlatformAdmin:                true,
+	RoleGatewayCreator:               true,
+	RoleGatewayDedicatedRouteCreator: true,
+	RoleGatewayClusterTargeting:      true,
 	// RoleCIFederationGrantor is the bootstrap grantor (SEC-RBAC-23): it is held by
 	// a gitops bootstrap identity via a Keycloak realm role, so it IS Keycloak-owned
 	// and synced here.

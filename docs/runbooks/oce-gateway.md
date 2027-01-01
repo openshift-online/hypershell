@@ -7,17 +7,14 @@ the first sandbox create fails with `SANDBOX_POD_LABELS_NOT_PERMITTED`.
 
 The requirements are
 [`openshell-gateway.spec.md`](../../specs/platform/openshell-gateway.spec.md)
-(OSG-CORE-21) and
-[`gateway-operator-workspaces.spec.md`](../../specs/platform/gateway-operator-workspaces.spec.md)
-(OSG-OPWS, operator mode only).
+(OSG-CORE-21).
 
 Contents:
 
 1. [What the gateway must allow](#what-the-gateway-must-allow)
-2. [Path A: a managed gateway](#path-a-a-managed-gateway)
-3. [Path B: an operator gateway (removed from OCE)](#path-b-an-operator-gateway-removed-from-oce)
-4. [Changing the list on a deployment that already runs gateways](#changing-the-list-on-a-deployment-that-already-runs-gateways)
-5. [Verifying a gateway](#verifying-a-gateway)
+2. [A managed gateway](#a-managed-gateway)
+3. [Changing the list on a deployment that already runs gateways](#changing-the-list-on-a-deployment-that-already-runs-gateways)
+4. [Verifying a gateway](#verifying-a-gateway)
 
 ## What the gateway must allow
 
@@ -35,8 +32,7 @@ HyperShell has one deployment-wide source for that value,
 rendered as `allowed_pod_labels` under `[openshell.drivers.kubernetes]` in
 `gateway.toml` for every workspace mode
 ([`values.go`](../../components/control-plane/internal/helm/values.go),
-OSG-CORE-21). An `operator` gateway also renders the patterns in its
-`GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; the effective value is the union.
+OSG-CORE-21).
 
 The grammar is a Kubernetes label key or a `<prefix>/*` pattern. A bare `*` is
 rejected, duplicates collapse, and an invalid entry fails controller startup
@@ -53,11 +49,10 @@ Two consequences decide the rest of this runbook:
   controller restart; it sees a new render (a new gateway, or its own re-render).
   See [Changing the list](#changing-the-list-on-a-deployment-that-already-runs-gateways).
 
-## Path A: a managed gateway
+## A managed gateway
 
 `managed` is the API default and the only mode OCE's OpenShell integration
-supports. This path needs no RuntimeClass, no API feature flag and no operator
-entitlement.
+supports. It needs no RuntimeClass and no API feature flag.
 
 1. **Run a control plane that renders the setting** (OSG-CORE-21, merged in
    `186b32c6`). An older control-plane image ignores the variable, so check the
@@ -190,19 +185,6 @@ entitlement.
 
 6. **Verify** the rendered configuration and then run one OCE sandbox. See
    [Verifying a gateway](#verifying-a-gateway).
-
-## Path B: an operator gateway (removed from OCE)
-
-OCE removed its `legacy` integration, the one that used an `operator`-mode
-gateway, in openclaw/openclaw-enterprise#7824 (merged 2026-12-08). Current OCE
-rejects `integrationMode`, `operatorNamespaceLabels` and the other operator-only
-settings, and no longer creates the workspace ServiceAccount and RBAC an
-operator gateway expects in each tenant namespace. Use Path A.
-
-HyperShell's operator workspace mode (OSG-OPWS) is unchanged, and still off
-unless `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE=true`. No environment in this
-repository enables it any more: the local kind OCE environment now runs a
-`managed` gateway.
 
 ## Changing the list on a deployment that already runs gateways
 

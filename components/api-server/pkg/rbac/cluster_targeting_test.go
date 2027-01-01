@@ -13,7 +13,7 @@ func TestCanTargetGatewayCluster(t *testing.T) {
 		{roles: []string{"gateway:cluster-targeting"}, want: true},
 		{roles: []string{"platform:admin"}, want: true},
 		{roles: []string{"gateway:creator"}, want: false},
-		{roles: []string{"gateway:dedicated-route-creator", "gateway:operator-workspace-creator"}, want: false},
+		{roles: []string{"gateway:dedicated-route-creator"}, want: false},
 		{roles: nil, want: false},
 	} {
 		bindings := make([]BindingSummary, 0, len(tc.roles))

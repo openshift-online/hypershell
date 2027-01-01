@@ -84,7 +84,7 @@ compatibility from the capabilities the deployed gateway reports and the
 deployed build identity. A version string alone SHALL NOT establish
 compatibility.
 
-For a gateway with `workspace_mode` `shared`, `operator`, or any value other
+For a gateway with `workspace_mode` `shared`, or any value other
 than `managed`, the API SHALL reject service inventory reads, service policy
 changes, exposure-setting changes and restart requests with `409 Conflict` and a
 reason that names the unsupported workspace mode. The controller SHALL NOT run

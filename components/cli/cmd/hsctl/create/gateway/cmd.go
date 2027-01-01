@@ -30,7 +30,6 @@ const longHelp = "Create a new gateway.\n\n" +
 	"  hsctl create gateway --name my-gw --placement-selector network/public --placement-selector provider/ibm\n" +
 	"  hsctl create gateway --name my-gw --placement-selector region/us-east-1 --placement-exclude-selector runtime/kata\n" +
 	"  hsctl create gateway --name my-gw --placement-selector provider/kind --dedicated-route\n" +
-	"  hsctl create gateway --name my-gw --placement-selector provider/oce --operator-workspaces\n" +
 	"  hsctl create gateway --name my-gw --dry-run --placement-selector network/public\n" +
 	"  hsctl create gateway --body request.json"
 
@@ -39,7 +38,6 @@ type createGatewayArgs struct {
 	additionalCaBundle       string
 	additionalCaBundleFile   string
 	dedicatedRoute           bool
-	operatorWorkspaces       bool
 	name                     string
 	bodyFile                 string
 	placementSelector        []string
@@ -65,7 +63,6 @@ func newCreateGatewayCommand() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVar(&args.clusterId, "cluster-id", "", "Pin the gateway to this managed cluster (requires gateway:cluster-targeting or platform:admin; discover it via 'hsctl list managedClusters'). Mutually exclusive with the placement flags.")
 	fs.BoolVar(&args.dedicatedRoute, "dedicated-route", false, "Request the dedicated per-gateway route and wildcard certificate at creation. Requires the gateway:dedicated-route-creator role.")
-	fs.BoolVar(&args.operatorWorkspaces, "operator-workspaces", false, "Create the gateway in operator workspace mode (workspace_mode=operator): a trusted external operator owns the gateway's workspace namespaces. Requires the gateway:operator-workspace-creator role.")
 	fs.StringVar(&args.name, "name", "", "Gateway name.")
 	fs.StringVar(&args.additionalCaBundle, "additional-ca-bundle", "", "PEM bundle of additional destination CA certificates for sandbox egress to private-PKI destinations (user-writable; empty means default trust roots).")
 	fs.StringVar(&args.additionalCaBundleFile, "additional-ca-bundle-file", "", "Read the additional-ca-bundle PEM from this file. Mutually exclusive with --additional-ca-bundle.")
@@ -137,9 +134,6 @@ func run(args *createGatewayArgs, cmd *cobra.Command, argv []string) error {
 		}
 		if args.dedicatedRoute {
 			request["dedicated_route"] = args.dedicatedRoute
-		}
-		if args.operatorWorkspaces {
-			request["workspace_mode"] = "operator"
 		}
 		if args.name != "" {
 			request["name"] = args.name
