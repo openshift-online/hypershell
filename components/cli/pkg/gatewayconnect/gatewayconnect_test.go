@@ -33,21 +33,22 @@ func TestPrintConnectionInstructions_InvalidJSON(t *testing.T) {
 	}
 }
 
-func TestBuildConnectionScript_IncludesDriverConfig(t *testing.T) {
+func TestBuildConnectionScript_SandboxCreateOmitsResources(t *testing.T) {
 	out := buildConnectionScript("gw", "https://gw.test:443", oidcConfig{
 		Issuer:   "https://issuer.test",
 		ClientID: "cli",
 		Audience: "aud",
 	})
-	if !strings.Contains(out, "DRIVER_CONFIG='"+sandboxDriverConfig+"'") {
-		t.Errorf("expected DRIVER_CONFIG variable with resource defaults, got:\n%s", out)
+	if !strings.Contains(out, "openshell sandbox create") {
+		t.Errorf("expected sandbox create command, got:\n%s", out)
 	}
-	if !strings.Contains(out, `--driver-config-json "$DRIVER_CONFIG"`) {
-		t.Errorf("expected --driver-config-json flag referencing $DRIVER_CONFIG, got:\n%s", out)
-	}
-	for _, want := range []string{`"cpu":"100m"`, `"cpu":"500m"`, `"memory":"512Mi"`} {
-		if !strings.Contains(out, want) {
-			t.Errorf("expected %q in driver config, got:\n%s", want, out)
+	// The guidance must not suggest resource values: omitted values take the
+	// platform's fleet default resources (PLAT-PGP-08), which every enforced
+	// policy accepts (PLAT-PGP-04), and a caller driver config is refused
+	// unless the gateway enables allow_driver_config.
+	for _, banned := range []string{"DRIVER_CONFIG", "--driver-config-json", "100m", "512Mi"} {
+		if strings.Contains(out, banned) {
+			t.Errorf("expected no %q in sandbox create guidance, got:\n%s", banned, out)
 		}
 	}
 }
