@@ -29,14 +29,17 @@ COMPONENTS = (
     "hypershell-control-plane-main",
     "hypershell-web-console-main",
     "hypershell-cli-main",
-    "hypershell-agent-runtime-main",
-    "hypershell-agent-runtime-slim-main",
 )
-# These application components are distributed independently of the six-image
-# release bundle: the fleet dashboard, Fullsend harness sandbox, and LDAP Sync.
-# Accept them in snapshots and managed artifacts without adding them to the bundle.
+# These components are distributed independently of the four-image release
+# bundle: the fleet dashboard, LDAP Sync, and the agent images (agent-runtime,
+# agent-runtime-slim and the Fullsend harness sandbox). The agent images belong
+# to the separate hypershell-agents Konflux application and release on their
+# own. Accept them in snapshots and managed artifacts without adding them to the
+# bundle, so Snapshots from before and after that move both publish.
 EXCLUDED_COMPONENTS = (
     "hypershell-fleet-dashboard-main",
+    "hypershell-agent-runtime-main",
+    "hypershell-agent-runtime-slim-main",
     "hypershell-fullsend-sandbox-main",
     "ldap-sync-main",
 )

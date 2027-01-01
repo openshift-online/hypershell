@@ -23,11 +23,11 @@ Konflux SHALL build `hypershell-cli-main` from `components/cli` on main pushes a
 
 All targets SHALL use CGO disabled. The initial Konflux runtime image is Linux amd64; the download matrix is independent of runtime image platforms. The publisher SHALL extract these files from the released CLI image by digest, verify layer digests, and reject incomplete sets or nonregular files. It SHALL NOT rebuild the CLI during publication. Binary signing and macOS notarization are outside this initial implementation. The `js/wasm` browser module ([`hsctl-browser-build.spec.md`](hsctl-browser-build.spec.md), CLI-WASM-05) ships inside the web console image and is not part of this download matrix.
 
-### Requirement: CLI-REL-02 -- Six required bundle components
+### Requirement: CLI-REL-02 -- Four required bundle components
 
-A newly published bundle SHALL require API server, control plane, web console, CLI, agent-runtime, and agent-runtime-slim. Fleet dashboard remains independently distributed. Each component SHALL record its name, immutable released image digest, source repository and commit, and `tags`, containing its full Git SHA tag in the released repository. The publisher SHALL verify that the tag resolves to the recorded digest. Mutable `latest` aliases and release timestamp aliases are not canonical bundle tags.
+A newly published bundle SHALL require API server, control plane, web console, and CLI. Fleet dashboard, LDAP Sync, and the agent images (agent-runtime, agent-runtime-slim, Fullsend sandbox) remain independently distributed; the agent images belong to the separate `hypershell-agents` Konflux application and release on their own. Each component SHALL record its name, immutable released image digest, source repository and commit, and `tags`, containing its full Git SHA tag in the released repository. The publisher SHALL verify that the tag resolves to the recorded digest. Mutable `latest` aliases and release timestamp aliases are not canonical bundle tags.
 
-These are additive fields to schema version 1. Consumers SHALL select workloads by component name and tolerate the additional CLI and agent runtime components. They SHALL use digests for deployment. Existing three- and four-component bundles remain historical records; new publication requires six components.
+These are additive fields to schema version 1. Consumers SHALL select workloads by component name and tolerate the additional CLI and agent runtime components. They SHALL use digests for deployment. Existing three-, four-, and six-component bundles remain historical records; new publication requires the four components above. A `hypershell-main` Snapshot that still contains agent images SHALL publish, with those images excluded.
 
 Given a Snapshot missing any required component, publication SHALL fail before registry writes. Given an unchanged CLI, its earlier accepted build MAY be reused in later bundles. A bundle does not promise all component builds share a source commit or wait for other in-flight builds.
 
@@ -39,7 +39,7 @@ The release SHALL attach all five binaries, the exact `bundle.json` stored in th
 
 ### Requirement: CLI-REL-04 -- Failure and retry behavior
 
-Publication SHALL require a successful managed release, accepted push metadata, valid source ancestry, and all six Snapshot component images resolved, with matching tags, in their release repositories. This gate is measured against the accepted Snapshot, not against the managed release artifact list, which MAY be partial (CLI-REL-06). It SHALL publish the OCI bundle before completing the GitHub release. GitHub assets SHALL be uploaded to a draft; the release SHALL become public only after all assets have matching SHA-256 digests and sizes.
+Publication SHALL require a successful managed release, accepted push metadata, valid source ancestry, and all four Snapshot component images resolved, with matching tags, in their release repositories. This gate is measured against the accepted Snapshot, not against the managed release artifact list, which MAY be partial (CLI-REL-06). It SHALL publish the OCI bundle before completing the GitHub release. GitHub assets SHALL be uploaded to a draft; the release SHALL become public only after all assets have matching SHA-256 digests and sizes.
 
 Quay and GitHub cannot commit atomically. A failed GitHub operation MAY leave a Quay bundle and a draft. Retrying the same Konflux Release SHALL reuse that bundle and resume the same draft. Existing bundle contents, Git tag targets, release notes, and uploaded assets SHALL be validated; conflicting contents SHALL fail rather than be overwritten. A completed matching release SHALL be a successful no-op. An unfinished GitHub upload in `starter` state MAY be deleted and retried while the release is still a draft.
 
@@ -57,17 +57,17 @@ The documented RelEng Vault/ExternalSecret SOP provisions secrets in `rhtap-rele
 
 ### Requirement: CLI-REL-06 -- Partial and empty managed artifact lists
 
-The managed release mirrors only the component images that changed, so `status.artifacts.images` SHALL be treated as a possibly partial subset of the accepted Snapshot, not as the source of bundle contents. The publisher SHALL assemble the bundle from the complete Snapshot component digests and SHALL cross-check a released artifact only for a component that appears in that list. Components that are independently distributed and excluded from the bundle (the fleet dashboard) SHALL be removed from the released artifact list before it is used.
+The managed release mirrors only the component images that changed, so `status.artifacts.images` SHALL be treated as a possibly partial subset of the accepted Snapshot, not as the source of bundle contents. The publisher SHALL assemble the bundle from the complete Snapshot component digests and SHALL cross-check a released artifact only for a component that appears in that list. Components that are independently distributed and excluded from the bundle (the fleet dashboard, LDAP Sync, and the agent images) SHALL be removed from the released artifact list before it is used.
 
 Snapshot completeness is the sole publication gate for component coverage: a Snapshot missing any required component SHALL fail before registry writes (CLI-REL-02), while the released artifact list, after exclusions, MAY be empty without blocking publication. A merge that changes only an excluded component therefore SHALL re-confirm the existing bundle from the full Snapshot digests and complete the final pipeline successfully, with bundle contents identical to the prior bundle and no new component digests.
 
 #### Scenario: CLI-REL-06.01 -- Merge of an excluded component only publishes successfully
 
-- GIVEN an accepted Snapshot that contains all six required components
+- GIVEN an accepted Snapshot that contains all four required components
 - AND a managed release whose `status.artifacts.images` lists only the excluded fleet-dashboard component
 - WHEN the final pipeline assembles the bundle
 - THEN the excluded artifact is removed, leaving an empty released artifact list
-- AND the bundle is assembled from the six Snapshot digests
+- AND the bundle is assembled from the four Snapshot digests
 - AND the final pipeline completes successfully with bundle contents identical to the prior bundle and no new component digests
 
 #### Scenario: CLI-REL-06.02 -- Partial managed artifact list is cross-checked only where present
