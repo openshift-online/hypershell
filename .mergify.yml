@@ -20,7 +20,6 @@ queue_rules:
       body: inherit
       trailers: []
 merge_queue:
-  mode: serial
   max_parallel_checks: 10
 # Native auto-queueing uses the already-enabled Merge Protections product.
 # Workflow Automation is disabled here; pull_request_rules would be ignored.
