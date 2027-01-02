@@ -4,7 +4,7 @@ agent: agents/spec-review.md
 description: "Review the spec changes on the work item's pull request and record a verdict"
 role: review
 slug: fullsend-spec-review
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:491a570e40a70f3685e0cec39ce1c431dfbbd2ffedfed6656d07eaa2faef397f
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:c8e74641fd447e98e75912ef106b73ff0f9219ad29239550ca967b3917f8f29e
 policy: policies/base.yaml
 providers:
   - github
